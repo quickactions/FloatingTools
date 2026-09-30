@@ -7,6 +7,22 @@ namespace FloatingTools.App.Platform.Windows;
 
 public sealed class WindowPlacementService
 {
+    private readonly AppSettings _settings;
+    private readonly IApplicationLanguageResolver _applicationLanguageResolver;
+
+    public WindowPlacementService(
+        AppSettings? settings = null,
+        IApplicationLanguageResolver? applicationLanguageResolver = null)
+    {
+        _settings = settings ?? new AppSettings();
+        _applicationLanguageResolver = applicationLanguageResolver ?? new ApplicationLanguageResolver();
+    }
+
+    public TopOpeningDirection ResolveTopOpeningDirection() =>
+        _applicationLanguageResolver.Resolve(_settings.ApplicationLanguage)
+            == ApplicationDisplayLanguage.Hebrew
+            ? TopOpeningDirection.Left : TopOpeningDirection.Right;
+
     private const uint SwpNoSize = 0x0001;
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
@@ -124,14 +140,17 @@ public sealed class WindowPlacementService
     public WindowPlacement Restore(IntPtr windowHandle, WindowPlacement? requestedPlacement)
     {
         var bounds = GetWindowBounds(windowHandle);
+        var opening = ResolveTopOpeningDirection();
+        var normalizedRequest = requestedPlacement is null ? null
+            : requestedPlacement with { TopOpeningDirection = opening };
         var resolved = WindowPlacementCalculator.Resolve(
-            requestedPlacement,
+            normalizedRequest,
             GetMonitors(),
             bounds.Width,
             bounds.Height);
 
         MoveWindow(windowHandle, resolved.Left, resolved.Top);
-        return resolved.Placement;
+        return resolved.Placement with { TopOpeningDirection = opening };
     }
 
     public WindowPlacement GetNearestDockPlacement(IntPtr windowHandle)
@@ -152,10 +171,13 @@ public sealed class WindowPlacementService
             bounds.Height);
 
         MoveWindow(windowHandle, resolved.Left, resolved.Top);
-        return resolved.Placement;
+        return resolved.Placement with
+        {
+            TopOpeningDirection = ResolveTopOpeningDirection()
+        };
     }
 
-    private static WindowPlacement CalculateNearestDockPlacement(
+    internal WindowPlacement CalculateNearestDockPlacement(
         PixelRect bounds,
         IReadOnlyList<MonitorWorkArea> monitors)
     {
@@ -168,9 +190,7 @@ public sealed class WindowPlacementService
         return new WindowPlacement(monitor.MonitorId, side, requestedOffset)
         {
             HorizontalOffset = (bounds.Left - monitor.WorkArea.Left) / scale,
-            TopOpeningDirection = side == DockSide.Top
-                ? WindowPlacementCalculator.ChooseTopOpeningDirection(bounds, monitor.WorkArea)
-                : TopOpeningDirection.Right
+            TopOpeningDirection = ResolveTopOpeningDirection()
         };
     }
 

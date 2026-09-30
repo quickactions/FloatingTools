@@ -87,7 +87,13 @@ public partial class App : Application
         var quickChatConnectionTester = new OpenAiConnectionTester(
             _quickChatHttpClient,
             quickChatConfigurationProvider);
-        var placementService = new WindowPlacementService();
+        var placementService = new WindowPlacementService(
+            settings, new ApplicationLanguageResolver());
+        if (settings.WindowPlacement is { } savedPlacement)
+            settings.WindowPlacement = savedPlacement with
+            {
+                TopOpeningDirection = placementService.ResolveTopOpeningDirection()
+            };
         _localOcrService = new RapidOcrLocalOcrService(
             Path.Combine(AppContext.BaseDirectory, "models", "v5"));
         var screenTextCaptureService = new ScreenTextCaptureService(
@@ -218,6 +224,8 @@ public partial class App : Application
             new GlobalHotkeyService(),
             themeService,
             screenTextCaptureService);
+        translationToolViewModel.Settings.ApplicationLanguageChanged +=
+            _ => coordinator.RefreshTopOpeningDirection();
 
         MainWindow = toolbarWindow;
         coordinator.ShowToolbar();

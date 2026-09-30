@@ -12,13 +12,17 @@ public sealed class TopDockContentWidthPolicyTests
         {
             var defaultStyle = (Style)Application.Current.FindResource("TopDockDefaultReadingWidthStyle");
             var compactStyle = (Style)Application.Current.FindResource("TopDockCompactReadingWidthStyle");
+            var wordRowStyle = (Style)Application.Current.FindResource("TopDockWordRowInsetStyle");
             Assert.Equal(400d, (double)Application.Current.FindResource("TopDockDefaultReadingMaxWidth"));
             Assert.Equal(340d, (double)Application.Current.FindResource("TopDockCompactReadingMaxWidth"));
+            Assert.Equal(new Thickness(24, 0, 24, 0),
+                (Thickness)Application.Current.FindResource("TopDockWordRowHorizontalInset"));
             Assert.Equal(new Thickness(16, 0, 16, 0),
                 (Thickness)Application.Current.FindResource("TopDockReadingHorizontalMargin"));
 
             var reading = new Border { Style = defaultStyle };
             var compact = new Border { Style = compactStyle };
+            var wordRow = new Border { Style = wordRowStyle };
             var ordinary = new Border();
             var editor = new TextBox();
             var scroller = new ScrollViewer();
@@ -26,6 +30,8 @@ public sealed class TopDockContentWidthPolicyTests
 
             Assert.Equal(400, reading.MaxWidth);
             Assert.Equal(340, compact.MaxWidth);
+            Assert.True(double.IsPositiveInfinity(wordRow.MaxWidth));
+            Assert.Equal(new Thickness(24, 0, 24, 0), wordRow.Margin);
             Assert.Equal(HorizontalAlignment.Center, reading.HorizontalAlignment);
             Assert.Equal(new Thickness(16, 0, 16, 0), reading.Margin);
             Assert.True(double.IsPositiveInfinity(ordinary.MaxWidth));
@@ -48,5 +54,13 @@ public sealed class TopDockContentWidthPolicyTests
             wideHost.Arrange(new Rect(0, 0, 720, 40));
             Assert.Equal(340, compact.ActualWidth);
             Assert.Equal(190, compact.TranslatePoint(new Point(), wideHost).X);
+
+            var wordHost = new Grid { Width = 720, Height = 40 };
+            wordRow.Child = new Border { Height = 20 };
+            wordHost.Children.Add(wordRow);
+            wordHost.Measure(new Size(720, 40));
+            wordHost.Arrange(new Rect(0, 0, 720, 40));
+            Assert.Equal(672, wordRow.ActualWidth);
+            Assert.Equal(24, wordRow.TranslatePoint(new Point(), wordHost).X);
         });
 }

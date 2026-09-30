@@ -137,6 +137,23 @@ public sealed class WindowCoordinator
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
     }
 
+    public void RefreshTopOpeningDirection()
+    {
+        if (IsStopping || _settings.WindowPlacement is not { } placement) return;
+        var opening = _placementService.ResolveTopOpeningDirection();
+        if (placement.TopOpeningDirection == opening) return;
+
+        _settings.WindowPlacement = placement with { TopOpeningDirection = opening };
+        _settingsService.Save(_settings);
+        if (placement.DockSide != DockSide.Top || _panelDragSession.IsDragActive
+            || _captureSuspended || _visibilitySession.IsHidden
+            || !ToolbarWindow.CanUseNormalPlacement)
+            return;
+
+        ToolbarWindow.RefreshTopOpeningDirection(placement.TopOpeningDirection);
+        if (_viewModel.PanelState != PanelState.Closed) ShowPanel();
+    }
+
     public ToolbarWindow ToolbarWindow { get; }
 
     public PanelWindow PanelWindow { get; }

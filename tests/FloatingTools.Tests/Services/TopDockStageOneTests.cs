@@ -1,8 +1,13 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Interop;
 using FloatingTools.App.Models;
+using FloatingTools.App.Platform.Windows;
 using FloatingTools.App.Services;
 
 namespace FloatingTools.Tests.Services;
 
+[Collection(WpfResourceCollection.Name)]
 public sealed class TopDockStageOneTests
 {
     private static readonly MonitorWorkArea Monitor = new(
@@ -21,13 +26,69 @@ public sealed class TopDockStageOneTests
     }
 
     [Theory]
-    [InlineData(900, TopOpeningDirection.Left)]
-    [InlineData(920, TopOpeningDirection.Right)]
-    [InlineData(1400, TopOpeningDirection.Right)]
-    public void OpeningDirection_UsesRawToolbarCenter(int left, TopOpeningDirection expected)
+    [InlineData(ApplicationLanguageMode.Hebrew, "en-US", TopOpeningDirection.Left)]
+    [InlineData(ApplicationLanguageMode.English, "he-IL", TopOpeningDirection.Right)]
+    [InlineData(ApplicationLanguageMode.System, "he-IL", TopOpeningDirection.Left)]
+    [InlineData(ApplicationLanguageMode.System, "en-US", TopOpeningDirection.Right)]
+    public void OpeningDirection_UsesApplicationLanguage(
+        ApplicationLanguageMode language, string culture, TopOpeningDirection expected)
     {
-        var window = new PixelRect(left, 45, left + 80, 93);
-        Assert.Equal(expected, WindowPlacementCalculator.ChooseTopOpeningDirection(window, Monitor.WorkArea));
+        var settings = new AppSettings { ApplicationLanguage = language };
+        var service = new WindowPlacementService(settings,
+            new ApplicationLanguageResolver(() => new CultureInfo(culture)));
+        Assert.Equal(expected, service.ResolveTopOpeningDirection());
+    }
+
+    [Theory]
+    [InlineData(ApplicationLanguageMode.Hebrew, TopOpeningDirection.Right, TopOpeningDirection.Left)]
+    [InlineData(ApplicationLanguageMode.English, TopOpeningDirection.Left, TopOpeningDirection.Right)]
+    public void Restore_RecomputesStaleSavedDirection(
+        ApplicationLanguageMode language, TopOpeningDirection stale,
+        TopOpeningDirection expected)
+        => WpfTestApplication.Run(() =>
+        {
+            var service = new WindowPlacementService(
+                new AppSettings { ApplicationLanguage = language });
+            var monitor = service.GetMonitors().First(m => m.IsPrimary);
+            var window = new Window
+            {
+                Width = 48, Height = 80, ShowInTaskbar = false,
+                WindowStyle = WindowStyle.None
+            };
+            try
+            {
+                var handle = new WindowInteropHelper(window).EnsureHandle();
+                var requested = new WindowPlacement(monitor.MonitorId, DockSide.Top, 0)
+                {
+                    HorizontalOffset = 500,
+                    TopOpeningDirection = stale
+                };
+                var restored = service.Restore(handle, requested);
+                Assert.Equal(DockSide.Top, restored.DockSide);
+                Assert.Equal(expected, restored.TopOpeningDirection);
+            }
+            finally { window.Close(); }
+        });
+
+    [Theory]
+    [InlineData(ApplicationLanguageMode.Hebrew, TopOpeningDirection.Left)]
+    [InlineData(ApplicationLanguageMode.English, TopOpeningDirection.Right)]
+    public void OpeningDirection_DoesNotDependOnToolbarX(
+        ApplicationLanguageMode language, TopOpeningDirection expected)
+    {
+        var settings = new AppSettings { ApplicationLanguage = language };
+        var service = new WindowPlacementService(settings);
+        foreach (var (x, side) in new[]
+                 {
+                     (0, DockSide.Left), (700, DockSide.Top),
+                     (1840, DockSide.Right)
+                 })
+        {
+            var bounds = new PixelRect(x, 45, x + 80, 93);
+            var placement = service.CalculateNearestDockPlacement(bounds, [Monitor]);
+            Assert.Equal(side, placement.DockSide);
+            Assert.Equal(expected, placement.TopOpeningDirection);
+        }
     }
 
     [Theory]

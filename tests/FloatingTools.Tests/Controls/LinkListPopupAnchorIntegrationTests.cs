@@ -392,25 +392,7 @@ public sealed class LinkListPopupAnchorIntegrationTests
             launcher);
     }
 
-    private static void RunSta(Action action)
-    {
-        Exception? failure = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                action();
-            }
-            catch (Exception exception)
-            {
-                failure = exception;
-            }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(15)));
-        Assert.Null(failure);
-    }
+    private static void RunSta(Action action) => WpfTestApplication.Run(action);
 
     private static T? FindDescendant<T>(
         DependencyObject root,

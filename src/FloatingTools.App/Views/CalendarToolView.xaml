@@ -62,6 +62,20 @@
             <Setter Property="TextWrapping" Value="NoWrap" />
             <Setter Property="VerticalScrollBarVisibility" Value="Disabled" />
             <Setter Property="HorizontalScrollBarVisibility" Value="Hidden" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsTopDocked, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" Value="True">
+                    <Setter Property="Width" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}, Converter={StaticResource TopDockInputWidthConverter}}" />
+                    <Setter Property="HorizontalAlignment" Value="Left" />
+                    <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceControl}" />
+                </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsTopDocked, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" Value="True" />
+                        <Condition Binding="{Binding ContentFlowDirection}" Value="RightToLeft" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="HorizontalAlignment" Value="Right" />
+                </MultiDataTrigger>
+            </Style.Triggers>
         </Style>
 
         <Style x:Key="FullEventsFilledFilterStyle" TargetType="ComboBox"
@@ -79,13 +93,32 @@
             <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceControl}" />
             <Setter Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushTransparent}" />
             <Setter Property="FontWeight" Value="Normal" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsTopDocked, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushTopDockSearchSurface}" />
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
-
         <!-- Alias only. CalendarSingleLineInputStyle stays as it is because the
              event editor still uses it; the menu search moves to the shared
              search family without disturbing that. -->
         <Style x:Key="CalendarMenuSearchStyle" TargetType="TextBox"
-               BasedOn="{StaticResource FloatingToolsSearchTextBoxStyle}" />
+               BasedOn="{StaticResource FloatingToolsSearchTextBoxStyle}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsTopDocked, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" Value="True">
+                    <Setter Property="Width" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}, Converter={StaticResource TopDockInputWidthConverter}}" />
+                    <Setter Property="HorizontalAlignment" Value="Left" />
+                    <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushTopDockSearchSurface}" />
+                </DataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsTopDocked, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" Value="True" />
+                        <Condition Binding="{Binding ContentFlowDirection}" Value="RightToLeft" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="HorizontalAlignment" Value="Right" />
+                </MultiDataTrigger>
+            </Style.Triggers>
+        </Style>
 
         <Style x:Key="CalendarTodayButtonStyle"
                TargetType="{x:Type Button}"
@@ -1105,6 +1138,23 @@
                             </Button.Style>
                         </Button>
                         <Grid x:Name="FullEventsSearchHost" Grid.Column="1" Margin="0,0,6,0" Visibility="Collapsed">
+                            <Grid.Style>
+                                <Style TargetType="{x:Type Grid}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsTopDocked, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" Value="True">
+                                            <Setter Property="MaxWidth" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}, Converter={StaticResource TopDockInputWidthConverter}}" />
+                                            <Setter Property="HorizontalAlignment" Value="Left" />
+                                        </DataTrigger>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding IsTopDocked, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" Value="True" />
+                                                <Condition Binding="{Binding ContentFlowDirection}" Value="RightToLeft" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter Property="HorizontalAlignment" Value="Right" />
+                                        </MultiDataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Grid.Style>
                             <TextBox x:Name="FullEventsSearchTextBox" Padding="7,0,30,0"
                                      Style="{StaticResource FullEventsFilledSearchStyle}"
                                      controls:TextBoxWatermark.Text="{Binding EventsViewModel.SearchLabel}"

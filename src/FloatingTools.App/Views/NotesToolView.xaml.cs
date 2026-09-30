@@ -17,6 +17,18 @@ namespace FloatingTools.App.Views;
 
 public partial class NotesToolView : UserControl
 {
+    public static readonly DependencyProperty IsTopDockedProperty =
+        DependencyProperty.Register(nameof(IsTopDocked), typeof(bool), typeof(NotesToolView),
+            new PropertyMetadata(false));
+
+    public bool IsTopDocked
+    {
+        get => (bool)GetValue(IsTopDockedProperty);
+        private set => SetValue(IsTopDockedProperty, value);
+    }
+
+    public void SetTopDocked(bool isTopDocked) => IsTopDocked = isTopDocked;
+
     private ImageResizeSession? _imageResizeSession;
     private bool _suppressEntryFocus;
 

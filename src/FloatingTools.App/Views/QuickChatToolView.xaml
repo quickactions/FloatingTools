@@ -145,6 +145,13 @@
             <Setter Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushBorderInput}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="9,6" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsTopDocked, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" Value="True">
+                    <Setter Property="Width" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}, Converter={StaticResource TopDockInputWidthConverter}}" />
+                    <Setter Property="HorizontalAlignment" Value="Left" />
+                    <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceControl}" />
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
         <Style x:Key="QuickChatPasswordBoxStyle" TargetType="{x:Type PasswordBox}">
             <Setter Property="Height" Value="30" />
@@ -154,6 +161,13 @@
             <Setter Property="CaretBrush" Value="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
             <Setter Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushBorderInput}" />
             <Setter Property="BorderThickness" Value="1" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsTopDocked, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" Value="True">
+                    <Setter Property="Width" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}, Converter={StaticResource TopDockInputWidthConverter}}" />
+                    <Setter Property="HorizontalAlignment" Value="Left" />
+                    <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceControl}" />
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
     </UserControl.Resources>
 
@@ -353,11 +367,24 @@
                 </TextBlock.Style>
             </TextBlock>
             <Border x:Name="ComposerContainer"
-                    Margin="8,6,6,7" Padding="7,6"
-                    Background="{DynamicResource FloatingToolsBrushSurfaceInput}" BorderBrush="{DynamicResource FloatingToolsBrushBorderInput}" BorderThickness="1" CornerRadius="12"
+                    Padding="7,6"
+                    BorderBrush="{DynamicResource FloatingToolsBrushBorderInput}" BorderThickness="1" CornerRadius="12"
                     AllowDrop="True"
                     PreviewDragOver="ComposerContainer_OnPreviewDragOver"
                     PreviewDrop="ComposerContainer_OnPreviewDrop">
+                <Border.Style>
+                    <Style TargetType="{x:Type Border}">
+                        <Setter Property="Margin" Value="8,6,6,7" />
+                        <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceInput}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsTopDocked, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" Value="True">
+                                <Setter Property="Width" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}, Converter={StaticResource TopDockComposerWidthConverter}}" />
+                                <Setter Property="HorizontalAlignment" Value="Center" />
+                                <Setter Property="Margin" Value="8,6,8,7" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />

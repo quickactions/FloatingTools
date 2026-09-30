@@ -788,9 +788,19 @@ public sealed class PanelVisibilityRuntimeTests
                 {
                     viewModel.ZoomInCommand.Execute(null);
                     Assert.Equal(percentage, viewModel.PanelZoomPercentage);
-                    Assert.Equal(
-                        originalHostBounds,
-                        placement.GetWindowBounds(panelHandle));
+                    var currentHostBounds = placement.GetWindowBounds(panelHandle);
+                    if (dockSide == DockSide.Top)
+                    {
+                        // The native host keeps its size. Connected Top placement may
+                        // shift it to keep the selected opening side on-screen.
+                        Assert.Equal(originalHostBounds.Width, currentHostBounds.Width);
+                        Assert.Equal(originalHostBounds.Height, currentHostBounds.Height);
+                        Assert.Equal(originalHostBounds.Top, currentHostBounds.Top);
+                    }
+                    else
+                    {
+                        Assert.Equal(originalHostBounds, currentHostBounds);
+                    }
                 }
 
                 coordinator.CloseAll();
@@ -1459,6 +1469,41 @@ public sealed class PanelVisibilityRuntimeTests
         public void Dispose() { }
     }
 
+    [Fact]
+    public void TopDock_LanguageSwitchFlipsDirectionWithoutResettingActiveTranslation()
+        => WpfTestApplication.Run(() =>
+        {
+            using var harness = ShortcutHarness.Create(
+                ToolId.Translation, null, topDockLanguage: ApplicationLanguageMode.Hebrew);
+            harness.Translation.InputText = "Retain this draft";
+            var content = harness.Panel.FindName("TranslationTool");
+            var visibleHost = (FrameworkElement)harness.Panel.FindName("VisiblePanelHost")!;
+            Assert.Equal(TopOpeningDirection.Left,
+                harness.Settings.WindowPlacement!.TopOpeningDirection);
+            Assert.Equal(HorizontalAlignment.Right, visibleHost.HorizontalAlignment);
+            Assert.True(harness.Panel.IsVisible);
+
+            harness.Settings.ApplicationLanguage = ApplicationLanguageMode.English;
+            harness.Coordinator.RefreshTopOpeningDirection();
+            DrainDispatcher();
+            Assert.Equal(TopOpeningDirection.Right,
+                harness.Settings.WindowPlacement!.TopOpeningDirection);
+            Assert.Equal(HorizontalAlignment.Left, visibleHost.HorizontalAlignment);
+            Assert.True(harness.Panel.IsVisible);
+            Assert.Equal(PanelState.ActiveTool, harness.ViewModel.PanelState);
+            Assert.Equal("Retain this draft", harness.Translation.InputText);
+            Assert.Same(content, harness.Panel.FindName("TranslationTool"));
+
+            harness.Settings.ApplicationLanguage = ApplicationLanguageMode.Hebrew;
+            harness.Coordinator.RefreshTopOpeningDirection();
+            DrainDispatcher();
+            Assert.Equal(TopOpeningDirection.Left,
+                harness.Settings.WindowPlacement!.TopOpeningDirection);
+            Assert.Equal(HorizontalAlignment.Right, visibleHost.HorizontalAlignment);
+            Assert.True(harness.Panel.IsVisible);
+            Assert.Equal("Retain this draft", harness.Translation.InputText);
+        });
+
     private sealed class ShortcutHarness : IDisposable
     {
         private readonly string _settingsPath;
@@ -1483,7 +1528,8 @@ public sealed class PanelVisibilityRuntimeTests
             ControlledOverlay overlay,
             ScreenTextCaptureService capture,
             string? capturedText,
-            RecordingTranslationService translator)
+            RecordingTranslationService translator,
+            AppSettings settings)
         {
             _settingsPath = settingsPath;
             _originalMainWindow = originalMainWindow;
@@ -1497,8 +1543,11 @@ public sealed class PanelVisibilityRuntimeTests
             _capture = capture;
             _capturedText = capturedText;
             Translator = translator;
+            Settings = settings;
         }
 
+        public AppSettings Settings { get; }
+        public WindowCoordinator Coordinator => _coordinator;
         public RecordingTranslationService Translator { get; }
         public ToolbarWindow Toolbar { get; }
         public PanelWindow Panel => _fixture.Window;
@@ -1507,15 +1556,28 @@ public sealed class PanelVisibilityRuntimeTests
 
         public static ShortcutHarness Create(
             ToolId initialTool, string? capturedText, bool ocrFails = false,
-            ITranslationHistoryStore? historyStore = null)
+            ITranslationHistoryStore? historyStore = null,
+            ApplicationLanguageMode? topDockLanguage = null)
         {
             var viewModel = new FloatingToolbarViewModel(initialTool);
             viewModel.SelectToolCommand.Execute(initialTool);
             var settingsPath = System.IO.Path.Combine(
                 System.IO.Path.GetTempPath(), Guid.NewGuid() + ".json");
             var settings = new AppSettings();
+            if (topDockLanguage is { } language)
+            {
+                settings.ApplicationLanguage = language;
+                settings.WindowPlacement = new WindowPlacement(
+                    new WindowPlacementService().GetMonitors().First(monitor => monitor.IsPrimary).MonitorId,
+                    DockSide.Top, 0)
+                {
+                    HorizontalOffset = 500,
+                    TopOpeningDirection = language == ApplicationLanguageMode.Hebrew
+                        ? TopOpeningDirection.Left : TopOpeningDirection.Right
+                };
+            }
             var store = new SettingsService(settingsPath);
-            var placement = new WindowPlacementService();
+            var placement = new WindowPlacementService(settings);
             var toolbar = new ToolbarWindow(placement, store, settings);
             var overlay = new ControlledOverlay();
             var capture = new ScreenTextCaptureService(
@@ -1553,7 +1615,8 @@ public sealed class PanelVisibilityRuntimeTests
                 overlay,
                 capture,
                 capturedText,
-                translator);
+                translator,
+                settings);
         }
 
         public void ClosePanel()

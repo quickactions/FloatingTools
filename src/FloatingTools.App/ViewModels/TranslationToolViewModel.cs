@@ -528,6 +528,10 @@ public partial class TranslationToolViewModel : ObservableObject
         {
             ErrorMessage = "Could not clear history.";
         }
+        finally
+        {
+            CloseAppMenu();
+        }
     }
 
     private bool CanClearHistory() => Items.Count > 0;

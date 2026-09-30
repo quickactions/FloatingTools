@@ -19,9 +19,6 @@ public static class WindowPlacementCalculator
         return distanceFromLeft <= distanceFromRight ? DockSide.Left : DockSide.Right;
     }
 
-    public static TopOpeningDirection ChooseTopOpeningDirection(PixelRect window, PixelRect workArea) =>
-        window.Left + window.Width / 2.0 >= workArea.Left + workArea.Width / 2.0
-            ? TopOpeningDirection.Right : TopOpeningDirection.Left;
 
     public static double ClampHorizontalOffset(double offsetDip, int windowWidthPixels, MonitorWorkArea monitor)
     {

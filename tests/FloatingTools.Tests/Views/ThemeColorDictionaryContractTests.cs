@@ -39,7 +39,7 @@ public sealed class ThemeColorDictionaryContractTests
         {
             var dark = LoadDictionary("Colors.Dark.xaml");
 
-            // 34 Color entries + 34 matching SolidColorBrush entries (one per
+            // 35 Color entries + 35 matching SolidColorBrush entries (one per
             // color) + 2 opacity constants. C2 added 6 new semantic pairs
             // (SurfaceHeader, SurfaceSelected, StatusError, BorderDivider,
             // OverlayHover, OverlayPressed) on top of C1's original 18; C3
@@ -47,8 +47,9 @@ public sealed class ThemeColorDictionaryContractTests
             // AccentFavorite, StatusWarning, Scrim, SurfaceInsertionHighlight);
             // StatusSuccess was added for the Settings connection-test verdict,
             // which needed a positive counterpart to StatusError. The tool strip
-            // adds theme-aware solid secondary and selected-tile pairs.
-            Assert.Equal(70, dark.Count);
+            // adds theme-aware solid secondary and selected-tile pairs. The Top-Dock
+            // search surface adds one theme-aware color/brush pair.
+            Assert.Equal(72, dark.Count);
             Assert.True(dark.Contains("FloatingToolsColorStatusSuccess"));
             Assert.True(dark.Contains("FloatingToolsBrushStatusSuccess"));
             Assert.True(dark.Contains("FloatingToolsColorSurfaceBase"));
@@ -57,6 +58,8 @@ public sealed class ThemeColorDictionaryContractTests
             Assert.True(dark.Contains("FloatingToolsBrushSurfacePressed"));
             Assert.True(dark.Contains("FloatingToolsBrushBorderDefault"));
             Assert.True(dark.Contains("FloatingToolsBrushSurfaceHeader"));
+            Assert.True(dark.Contains("FloatingToolsColorTopDockSearchSurface"));
+            Assert.True(dark.Contains("FloatingToolsBrushTopDockSearchSurface"));
             Assert.True(dark.Contains("FloatingToolsBrushSurfaceSelected"));
             Assert.True(dark.Contains("FloatingToolsBrushSurfaceMessageUser"));
             Assert.True(dark.Contains("FloatingToolsBrushAccentToday"));

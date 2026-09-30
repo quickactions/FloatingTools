@@ -177,6 +177,29 @@ public partial class ToolbarWindow : Window
 
     public event EventHandler? DragCompleted;
 
+    internal void RefreshTopOpeningDirection(TopOpeningDirection previousOpening)
+    {
+        if (_settings.WindowPlacement?.DockSide != DockSide.Top) return;
+        var previousLayout = ToolStripLayoutCalculator.Calculate(
+            DockSide.Top, previousOpening, _isToolStripExpanded, 4);
+        var bounds = CanUseNormalPlacement
+            ? _placementService.GetWindowBounds(_windowHandle) : default;
+        ApplyDockVisuals(DockSide.Top);
+        if (!_isToolStripExpanded || !CanUseNormalPlacement) return;
+
+        var currentLayout = ToolStripLayoutCalculator.Calculate(DockSide.Top,
+            _settings.WindowPlacement.TopOpeningDirection, true, 4);
+        var monitor = WindowPlacementCalculator.SelectMonitor(bounds,
+            _placementService.GetMonitors());
+        var scale = monitor.DpiScale > 0 ? monitor.DpiScale : 1;
+        var width = (int)Math.Ceiling(currentLayout.Width * scale);
+        var left = Math.Clamp(bounds.Left + (int)Math.Round(
+                (previousLayout.MainCell.X - currentLayout.MainCell.X) * scale),
+            monitor.WorkArea.Left,
+            Math.Max(monitor.WorkArea.Left, monitor.WorkArea.Right - width));
+        _placementService.MoveWindow(_windowHandle, left, bounds.Top);
+    }
+
     internal bool IsToolStripExpanded => _isToolStripExpanded;
 
     internal void SetToolPanelVisible(bool visible) =>

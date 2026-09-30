@@ -21,6 +21,15 @@ public partial class CalendarToolView : UserControl
     private bool _isFullEventsSearchOpen;
     private bool _isTopDocked;
 
+    public static readonly DependencyProperty IsTopDockedProperty =
+        DependencyProperty.Register(nameof(IsTopDocked), typeof(bool), typeof(CalendarToolView));
+
+    public bool IsTopDocked
+    {
+        get => (bool)GetValue(IsTopDockedProperty);
+        private set => SetValue(IsTopDockedProperty, value);
+    }
+
     public static readonly DependencyProperty IsTopStandardDockedProperty =
         DependencyProperty.Register(nameof(IsTopStandardDocked), typeof(bool), typeof(CalendarToolView));
 
@@ -50,6 +59,7 @@ public partial class CalendarToolView : UserControl
     public void SetTopDocked(bool isTopDocked, PanelSizePreset preset)
     {
         _isTopDocked = isTopDocked;
+        IsTopDocked = isTopDocked;
         IsTopStandardDocked = isTopDocked && preset == PanelSizePreset.Standard;
         TopDockCalendarScrollViewer.VerticalScrollBarVisibility = isTopDocked
             ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;

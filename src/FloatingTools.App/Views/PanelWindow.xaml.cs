@@ -82,7 +82,7 @@ public partial class PanelWindow : Window
             nameof(TranslationTool) =>
                 CreateTranslationView(),
             nameof(NotesTool) =>
-                new NotesToolView { DataContext = _notesToolViewModel },
+                CreateNotesView(),
             nameof(QuickChatTool) =>
                 CreateQuickChatView(),
             nameof(CalendarTool) =>
@@ -91,6 +91,13 @@ public partial class PanelWindow : Window
                 new ApplicationSettingsView { DataContext = _applicationSettingsViewModel },
             _ => host.Content
         };
+    }
+
+    private NotesToolView CreateNotesView()
+    {
+        var view = new NotesToolView { DataContext = _notesToolViewModel };
+        view.SetTopDocked(_currentDockSide == DockSide.Top);
+        return view;
     }
 
     private TranslationToolView CreateTranslationView()
@@ -261,6 +268,11 @@ public partial class PanelWindow : Window
             var scale = activeToolLayout.EffectivePercentage / 100d;
             ActiveToolScaleTransform.ScaleX = scale;
             ActiveToolScaleTransform.ScaleY = scale;
+        }
+
+        if (NotesTool.Content is NotesToolView notesView)
+        {
+            notesView.SetTopDocked(dockSide == DockSide.Top);
         }
 
         if (TranslationTool.Content is TranslationToolView translationView)

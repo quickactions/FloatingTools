@@ -45,6 +45,15 @@ public sealed class AppStartupTests
     }
 
     [Fact]
+    public void Startup_RecomputesTopDirectionAndWiresLanguageChanges()
+    {
+        var source = File.ReadAllText(FindAppSourcePath()).ReplaceLineEndings("\n");
+        Assert.Contains("new WindowPlacementService(\n            settings, new ApplicationLanguageResolver())", source);
+        Assert.Contains("TopOpeningDirection = placementService.ResolveTopOpeningDirection()", source);
+        Assert.Contains("_ => coordinator.RefreshTopOpeningDirection()", source);
+    }
+
+    [Fact]
     public void Startup_ComposesRapidOcrFromBundledV5Models()
     {
         var source = File.ReadAllText(FindAppSourcePath());

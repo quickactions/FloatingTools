@@ -31,12 +31,40 @@ public sealed class TranslationToolViewStyleTests
             "{StaticResource FloatingToolsSharedButtonBaseStyle}",
             (string?)style.Attribute("BasedOn"));
         Assert.Equal(
-            4,
+            5,
             document.Descendants(presentation + "Button").Count(element =>
                 (string?)element.Attribute("Style")
                 == "{StaticResource MenuItemButtonStyle}"));
     }
 
+    [Fact]
+    public void ClearHistory_UsesLastMenuRowAndNotPermanentFeedRow()
+    {
+        XNamespace p = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var document = XDocument.Load(FindTranslationToolViewPath());
+        var menu = document.Descendants(p + "ScrollViewer")
+            .Single(element => (string?)element.Attribute(x + "Name") ==
+                "TranslationHeaderMenuScrollViewer");
+        var menuItems = menu.Descendants(p + "Button").ToArray();
+        var clear = menuItems.Last();
+        Assert.Equal("{Binding ClearHistoryCommand}", (string?)clear.Attribute("Command"));
+        Assert.Equal("{StaticResource MenuItemButtonStyle}", (string?)clear.Attribute("Style"));
+        Assert.Equal("Clear history", (string?)clear.Descendants(p + "TextBlock").Single().Attribute("Text"));
+        Assert.Equal("Remove all translations from the feed", (string?)clear.Attribute("ToolTip"));
+        Assert.Equal("Clear translation history", (string?)clear.Attribute("AutomationProperties.Name"));
+        Assert.Equal(p + "Border", clear.ElementsBeforeSelf().Last().Name);
+        Assert.DoesNotContain(document.Descendants(p + "Button"), button =>
+            (string?)button.Attribute("Command") == "{Binding ClearHistoryCommand}"
+            && button.Parent?.Name == p + "Grid");
+
+        var menuStyle = document.Descendants(p + "Style")
+            .Single(element => (string?)element.Attribute(x + "Key") == "MenuItemButtonStyle");
+        var hover = menuStyle.Descendants(p + "Trigger")
+            .Single(element => (string?)element.Attribute("Property") == "IsMouseOver");
+        Assert.Equal("{DynamicResource FloatingToolsBrushSurfaceHover}",
+            (string?)hover.Element(p + "Setter")?.Attribute("Value"));
+    }
     [Fact]
     public void SettingsControls_UseDarkCustomTemplates()
     {

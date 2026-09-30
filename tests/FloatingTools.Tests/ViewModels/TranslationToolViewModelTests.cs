@@ -287,7 +287,7 @@ public sealed class TranslationToolViewModelTests
         Assert.Empty(viewModel.Items);
         Assert.Equal("Keep this text", viewModel.InputText);
         Assert.Equal("Keep this error", viewModel.ErrorMessage);
-        Assert.True(viewModel.IsAppMenuOpen);
+        Assert.False(viewModel.IsAppMenuOpen);
     }
 
     [Fact]

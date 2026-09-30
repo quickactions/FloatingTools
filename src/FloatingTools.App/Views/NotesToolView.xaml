@@ -139,7 +139,21 @@
              family without disturbing that. -->
         <Style x:Key="NotesSearchTextBoxStyle"
                TargetType="{x:Type TextBox}"
-               BasedOn="{StaticResource FloatingToolsSearchTextBoxStyle}" />
+               BasedOn="{StaticResource FloatingToolsSearchTextBoxStyle}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsTopDocked, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" Value="True">
+                    <Setter Property="HorizontalAlignment" Value="Left" />
+                    <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushTopDockSearchSurface}" />
+                    <Setter Property="Width">
+                        <Setter.Value>
+                            <Binding Path="ActualWidth"
+                                     RelativeSource="{RelativeSource AncestorType={x:Type UserControl}}"
+                                     Converter="{StaticResource TopDockInputWidthConverter}" />
+                        </Setter.Value>
+                    </Setter>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
 
         <Style x:Key="NotesContextMenuStyle"
                TargetType="{x:Type ContextMenu}"
