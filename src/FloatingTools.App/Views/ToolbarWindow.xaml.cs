@@ -31,6 +31,7 @@ public partial class ToolbarWindow : Window
     private readonly ToolTip _transientStatusToolTip;
     private readonly TextBlock _transientStatusText;
     private DispatcherTimer? _transientStatusTimer;
+    private DispatcherTimer? _mainClickTimer;
     private long _transientStatusGeneration;
 
     private IntPtr _windowHandle;
@@ -74,6 +75,9 @@ public partial class ToolbarWindow : Window
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsIconic(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDoubleClickTime();
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(
@@ -176,6 +180,8 @@ public partial class ToolbarWindow : Window
     public event EventHandler? DragStarted;
 
     public event EventHandler? DragCompleted;
+
+    public event EventHandler? DefaultPlacementReset;
 
     internal void RefreshTopOpeningDirection(TopOpeningDirection previousOpening)
     {
@@ -322,6 +328,13 @@ public partial class ToolbarWindow : Window
         object sender,
         MouseButtonEventArgs e)
     {
+        if (e.ClickCount >= 2 && e.ChangedButton == MouseButton.Left && !_isDragging)
+        {
+            HandleMainDoubleClick();
+            e.Handled = true;
+            return;
+        }
+
         if (e.LeftButton != MouseButtonState.Pressed || !CanUseNormalPlacement)
         {
             return;
@@ -380,6 +393,7 @@ public partial class ToolbarWindow : Window
 
     private void BeginToolbarDrag()
     {
+        CancelPendingMainClick();
         SetToolStripExpanded(false, notifyPlacement: false);
         _windowAtDragStart = _placementService.GetWindowBounds(_windowHandle);
         _isDragging = true;
@@ -466,17 +480,59 @@ public partial class ToolbarWindow : Window
 
     private void MainTileButton_OnClick(object sender, RoutedEventArgs e)
     {
+        CancelPendingMainClick();
+        var timer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(GetDoubleClickTime())
+        };
+        timer.Tick += (_, _) => CompletePendingMainClick();
+        _mainClickTimer = timer;
+        timer.Start();
+    }
+
+    internal void CompletePendingMainClick()
+    {
+        if (_mainClickTimer is null) return;
+        CancelPendingMainClick();
         TranslationRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    internal void HandleMainDoubleClick()
+    {
+        CancelPendingMainClick();
+        _pointerIsDown = false;
+        if (CanUseNormalPlacement && !_isDragging)
+            ResetToLanguageDefaultDock();
+    }
+
+    private void CancelPendingMainClick()
+    {
+        _mainClickTimer?.Stop();
+        _mainClickTimer = null;
+    }
+
+    internal WindowPlacement? ResetToLanguageDefaultDock()
+    {
+        if (!CanUseNormalPlacement || _isDragging) return null;
+        var placement = _placementService.GetLanguageDefaultPlacement(_windowHandle);
+        _settings.WindowPlacement = placement;
+        ApplyDockVisuals(placement.DockSide);
+        _settings.WindowPlacement = _placementService.Restore(_windowHandle, placement);
+        _settingsService.Save(_settings);
+        DefaultPlacementReset?.Invoke(this, EventArgs.Empty);
+        return _settings.WindowPlacement;
     }
 
     private void ToolsMenuButton_OnClick(object sender, RoutedEventArgs e)
     {
+        CancelPendingMainClick();
         ToolMenuRequested?.Invoke(this, EventArgs.Empty);
     }
 
     private void ToolTileButton_OnClick(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: ToolId tool }) return;
+        CancelPendingMainClick();
         ToolSelected?.Invoke(tool);
     }
 
@@ -630,11 +686,13 @@ public partial class ToolbarWindow : Window
 
     private void ExitMenuItem_OnClick(object sender, RoutedEventArgs e)
     {
+        CancelPendingMainClick();
         ExitRequested?.Invoke(this, EventArgs.Empty);
     }
 
     private void SettingsMenuItem_OnClick(object sender, RoutedEventArgs e)
     {
+        CancelPendingMainClick();
         SettingsRequested?.Invoke(this, EventArgs.Empty);
     }
 
@@ -656,6 +714,7 @@ public partial class ToolbarWindow : Window
     private void OnWindowClosed(object? sender, EventArgs e)
     {
         _closed = true;
+        CancelPendingMainClick();
         if (_observedViewModel is not null)
             _observedViewModel.PropertyChanged -= OnToolbarViewModelPropertyChanged;
         DataContextChanged -= OnToolbarDataContextChanged;

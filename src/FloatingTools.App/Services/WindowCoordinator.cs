@@ -129,6 +129,7 @@ public sealed class WindowCoordinator
         ToolbarWindow.ExitRequested += OnExitRequested;
         ToolbarWindow.DragStarted += OnToolbarDragStarted;
         ToolbarWindow.DragCompleted += OnToolbarDragCompleted;
+        ToolbarWindow.DefaultPlacementReset += OnToolbarDefaultPlacementReset;
         ToolbarWindow.Closing += OnToolbarWindowClosing;
         ToolbarWindow.Closed += OnToolbarWindowClosed;
         ToolbarWindow.NormalPlacementReady += OnToolbarNormalPlacementReady;
@@ -829,6 +830,12 @@ public sealed class WindowCoordinator
         }
     }
 
+    private void OnToolbarDefaultPlacementReset(object? sender, EventArgs e)
+    {
+        if (_viewModel.PanelState != PanelState.Closed && !_panelDragSession.IsDragActive)
+            ShowPanel();
+    }
+
     private async void OnViewModelPropertyChanged(
         object? sender,
         PropertyChangedEventArgs e)
@@ -953,6 +960,7 @@ public sealed class WindowCoordinator
         ToolbarWindow.ExitRequested -= OnExitRequested;
         ToolbarWindow.DragStarted -= OnToolbarDragStarted;
         ToolbarWindow.DragCompleted -= OnToolbarDragCompleted;
+        ToolbarWindow.DefaultPlacementReset -= OnToolbarDefaultPlacementReset;
         ToolbarWindow.Closing -= OnToolbarWindowClosing;
         ToolbarWindow.Closed -= OnToolbarWindowClosed;
         ToolbarWindow.NormalPlacementReady -= OnToolbarNormalPlacementReady;

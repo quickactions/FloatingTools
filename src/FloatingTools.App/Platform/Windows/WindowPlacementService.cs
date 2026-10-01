@@ -23,6 +23,27 @@ public sealed class WindowPlacementService
             == ApplicationDisplayLanguage.Hebrew
             ? TopOpeningDirection.Left : TopOpeningDirection.Right;
 
+    internal WindowPlacement CalculateLanguageDefaultPlacement(
+        PixelRect currentBounds,
+        IReadOnlyList<MonitorWorkArea> monitors)
+    {
+        var monitor = WindowPlacementCalculator.SelectMonitor(currentBounds, monitors);
+        var scale = monitor.DpiScale > 0 ? monitor.DpiScale : 1;
+        var toolbarHeightPixels = (int)Math.Ceiling(48 * scale);
+        var centeredOffset = Math.Max(0,
+            (monitor.WorkArea.Height - toolbarHeightPixels) / 2.0 / scale);
+        var opening = ResolveTopOpeningDirection();
+        var side = opening == TopOpeningDirection.Left
+            ? DockSide.Right : DockSide.Left;
+        return new WindowPlacement(monitor.MonitorId, side, centeredOffset)
+        {
+            TopOpeningDirection = opening
+        };
+    }
+
+    internal WindowPlacement GetLanguageDefaultPlacement(IntPtr windowHandle) =>
+        CalculateLanguageDefaultPlacement(GetWindowBounds(windowHandle), GetMonitors());
+
     private const uint SwpNoSize = 0x0001;
     private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;

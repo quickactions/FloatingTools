@@ -125,7 +125,7 @@
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="ButtonBorder"
                                         Property="Background"
-                                        Value="{DynamicResource FloatingToolsBrushSurfaceSubtleHover}" />
+                                        Value="{DynamicResource FloatingToolsBrushToolbarHover}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="ButtonBorder"
@@ -168,7 +168,7 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="ButtonBorder" Property="Background"
-                                        Value="{DynamicResource FloatingToolsBrushOverlayHover}" />
+                                        Value="{DynamicResource FloatingToolsBrushToolbarHover}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="ButtonBorder" Property="Background"
@@ -204,7 +204,7 @@
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="ButtonBorder"
                                         Property="Background"
-                                        Value="{DynamicResource FloatingToolsBrushOverlayHover}" />
+                                        Value="{DynamicResource FloatingToolsBrushToolbarHover}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="ButtonBorder"

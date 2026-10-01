@@ -1,11 +1,14 @@
 using System.Runtime.InteropServices;
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using System.Xml.Linq;
 using FloatingTools.App.Models;
 using FloatingTools.App.Platform.Windows;
 using FloatingTools.App.Services;
@@ -17,6 +20,44 @@ namespace FloatingTools.Tests.Views;
 [Collection(WpfResourceCollection.Name)]
 public sealed class ToolStripRuntimeTests
 {
+    [Fact]
+    public void MainTilesAndDotsUseDedicatedThemeAwareHoverBrush()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(System.IO.Path.Combine(directory.FullName,
+                   "src", "FloatingTools.App", "Views", "ToolbarWindow.xaml")))
+            directory = directory.Parent;
+        Assert.NotNull(directory);
+        var document = XDocument.Load(System.IO.Path.Combine(directory.FullName,
+            "src", "FloatingTools.App", "Views", "ToolbarWindow.xaml"));
+        XNamespace p = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        foreach (var key in new[] { "ToolbarButtonStyle", "ToolStripTileStyle", "OverflowButtonStyle" })
+        {
+            var style = document.Descendants(p + "Style").Single(element =>
+                (string?)element.Attribute(x + "Key") == key);
+            var hover = style.Descendants(p + "Trigger").Single(trigger =>
+                (string?)trigger.Attribute("Property") == "IsMouseOver");
+            Assert.Equal("{DynamicResource FloatingToolsBrushToolbarHover}",
+                (string?)hover.Element(p + "Setter")?.Attribute("Value"));
+        }
+
+        foreach (var (button, style) in new[]
+                 {
+                     ("MainTileButton", "ToolbarButtonStyle"),
+                     ("ToolsMenuButton", "OverflowButtonStyle")
+                 })
+        {
+            var element = document.Descendants(p + "Button").Single(candidate =>
+                (string?)candidate.Attribute(x + "Name") == button);
+            Assert.Equal($"{{StaticResource {style}}}",
+                (string?)element.Element(p + "Button.Style")?.Element(p + "Style")?
+                    .Attribute("BasedOn"));
+        }
+        Assert.Equal(4, document.Descendants(p + "Button").Count(element =>
+            (string?)element.Attribute("Style") == "{StaticResource ToolStripTileStyle}"));
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct NativePoint { public int X; public int Y; }
 
@@ -157,12 +198,86 @@ public sealed class ToolStripRuntimeTests
             Click((Button)toolbar.FindName("ToolsMenuButton"));
             Assert.True(toolbar.IsToolStripExpanded);
             Click((Button)toolbar.FindName("MainTileButton"));
+            Assert.Equal(0, translations);
+            toolbar.CompletePendingMainClick();
             Assert.False(toolbar.IsToolStripExpanded);
             Assert.Equal(PanelState.ActiveTool, viewModel.PanelState);
             Assert.Equal(1, translations);
             Click((Button)toolbar.FindName("MainTileButton"));
+            toolbar.CompletePendingMainClick();
             Assert.Equal(PanelState.Closed, viewModel.PanelState);
             Assert.Equal(2, translations);
+        });
+
+    [Fact]
+    public void ToolMenuClickCancelsPendingMainSingleClick()
+        => WpfTestApplication.Run(() =>
+        {
+            using var fixture = new Fixture(DockSide.Left);
+            var toolbar = fixture.Toolbar;
+            var viewModel = (FloatingToolbarViewModel)toolbar.DataContext;
+            var translations = 0;
+            toolbar.TranslationRequested += (_, _) => translations++;
+
+            Click((Button)toolbar.FindName("MainTileButton"));
+            Click((Button)toolbar.FindName("ToolsMenuButton"));
+            toolbar.CompletePendingMainClick();
+
+            Assert.Equal(0, translations);
+            Assert.Equal(PanelState.ToolMenu, viewModel.PanelState);
+            Assert.True(toolbar.IsToolStripExpanded);
+        });
+
+    [Theory]
+    [InlineData(ApplicationLanguageMode.Hebrew, "en-US", DockSide.Right)]
+    [InlineData(ApplicationLanguageMode.English, "he-IL", DockSide.Left)]
+    [InlineData(ApplicationLanguageMode.System, "he-IL", DockSide.Right)]
+    [InlineData(ApplicationLanguageMode.System, "en-US", DockSide.Left)]
+    public void MainDoubleClick_ResetsDockWithoutDispatchingPendingSingleClick(
+        ApplicationLanguageMode language, string culture, DockSide expectedSide)
+        => WpfTestApplication.Run(() =>
+        {
+            using var fixture = new Fixture(DockSide.Top,
+                language: language, culture: culture);
+            var toolbar = fixture.Toolbar;
+            toolbar.Show();
+            var viewModel = (FloatingToolbarViewModel)toolbar.DataContext;
+            viewModel.SelectToolCommand.Execute(ToolId.Notes);
+            var selectedTool = viewModel.ActiveTool;
+            var panelState = viewModel.PanelState;
+            var requests = 0;
+            toolbar.TranslationRequested += (_, _) => requests++;
+
+            Click((Button)toolbar.FindName("MainTileButton"));
+            Assert.Equal(0, requests);
+            DoubleClick((Button)toolbar.FindName("MainTileButton"));
+            toolbar.CompletePendingMainClick();
+
+            var result = fixture.Settings.WindowPlacement!;
+            var bounds = fixture.Placement.GetWindowBounds(
+                new WindowInteropHelper(toolbar).Handle);
+            var monitor = WindowPlacementCalculator.SelectMonitor(bounds,
+                fixture.Placement.GetMonitors());
+            Assert.Equal(expectedSide, result.DockSide);
+            Assert.Equal(monitor.MonitorId, result.MonitorId);
+            Assert.Equal(expectedSide == DockSide.Right
+                    ? monitor.WorkArea.Right : monitor.WorkArea.Left,
+                expectedSide == DockSide.Right ? bounds.Right : bounds.Left);
+            Assert.InRange(Math.Abs((bounds.Top + bounds.Bottom) / 2.0
+                - (monitor.WorkArea.Top + monitor.WorkArea.Bottom) / 2.0), 0, 1);
+            Assert.Equal((80d, 48d), (toolbar.Width, toolbar.Height));
+            Assert.Equal(result, fixture.SettingsStore.Load().WindowPlacement);
+            Assert.Equal(selectedTool, viewModel.ActiveTool);
+            Assert.Equal(panelState, viewModel.PanelState);
+            Assert.Equal(0, requests);
+
+            var resetCount = 0;
+            toolbar.DefaultPlacementReset += (_, _) => resetCount++;
+            DoubleClick((Button)toolbar.FindName("NotesTileButton"));
+            toolbar.CompletePendingMainClick();
+            Assert.Equal(0, requests);
+            Assert.Equal(0, resetCount);
+            Assert.Equal(expectedSide, fixture.Settings.WindowPlacement!.DockSide);
         });
 
     [Theory]
@@ -425,27 +540,44 @@ public sealed class ToolStripRuntimeTests
     private static void Click(Button button) =>
         button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
 
+    private static void DoubleClick(Button button)
+    {
+        var args = new MouseButtonEventArgs(Mouse.PrimaryDevice,
+            Environment.TickCount, MouseButton.Left)
+        {
+            RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent
+        };
+        typeof(MouseButtonEventArgs).GetProperty(nameof(MouseButtonEventArgs.ClickCount))!
+            .SetValue(args, 2);
+        button.RaiseEvent(args);
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly string _path;
         private readonly Window? _previousMain;
         public ToolbarWindow Toolbar { get; }
-        public WindowPlacementService Placement { get; } = new();
+        public WindowPlacementService Placement { get; }
+        public AppSettings Settings { get; }
+        public SettingsService SettingsStore { get; }
 
-        public Fixture(DockSide dock, TopOpeningDirection opening = TopOpeningDirection.Right)
+        public Fixture(DockSide dock, TopOpeningDirection opening = TopOpeningDirection.Right,
+            ApplicationLanguageMode language = ApplicationLanguageMode.English,
+            string culture = "en-US")
         {
+            Settings = new AppSettings { ApplicationLanguage = language };
+            Placement = new WindowPlacementService(Settings,
+                new ApplicationLanguageResolver(() => new CultureInfo(culture)));
             var monitor = Placement.GetMonitors().First(candidate => candidate.IsPrimary);
             _path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid() + ".json");
             _previousMain = Application.Current.MainWindow;
-            Toolbar = new ToolbarWindow(Placement, new SettingsService(_path),
-                new AppSettings
-                {
-                    WindowPlacement = new WindowPlacement(monitor.MonitorId, dock, 100)
-                    {
-                        HorizontalOffset = 100,
-                        TopOpeningDirection = opening
-                    }
-                });
+            Settings.WindowPlacement = new WindowPlacement(monitor.MonitorId, dock, 100)
+            {
+                HorizontalOffset = 100,
+                TopOpeningDirection = opening
+            };
+            SettingsStore = new SettingsService(_path);
+            Toolbar = new ToolbarWindow(Placement, SettingsStore, Settings);
             Toolbar.DataContext = new FloatingToolbarViewModel();
             Toolbar.ToolMenuRequested += (_, _) =>
             {

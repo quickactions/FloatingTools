@@ -1504,6 +1504,33 @@ public sealed class PanelVisibilityRuntimeTests
             Assert.Equal("Retain this draft", harness.Translation.InputText);
         });
 
+    [Theory]
+    [InlineData(ApplicationLanguageMode.Hebrew, DockSide.Right)]
+    [InlineData(ApplicationLanguageMode.English, DockSide.Left)]
+    public void MainReset_PreservesOpenTranslationAndComposer(
+        ApplicationLanguageMode language, DockSide expectedSide)
+        => WpfTestApplication.Run(() =>
+        {
+            using var harness = ShortcutHarness.Create(
+                ToolId.Translation, null, topDockLanguage: language);
+            harness.Translation.InputText = "Keep this draft";
+            var content = harness.Panel.FindName("TranslationTool");
+            var placement = harness.Toolbar.ResetToLanguageDefaultDock();
+
+            Assert.Equal(expectedSide, placement!.DockSide);
+            Assert.Equal(PanelState.ActiveTool, harness.ViewModel.PanelState);
+            Assert.Equal(ToolId.Translation, harness.ViewModel.ActiveTool);
+            Assert.True(harness.Panel.IsVisible);
+            Assert.Same(content, harness.Panel.FindName("TranslationTool"));
+            Assert.Equal("Keep this draft", harness.Translation.InputText);
+
+            harness.ClosePanel();
+            harness.Toolbar.ResetToLanguageDefaultDock();
+            Assert.Equal(PanelState.Closed, harness.ViewModel.PanelState);
+            Assert.False(harness.Panel.IsVisible);
+            Assert.Equal("Keep this draft", harness.Translation.InputText);
+        });
+
     private sealed class ShortcutHarness : IDisposable
     {
         private readonly string _settingsPath;

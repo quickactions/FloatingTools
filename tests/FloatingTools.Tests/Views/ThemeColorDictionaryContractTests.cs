@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Media;
 using FloatingTools.Tests;
 
 namespace FloatingTools.Tests.Views;
@@ -48,8 +49,8 @@ public sealed class ThemeColorDictionaryContractTests
             // StatusSuccess was added for the Settings connection-test verdict,
             // which needed a positive counterpart to StatusError. The tool strip
             // adds theme-aware solid secondary and selected-tile pairs. The Top-Dock
-            // search surface adds one theme-aware color/brush pair.
-            Assert.Equal(72, dark.Count);
+            // search surface and toolbar hover add two theme-aware pairs.
+            Assert.Equal(74, dark.Count);
             Assert.True(dark.Contains("FloatingToolsColorStatusSuccess"));
             Assert.True(dark.Contains("FloatingToolsBrushStatusSuccess"));
             Assert.True(dark.Contains("FloatingToolsColorSurfaceBase"));
@@ -60,6 +61,8 @@ public sealed class ThemeColorDictionaryContractTests
             Assert.True(dark.Contains("FloatingToolsBrushSurfaceHeader"));
             Assert.True(dark.Contains("FloatingToolsColorTopDockSearchSurface"));
             Assert.True(dark.Contains("FloatingToolsBrushTopDockSearchSurface"));
+            Assert.True(dark.Contains("FloatingToolsColorToolbarHover"));
+            Assert.True(dark.Contains("FloatingToolsBrushToolbarHover"));
             Assert.True(dark.Contains("FloatingToolsBrushSurfaceSelected"));
             Assert.True(dark.Contains("FloatingToolsBrushSurfaceMessageUser"));
             Assert.True(dark.Contains("FloatingToolsBrushAccentToday"));
@@ -76,6 +79,29 @@ public sealed class ThemeColorDictionaryContractTests
             Assert.True(dark.Contains("FloatingToolsBrushToolPanelSelected"));
             Assert.True(dark.Contains("FloatingToolsOpacityDisabled"));
             Assert.True(dark.Contains("FloatingToolsOpacitySelection"));
+        });
+
+    [Fact]
+    public void ToolbarHoverAndDotsHaveContrastInBothThemes()
+        => WpfTestApplication.Run(() =>
+        {
+            foreach (var file in new[] { "Colors.Dark.xaml", "Colors.Light.xaml" })
+            {
+                var theme = LoadDictionary(file);
+                var hover = ((SolidColorBrush)theme["FloatingToolsBrushToolbarHover"]).Color;
+                var idle = ((SolidColorBrush)theme["FloatingToolsBrushSurfaceElevated"]).Color;
+                var secondary = ((SolidColorBrush)theme["FloatingToolsBrushToolPanelSecondary"]).Color;
+                var selected = ((SolidColorBrush)theme["FloatingToolsBrushToolPanelSelected"]).Color;
+                var dots = ((SolidColorBrush)theme["FloatingToolsBrushForegroundPrimary"]).Color;
+                static int Brightness(System.Windows.Media.Color color) => color.R + color.G + color.B;
+
+                Assert.Equal((byte)255, hover.A);
+                Assert.True(Math.Abs(Brightness(hover) - Brightness(idle)) >= 45, file);
+                Assert.True(Math.Abs(Brightness(hover) - Brightness(secondary)) >= 45, file);
+                Assert.True(Math.Abs(Brightness(hover) - Brightness(selected)) >= 25, file);
+                Assert.True(Math.Abs(Brightness(dots) - Brightness(idle)) >= 350, file);
+                Assert.True(Math.Abs(Brightness(dots) - Brightness(hover)) >= 350, file);
+            }
         });
 
     [Fact]

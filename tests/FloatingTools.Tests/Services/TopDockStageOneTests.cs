@@ -40,6 +40,34 @@ public sealed class TopDockStageOneTests
     }
 
     [Theory]
+    [InlineData(ApplicationLanguageMode.Hebrew, "en-US", DockSide.Right, -100)]
+    [InlineData(ApplicationLanguageMode.English, "he-IL", DockSide.Left, -1600)]
+    [InlineData(ApplicationLanguageMode.System, "he-IL", DockSide.Right, -100)]
+    [InlineData(ApplicationLanguageMode.System, "en-US", DockSide.Left, -1600)]
+    public void DefaultReset_UsesCurrentMonitorWorkAreaAndResolvedLanguage(
+        ApplicationLanguageMode language, string culture, DockSide expectedSide, int expectedLeft)
+    {
+        var secondary = new MonitorWorkArea("SECONDARY",
+            new PixelRect(-1600, 100, 0, 1000),
+            new PixelRect(-1600, 140, 0, 960), 1.25, false);
+        var service = new WindowPlacementService(
+            new AppSettings { ApplicationLanguage = language },
+            new ApplicationLanguageResolver(() => new CultureInfo(culture)));
+        var placement = service.CalculateLanguageDefaultPlacement(
+            new PixelRect(-800, 140, -752, 240), [Monitor, secondary]);
+        var resolved = WindowPlacementCalculator.Resolve(placement,
+            [Monitor, secondary], 100, 60);
+
+        Assert.Equal("SECONDARY", placement.MonitorId);
+        Assert.Equal(expectedSide, placement.DockSide);
+        Assert.Equal(304, placement.VerticalOffset);
+        Assert.Equal(expectedLeft, resolved.Left);
+        Assert.Equal(520, resolved.Top);
+        Assert.Equal(secondary.WorkArea.Top + secondary.WorkArea.Height / 2,
+            resolved.Top + 60 / 2);
+    }
+
+    [Theory]
     [InlineData(ApplicationLanguageMode.Hebrew, TopOpeningDirection.Right, TopOpeningDirection.Left)]
     [InlineData(ApplicationLanguageMode.English, TopOpeningDirection.Left, TopOpeningDirection.Right)]
     public void Restore_RecomputesStaleSavedDirection(
