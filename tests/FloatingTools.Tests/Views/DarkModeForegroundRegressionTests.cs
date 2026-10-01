@@ -172,7 +172,7 @@ public sealed class DarkModeForegroundRegressionTests
 
     // --- helpers ---
 
-    private static readonly Color ForegroundPrimaryLight = Color.FromRgb(0x1C, 0x1C, 0x1E);
+    private static readonly Color ForegroundPrimaryLight = Color.FromRgb(0x20, 0x23, 0x28);
 
     private static void AssertStuckWhileLight(Func<SolidColorBrush> getBrush, Color expectedWhileLight)
     {

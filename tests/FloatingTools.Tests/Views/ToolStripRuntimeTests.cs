@@ -311,7 +311,7 @@ public sealed class ToolStripRuntimeTests
     [InlineData(DockSide.Left)]
     [InlineData(DockSide.Right)]
     [InlineData(DockSide.Top)]
-    public void SecondaryTileHasFullNativeHitTargetAndSolidDarkerIdle(DockSide dock)
+    public void SecondaryTileHasFullNativeHitTargetAndSemanticIdleAndSelectedSurfaces(DockSide dock)
         => WpfTestApplication.Run(() =>
         {
             using var fixture = new Fixture(dock);
@@ -330,10 +330,10 @@ public sealed class ToolStripRuntimeTests
             Assert.NotEqual(idleColor, selectedColor);
             Assert.Equal((byte)255, idleColor.A);
             Assert.Equal((byte)255, selectedColor.A);
-            var mainColor = Assert.IsType<SolidColorBrush>(
-                ((Button)toolbar.FindName("MainTileButton")).Background).Color;
-            Assert.True(idleColor.R < mainColor.R);
-            Assert.True(selectedColor.R < mainColor.R);
+            Assert.Equal(((SolidColorBrush)Application.Current.FindResource(
+                "FloatingToolsBrushSurfaceControl")).Color, idleColor);
+            Assert.Equal(((SolidColorBrush)Application.Current.FindResource(
+                "FloatingToolsBrushSurfaceSelected")).Color, selectedColor);
             var handle = new WindowInteropHelper(toolbar).Handle;
             var bounds = fixture.Placement.GetWindowBounds(handle);
             var dpi = VisualTreeHelper.GetDpi(toolbar);

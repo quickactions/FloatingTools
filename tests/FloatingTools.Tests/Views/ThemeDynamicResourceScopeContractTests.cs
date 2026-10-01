@@ -48,17 +48,17 @@ public sealed class ThemeDynamicResourceScopeContractTests
     }
 
     [Fact]
-    public void PanelWindow_ContentBackgrounds_AreDynamicResourceForSurfaceInput()
+    public void PanelWindow_ContentBackgrounds_AreDynamicResourceForSurfaceBase()
     {
         var content = File.ReadAllText(FindSourcePath("Views/PanelWindow.xaml"));
 
         Assert.DoesNotContain(
-            "{StaticResource FloatingToolsBrushSurfaceInput}", content);
+            "{StaticResource FloatingToolsBrushSurfaceBase}", content);
         Assert.Equal(
             2,
             Regex.Matches(
                 content,
-                Regex.Escape("{DynamicResource FloatingToolsBrushSurfaceInput}")).Count);
+                Regex.Escape("{DynamicResource FloatingToolsBrushSurfaceBase}")).Count);
     }
 
     [Fact]

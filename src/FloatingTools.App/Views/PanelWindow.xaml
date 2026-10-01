@@ -118,7 +118,7 @@
                                   ShadowDepth="1" />
             </Grid.Effect>
         <Border x:Name="ToolMenuPanel"
-                Background="{DynamicResource FloatingToolsBrushSurfaceInput}">
+                Background="{DynamicResource FloatingToolsBrushSurfaceBase}">
             <Border.Style>
                 <Style TargetType="{x:Type Border}">
                     <Setter Property="Visibility" Value="Collapsed" />
@@ -220,7 +220,7 @@
         </Border>
 
         <Border x:Name="ActiveToolPanel"
-                Background="{DynamicResource FloatingToolsBrushSurfaceInput}">
+                Background="{DynamicResource FloatingToolsBrushSurfaceBase}">
             <Border.Style>
                 <Style TargetType="{x:Type Border}">
                     <Setter Property="Visibility" Value="Collapsed" />

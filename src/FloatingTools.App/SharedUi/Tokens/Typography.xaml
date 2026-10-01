@@ -7,6 +7,7 @@
     <system:Double x:Key="FloatingToolsFontSizeBodySmall">12</system:Double>
     <system:Double x:Key="FloatingToolsFontSizeBody">13</system:Double>
     <system:Double x:Key="FloatingToolsFontSizeBodyLarge">14</system:Double>
+    <system:Double x:Key="FloatingToolsFontSizeTitle">15</system:Double>
     <FontWeight x:Key="FloatingToolsFontWeightRegular">Normal</FontWeight>
     <FontWeight x:Key="FloatingToolsFontWeightSemibold">SemiBold</FontWeight>
 </ResourceDictionary>

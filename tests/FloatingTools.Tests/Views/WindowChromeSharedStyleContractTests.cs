@@ -185,7 +185,7 @@ public sealed class WindowChromeSharedStyleContractTests
         Assert.All(
             panels,
             panel => Assert.Equal(
-                "{DynamicResource FloatingToolsBrushSurfaceInput}",
+                "{DynamicResource FloatingToolsBrushSurfaceBase}",
                 (string?)panel.Attribute("Background")));
         Assert.All(headers, header =>
         {

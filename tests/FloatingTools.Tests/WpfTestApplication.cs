@@ -25,6 +25,25 @@ internal static class WpfTestApplication
         operation.Task.GetAwaiter().GetResult();
     }
 
+    public static void RunInTheme(string theme, Action action)
+    {
+        if (theme is not ("Dark" or "Light"))
+            throw new ArgumentOutOfRangeException(nameof(theme));
+        Run(() =>
+        {
+            var dictionary = new ResourceDictionary
+            {
+                Source = new Uri(
+                    $"pack://application:,,,/FloatingTools.App;component/SharedUi/Tokens/Colors.{theme}.xaml",
+                    UriKind.Absolute)
+            };
+            var merged = Application.Current.Resources.MergedDictionaries;
+            merged.Add(dictionary);
+            try { action(); }
+            finally { merged.Remove(dictionary); }
+        });
+    }
+
     private static Dispatcher CreateDispatcher()
     {
         Dispatcher? dispatcher = null;
