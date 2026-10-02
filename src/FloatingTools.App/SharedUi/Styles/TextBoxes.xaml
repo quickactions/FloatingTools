@@ -26,15 +26,20 @@
                                       Focusable="False" />
                     </Border>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
                             <Setter TargetName="InputSurface"
-                                    Property="Background"
-                                    Value="{DynamicResource FloatingToolsBrushSurfacePressed}" />
+                                    Property="BorderBrush"
+                                    Value="{DynamicResource FloatingToolsBrushBorderFocus}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="{StaticResource FloatingToolsOpacityDisabled}" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <Style x:Key="FloatingToolsSharedBorderedTextBoxStyle"

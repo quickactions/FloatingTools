@@ -34,6 +34,7 @@
     <Color x:Key="FloatingToolsColorScrollThumbPressed">#FF85858B</Color>
     <Color x:Key="FloatingToolsColorSurfaceMessageUser">#FF343A47</Color>
     <Color x:Key="FloatingToolsColorAccentToday">#FF82A2C3</Color>
+    <Color x:Key="FloatingToolsColorForegroundOnAccentToday">#FF202328</Color>
     <Color x:Key="FloatingToolsColorAccentHoliday">#FF8FC9F2</Color>
     <Color x:Key="FloatingToolsColorAccentFavorite">#FFE2C96F</Color>
     <Color x:Key="FloatingToolsColorStatusWarning">#FFC0A36A</Color>
@@ -108,6 +109,8 @@
                      Color="{StaticResource FloatingToolsColorSurfaceMessageUser}" />
     <SolidColorBrush x:Key="FloatingToolsBrushAccentToday"
                      Color="{StaticResource FloatingToolsColorAccentToday}" />
+    <SolidColorBrush x:Key="FloatingToolsBrushForegroundOnAccentToday"
+                     Color="{StaticResource FloatingToolsColorForegroundOnAccentToday}" />
     <SolidColorBrush x:Key="FloatingToolsBrushAccentHoliday"
                      Color="{StaticResource FloatingToolsColorAccentHoliday}" />
     <SolidColorBrush x:Key="FloatingToolsBrushAccentFavorite"

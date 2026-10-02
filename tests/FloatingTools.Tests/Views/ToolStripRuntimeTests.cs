@@ -21,7 +21,7 @@ namespace FloatingTools.Tests.Views;
 public sealed class ToolStripRuntimeTests
 {
     [Fact]
-    public void MainTilesAndDotsUseDedicatedThemeAwareHoverBrush()
+    public void MainTilesAndDotsUseSharedSemanticHoverBrush()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null && !File.Exists(System.IO.Path.Combine(directory.FullName,
@@ -38,7 +38,7 @@ public sealed class ToolStripRuntimeTests
                 (string?)element.Attribute(x + "Key") == key);
             var hover = style.Descendants(p + "Trigger").Single(trigger =>
                 (string?)trigger.Attribute("Property") == "IsMouseOver");
-            Assert.Equal("{DynamicResource FloatingToolsBrushToolbarHover}",
+            Assert.Equal("{DynamicResource FloatingToolsBrushSurfaceHover}",
                 (string?)hover.Element(p + "Setter")?.Attribute("Value"));
         }
 
@@ -101,9 +101,11 @@ public sealed class ToolStripRuntimeTests
             Assert.Equal(PanelState.ToolMenu, viewModel.PanelState);
             Assert.Equal(ToolId.Notes, viewModel.ActiveTool);
             var selected = (Button)toolbar.FindName("NotesTileButton");
+            selected.ApplyTemplate();
             Assert.Equal(
-                Assert.IsType<SolidColorBrush>(toolbar.FindResource("FloatingToolsBrushToolPanelSelected")).Color,
-                Assert.IsType<SolidColorBrush>(selected.Background).Color);
+                Assert.IsType<SolidColorBrush>(toolbar.FindResource("FloatingToolsBrushSurfaceSelected")).Color,
+                Assert.IsType<SolidColorBrush>(
+                    ((Border)selected.Template.FindName("ButtonBorder", selected)).Background).Color);
             var layout = ToolStripLayoutCalculator.Calculate(dock, opening, true, 4);
             var main = (Grid)toolbar.FindName("CubeShadowClip");
             Assert.Equal((layout.MainCell.X, layout.MainCell.Y),
@@ -325,8 +327,12 @@ public sealed class ToolStripRuntimeTests
             Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
             var selected = (Button)toolbar.FindName("NotesTileButton");
             var idle = (Button)toolbar.FindName("TranslationTileButton");
-            var selectedColor = Assert.IsType<SolidColorBrush>(selected.Background).Color;
-            var idleColor = Assert.IsType<SolidColorBrush>(idle.Background).Color;
+            selected.ApplyTemplate();
+            idle.ApplyTemplate();
+            var selectedColor = Assert.IsType<SolidColorBrush>(
+                ((Border)selected.Template.FindName("ButtonBorder", selected)).Background).Color;
+            var idleColor = Assert.IsType<SolidColorBrush>(
+                ((Border)idle.Template.FindName("ButtonBorder", idle)).Background).Color;
             Assert.NotEqual(idleColor, selectedColor);
             Assert.Equal((byte)255, idleColor.A);
             Assert.Equal((byte)255, selectedColor.A);

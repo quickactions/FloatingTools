@@ -52,7 +52,8 @@ public sealed class NotesInsertionZoneFocusIntegrationTests
                 Assert.Empty(replacement.Text);
                 var replacementEditor = FindDescendant<TextBox>(view, e => Equals(e.Tag, replacement.Id));
                 Assert.NotNull(replacementEditor);
-                Assert.True(replacementEditor.IsKeyboardFocusWithin);
+                Assert.True(replacementEditor.IsKeyboardFocusWithin,
+                    FocusDiagnostic(window, replacementEditor));
                 Assert.Equal(0, replacementEditor.CaretIndex);
             }
             finally { window.Close(); }
@@ -84,7 +85,8 @@ public sealed class NotesInsertionZoneFocusIntegrationTests
                 RaiseLeftClick(textZone!);
                 DrainDispatcher();
 
-                Assert.True(editor.IsKeyboardFocusWithin);
+                Assert.True(editor.IsKeyboardFocusWithin,
+                    FocusDiagnostic(window, editor));
                 Assert.Equal(editor.Text.Length, editor.CaretIndex);
                 Assert.Equal(0, editor.SelectionLength);
                 Assert.Equal(blocksBefore, viewModel.ActiveBlocks);
@@ -102,7 +104,8 @@ public sealed class NotesInsertionZoneFocusIntegrationTests
                 RaiseLeftClick(trailingZone!);
                 DrainDispatcher();
 
-                Assert.True(draft!.IsKeyboardFocusWithin);
+                Assert.True(draft!.IsKeyboardFocusWithin,
+                    FocusDiagnostic(window, draft));
                 Assert.False(linkControl!.PopupAnchorService.IsOpen);
                 Assert.Equal(blocksBefore, viewModel.ActiveBlocks);
 
@@ -195,6 +198,11 @@ public sealed class NotesInsertionZoneFocusIntegrationTests
         Dispatcher.CurrentDispatcher.Invoke(
             DispatcherPriority.ApplicationIdle,
             new Action(() => { }));
+
+    private static string FocusDiagnostic(Window window, UIElement expected) =>
+        $"Window active={window.IsActive}; expected focused={expected.IsKeyboardFocused}; " +
+        $"keyboard focus={Keyboard.FocusedElement?.GetType().Name ?? "none"}; " +
+        $"window count={Application.Current.Windows.Count}";
 
     private static T? FindDescendant<T>(
         DependencyObject root,

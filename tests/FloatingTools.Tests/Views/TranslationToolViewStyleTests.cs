@@ -28,7 +28,7 @@ public sealed class TranslationToolViewStyleTests
             .Single(element =>
                 (string?)element.Attribute(x + "Key") == "MenuItemButtonStyle");
         Assert.Equal(
-            "{StaticResource FloatingToolsSharedButtonBaseStyle}",
+            "{StaticResource FloatingToolsSharedNavigationButtonStyle}",
             (string?)style.Attribute("BasedOn"));
         Assert.Equal(
             5,
@@ -60,10 +60,8 @@ public sealed class TranslationToolViewStyleTests
 
         var menuStyle = document.Descendants(p + "Style")
             .Single(element => (string?)element.Attribute(x + "Key") == "MenuItemButtonStyle");
-        var hover = menuStyle.Descendants(p + "Trigger")
-            .Single(element => (string?)element.Attribute("Property") == "IsMouseOver");
-        Assert.Equal("{DynamicResource FloatingToolsBrushSurfaceHover}",
-            (string?)hover.Element(p + "Setter")?.Attribute("Value"));
+        Assert.DoesNotContain(menuStyle.Descendants(p + "Trigger"), element =>
+            (string?)element.Attribute("Property") == "IsMouseOver");
     }
     [Fact]
     public void SettingsControls_UseDarkCustomTemplates()
@@ -373,7 +371,9 @@ public sealed class TranslationToolViewStyleTests
         {
             var style = FindStyle(document, presentation, x, styleKey);
             Assert.Equal(
-                "{StaticResource FloatingToolsSharedButtonBaseStyle}",
+                styleKey == "MenuItemButtonStyle"
+                    ? "{StaticResource FloatingToolsSharedNavigationButtonStyle}"
+                    : "{StaticResource FloatingToolsSharedButtonBaseStyle}",
                 (string?)style.Attribute("BasedOn"));
         }
 

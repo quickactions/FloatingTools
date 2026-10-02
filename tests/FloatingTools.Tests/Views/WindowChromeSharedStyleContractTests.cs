@@ -32,7 +32,7 @@ public sealed class WindowChromeSharedStyleContractTests
             "{DynamicResource FloatingToolsBrushSurfacePressed}",
             menuItemStyle.ToString());
         Assert.Contains(
-            "{DynamicResource FloatingToolsBrushSurfaceSubtleHover}",
+            "{DynamicResource FloatingToolsBrushBorderFocus}",
             menuItemStyle.ToString());
         Assert.Equal(
             "{StaticResource FloatingToolsSharedButtonBaseStyle}",
@@ -110,7 +110,7 @@ public sealed class WindowChromeSharedStyleContractTests
             "{StaticResource FloatingToolsRadiusControl}",
             (string?)surface.Attribute("CornerRadius"));
         Assert.Equal(
-            "{DynamicResource FloatingToolsBrushSurfaceSubtleHover}",
+            "{DynamicResource FloatingToolsBrushSurfaceHover}",
             style.Descendants(Presentation + "Trigger")
                 .Single(trigger => (string?)trigger.Attribute("Property") == "IsMouseOver")
                 .Elements(Presentation + "Setter")
@@ -123,13 +123,10 @@ public sealed class WindowChromeSharedStyleContractTests
                 .Elements(Presentation + "Setter")
                 .Single()
                 .Attribute("Value")?.Value);
-        Assert.Equal(
-            "{DynamicResource FloatingToolsBrushSurfaceFocus}",
-            style.Descendants(Presentation + "Trigger")
-                .Single(trigger => (string?)trigger.Attribute("Property") == "IsKeyboardFocused")
-                .Elements(Presentation + "Setter")
-                .Single()
-                .Attribute("Value")?.Value);
+        Assert.DoesNotContain(style.Descendants(Presentation + "Trigger"),
+            trigger => (string?)trigger.Attribute("Property") == "IsKeyboardFocused");
+        Assert.Contains(style.Descendants(Presentation + "Trigger"),
+            trigger => (string?)trigger.Attribute("Property") == "controls:InteractionState.IsSelected");
     }
 
     [Fact]
@@ -165,6 +162,12 @@ public sealed class WindowChromeSharedStyleContractTests
             style.Descendants(Presentation + "Trigger"),
             trigger => (string?)trigger.Attribute("Property") == "IsChecked"
                 && (string?)trigger.Attribute("Value") == "True");
+        var checkedTrigger = style.Descendants(Presentation + "Trigger")
+            .Single(trigger => (string?)trigger.Attribute("Property") == "IsChecked");
+        Assert.Contains(checkedTrigger.Elements(Presentation + "Setter"), setter =>
+            (string?)setter.Attribute("Property") == "Background" &&
+            (string?)setter.Attribute("Value") ==
+            "{DynamicResource FloatingToolsBrushSurfaceSelected}");
     }
 
     [Fact]

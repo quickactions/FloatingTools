@@ -10,6 +10,7 @@ using FloatingTools.App.Controls;
 using FloatingTools.App.Models;
 using FloatingTools.App.Platform.Windows;
 using FloatingTools.App.Services;
+using FloatingTools.App.SharedUi.Controls;
 using FloatingTools.App.SharedUi.Popups;
 using FloatingTools.App.ViewModels;
 
@@ -626,6 +627,34 @@ public partial class NotesToolView : UserControl
             menu.PlacementTarget = button;
             menu.IsOpen = true;
             e.Handled = true;
+        }
+    }
+
+    private Button? _openNoteMenuButton;
+
+    private void NoteActionsMenu_OnOpened(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ContextMenu { PlacementTarget: Button button })
+        {
+            return;
+        }
+
+        if (_openNoteMenuButton is not null && !ReferenceEquals(_openNoteMenuButton, button))
+        {
+            InteractionState.SetIsSelected(_openNoteMenuButton, false);
+        }
+
+        _openNoteMenuButton = button;
+        InteractionState.SetIsSelected(button, true);
+    }
+
+    private void NoteActionsMenu_OnClosed(object sender, RoutedEventArgs e)
+    {
+        if (sender is ContextMenu { PlacementTarget: Button button }
+            && ReferenceEquals(_openNoteMenuButton, button))
+        {
+            InteractionState.SetIsSelected(button, false);
+            _openNoteMenuButton = null;
         }
     }
 

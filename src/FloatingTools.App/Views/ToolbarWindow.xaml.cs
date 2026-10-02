@@ -10,6 +10,7 @@ using System.Windows.Threading;
 using FloatingTools.App.Models;
 using FloatingTools.App.Platform.Windows;
 using FloatingTools.App.Services;
+using FloatingTools.App.SharedUi.Controls;
 
 namespace FloatingTools.App.Views;
 
@@ -564,6 +565,7 @@ public partial class ToolbarWindow : Window
             _collapsedPosition = new PixelPoint(previousBounds.Left, previousBounds.Top);
 
         _isToolStripExpanded = expanded;
+        InteractionState.SetIsSelected(ToolsMenuButton, expanded);
         ApplyDockVisuals(_settings.WindowPlacement?.DockSide ?? DockSide.Right);
         ToolsMenuButton.ToolTip = expanded ? "Close tools menu" : "Open tools menu";
         System.Windows.Automation.AutomationProperties.SetName(
@@ -648,10 +650,8 @@ public partial class ToolbarWindow : Window
         if (DataContext is not FloatingTools.App.ViewModels.FloatingToolbarViewModel viewModel) return;
         foreach (var button in new[] { TranslationTileButton, NotesTileButton,
                      QuickChatTileButton, CalendarTileButton })
-            button.SetResourceReference(Button.BackgroundProperty,
-                (ToolId)button.Tag == viewModel.ActiveTool
-                    ? "FloatingToolsBrushToolPanelSelected"
-                    : "FloatingToolsBrushToolPanelSecondary");
+            InteractionState.SetIsSelected(button,
+                (ToolId)button.Tag == viewModel.ActiveTool);
     }
 
     private void OnToolbarDataContextChanged(object sender,

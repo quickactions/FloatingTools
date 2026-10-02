@@ -1,5 +1,18 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:FloatingTools.App.SharedUi.Controls">
+    <Style x:Key="FloatingToolsSharedButtonFocusVisualStyle" TargetType="{x:Type Control}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Control}">
+                    <Border BorderBrush="{DynamicResource FloatingToolsBrushBorderFocus}"
+                            BorderThickness="{StaticResource FloatingToolsStrokeThin}"
+                            CornerRadius="{StaticResource FloatingToolsRadiusControl}" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="FloatingToolsSharedButtonBaseStyle"
            TargetType="{x:Type Button}">
         <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushTransparent}" />
@@ -7,7 +20,13 @@
         <Setter Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushTransparent}" />
         <Setter Property="BorderThickness" Value="{StaticResource FloatingToolsSpacingNone}" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FloatingToolsSharedButtonFocusVisualStyle}" />
+        <Style.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="{StaticResource FloatingToolsOpacityDisabled}" />
+                <Setter Property="Cursor" Value="Arrow" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <Style x:Key="FloatingToolsSharedChromeButtonStyle"
@@ -26,17 +45,16 @@
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="ButtonSurface"
                                     Property="Background"
-                                    Value="{DynamicResource FloatingToolsBrushSurfaceSubtleHover}" />
+                                    Value="{DynamicResource FloatingToolsBrushSurfaceHover}" />
+                        </Trigger>
+                        <Trigger Property="controls:InteractionState.IsSelected" Value="True">
+                            <Setter TargetName="ButtonSurface" Property="Background"
+                                    Value="{DynamicResource FloatingToolsBrushSurfaceSelected}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="ButtonSurface"
                                     Property="Background"
                                     Value="{DynamicResource FloatingToolsBrushSurfacePressed}" />
-                        </Trigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="ButtonSurface"
-                                    Property="Background"
-                                    Value="{DynamicResource FloatingToolsBrushSurfaceFocus}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -61,17 +79,16 @@
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="ButtonSurface"
                                     Property="Background"
-                                    Value="{DynamicResource FloatingToolsBrushSurfaceSubtleHover}" />
+                                    Value="{DynamicResource FloatingToolsBrushSurfaceHover}" />
+                        </Trigger>
+                        <Trigger Property="controls:InteractionState.IsSelected" Value="True">
+                            <Setter TargetName="ButtonSurface" Property="Background"
+                                    Value="{DynamicResource FloatingToolsBrushSurfaceSelected}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="ButtonSurface"
                                     Property="Background"
                                     Value="{DynamicResource FloatingToolsBrushSurfacePressed}" />
-                        </Trigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="ButtonSurface"
-                                    Property="Background"
-                                    Value="{DynamicResource FloatingToolsBrushSurfaceFocus}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -101,14 +118,14 @@
                                     Property="Background"
                                     Value="{DynamicResource FloatingToolsBrushSurfaceHover}" />
                         </Trigger>
+                        <Trigger Property="controls:InteractionState.IsSelected" Value="True">
+                            <Setter TargetName="ButtonSurface" Property="Background"
+                                    Value="{DynamicResource FloatingToolsBrushSurfaceSelected}" />
+                        </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="ButtonSurface"
                                     Property="Background"
                                     Value="{DynamicResource FloatingToolsBrushSurfacePressed}" />
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value="{StaticResource FloatingToolsOpacityDisabled}" />
-                            <Setter Property="Cursor" Value="Arrow" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -138,18 +155,73 @@
                                     Property="Background"
                                     Value="{DynamicResource FloatingToolsBrushSurfaceHover}" />
                         </Trigger>
+                        <Trigger Property="controls:InteractionState.IsSelected" Value="True">
+                            <Setter TargetName="ButtonSurface" Property="Background"
+                                    Value="{DynamicResource FloatingToolsBrushSurfaceSelected}" />
+                        </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="ButtonSurface"
                                     Property="Background"
                                     Value="{DynamicResource FloatingToolsBrushSurfacePressed}" />
                         </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value="{StaticResource FloatingToolsOpacityDisabled}" />
-                            <Setter Property="Cursor" Value="Arrow" />
-                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+    </Style>
+    <!-- Trigger-free row template; each row family below owns its states. -->
+    <Style x:Key="FloatingToolsSharedRowButtonBaseStyle"
+           TargetType="{x:Type Button}"
+           BasedOn="{StaticResource FloatingToolsSharedActionButtonStyle}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Button}">
+                    <Border x:Name="ButtonSurface"
+                            Padding="{TemplateBinding Padding}"
+                            Background="{TemplateBinding Background}"
+                            CornerRadius="{StaticResource FloatingToolsRadiusControl}">
+                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Navigation keeps its surface fixed; the active cue is foreground only. -->
+    <Style x:Key="FloatingToolsSharedNavigationButtonStyle"
+           TargetType="{x:Type Button}"
+           BasedOn="{StaticResource FloatingToolsSharedRowButtonBaseStyle}">
+        <Style.Triggers>
+            <Trigger Property="controls:InteractionState.IsNavigationActive" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushAccent}" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- Hover/press only while unselected, so a selected row stays stable under the pointer. -->
+    <Style x:Key="FloatingToolsSharedSelectableRowButtonStyle"
+           TargetType="{x:Type Button}"
+           BasedOn="{StaticResource FloatingToolsSharedRowButtonBaseStyle}">
+        <Style.Triggers>
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsMouseOver" Value="True" />
+                    <Condition Property="controls:InteractionState.IsSelected" Value="False" />
+                </MultiTrigger.Conditions>
+                <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceHover}" />
+            </MultiTrigger>
+            <MultiTrigger>
+                <MultiTrigger.Conditions>
+                    <Condition Property="IsPressed" Value="True" />
+                    <Condition Property="controls:InteractionState.IsSelected" Value="False" />
+                </MultiTrigger.Conditions>
+                <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfacePressed}" />
+            </MultiTrigger>
+            <Trigger Property="controls:InteractionState.IsSelected" Value="True">
+                <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceSelected}" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 </ResourceDictionary>

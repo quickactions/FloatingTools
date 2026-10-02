@@ -92,16 +92,6 @@
                                                   StrokeEndLineCap="Round" />
                                         </Grid>
                                     </Border>
-                                    <ControlTemplate.Triggers>
-                                        <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="ComboBorder"
-                                                    Property="Background"
-                                                    Value="{DynamicResource FloatingToolsBrushSurfaceElevated}" />
-                                            <Setter TargetName="ComboBorder"
-                                                    Property="BorderBrush"
-                                                    Value="{DynamicResource FloatingToolsBrushBorderDefault}" />
-                                        </Trigger>
-                                    </ControlTemplate.Triggers>
                                 </ControlTemplate>
                             </ToggleButton.Template>
                         </ToggleButton>
@@ -129,8 +119,11 @@
                         </Popup>
                     </Grid>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushBorderFocus}" />
+                        </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value="0.45" />
+                            <Setter Property="Opacity" Value="{StaticResource FloatingToolsOpacityDisabled}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

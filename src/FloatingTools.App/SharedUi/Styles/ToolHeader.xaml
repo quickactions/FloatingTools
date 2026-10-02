@@ -112,13 +112,6 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
-        <Style.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceHover}" />
-            </Trigger>
-            <Trigger Property="IsPressed" Value="True">
-                <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfacePressed}" />
-            </Trigger>
-        </Style.Triggers>
+        <!-- Top-menu navigation: no hover or press fill; the chevron shows the open state. -->
     </Style>
 </ResourceDictionary>

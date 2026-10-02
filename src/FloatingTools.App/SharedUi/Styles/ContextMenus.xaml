@@ -38,6 +38,8 @@
                 <ControlTemplate TargetType="{x:Type MenuItem}">
                     <Border x:Name="ItemSurface"
                             Background="{TemplateBinding Background}"
+                            BorderBrush="{DynamicResource FloatingToolsBrushTransparent}"
+                            BorderThickness="{StaticResource FloatingToolsStrokeThin}"
                             CornerRadius="{StaticResource FloatingToolsRadiusControl}"
                             Padding="{TemplateBinding Padding}">
                         <ContentPresenter ContentSource="Header"
@@ -51,6 +53,14 @@
                                     Property="Background"
                                     Value="{DynamicResource FloatingToolsBrushSurfaceHover}" />
                         </Trigger>
+                        <Trigger Property="IsSubmenuOpen" Value="True">
+                            <Setter TargetName="ItemSurface" Property="Background"
+                                    Value="{DynamicResource FloatingToolsBrushSurfaceSelected}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="ItemSurface" Property="Background"
+                                    Value="{DynamicResource FloatingToolsBrushSurfaceSelected}" />
+                        </Trigger>
                         <Trigger Property="IsMouseCaptureWithin" Value="True">
                             <Setter TargetName="ItemSurface"
                                     Property="Background"
@@ -58,12 +68,18 @@
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="ItemSurface"
-                                    Property="Background"
-                                    Value="{DynamicResource FloatingToolsBrushSurfaceSubtleHover}" />
+                                    Property="BorderBrush"
+                                    Value="{DynamicResource FloatingToolsBrushBorderFocus}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="{StaticResource FloatingToolsOpacityDisabled}" />
+                <Setter Property="Cursor" Value="Arrow" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 </ResourceDictionary>

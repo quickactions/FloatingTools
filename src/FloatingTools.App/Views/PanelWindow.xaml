@@ -13,7 +13,8 @@
         Topmost="True"
         ShowInTaskbar="False"
         ShowActivated="True"
-        SnapsToDevicePixels="True">
+        SnapsToDevicePixels="True"
+        PreviewMouseLeftButtonDown="PanelWindow_OnPreviewMouseLeftButtonDown">
     <Window.InputBindings>
         <KeyBinding Key="OemPlus"
                     Modifiers="Control"
@@ -65,6 +66,7 @@
         <Style x:Key="PanelSizeMenuItemStyle"
                TargetType="{x:Type MenuItem}"
                BasedOn="{StaticResource FloatingToolsSharedMenuItemStyle}">
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FloatingToolsSharedButtonFocusVisualStyle}" />
             <Setter Property="MinWidth" Value="126" />
             <Setter Property="Padding" Value="8,0" />
             <Setter Property="Template">
@@ -72,6 +74,8 @@
                     <ControlTemplate TargetType="{x:Type MenuItem}">
                         <Border x:Name="ItemBorder"
                                 Background="{TemplateBinding Background}"
+                                BorderBrush="{DynamicResource FloatingToolsBrushTransparent}"
+                                BorderThickness="{StaticResource FloatingToolsStrokeThin}"
                                 CornerRadius="{StaticResource FloatingToolsRadiusControl}"
                                 Padding="{TemplateBinding Padding}">
                             <Grid>
@@ -89,15 +93,21 @@
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="CheckMark"
-                                        Property="Visibility"
-                                        Value="Visible" />
-                            </Trigger>
                             <Trigger Property="IsHighlighted" Value="True">
                                 <Setter TargetName="ItemBorder"
                                         Property="Background"
                                         Value="{DynamicResource FloatingToolsBrushSurfaceHover}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="CheckMark"
+                                        Property="Visibility"
+                                        Value="Visible" />
+                                <Setter TargetName="ItemBorder" Property="Background"
+                                        Value="{DynamicResource FloatingToolsBrushSurfaceSelected}" />
+                            </Trigger>
+                            <Trigger Property="IsMouseCaptureWithin" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background"
+                                        Value="{DynamicResource FloatingToolsBrushSurfacePressed}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>

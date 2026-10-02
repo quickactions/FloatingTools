@@ -89,9 +89,10 @@ public sealed class NotesToolViewContractTests
             element => (string?)element.Attribute("Header") == "Delete");
         Assert.Contains(document.Descendants(presentation + "Button"),
             element => (string?)element.Attribute("Content") == "⋯");
-        Assert.Contains(document.Descendants(presentation + "DataTrigger"),
-            element => (string?)element.Attribute("Binding") == "{Binding IsActive}"
-                && (string?)element.Attribute("Value") == "True");
+        Assert.Contains(document.Descendants(presentation + "Button"),
+            element => element.Attributes().Any(attribute =>
+                attribute.Name.LocalName == "InteractionState.IsSelected"
+                && attribute.Value == "{Binding IsActive}"));
         var contextMenuStyle = document.Descendants(presentation + "Style")
             .Single(style => (string?)style.Attribute(x + "Key") == "NotesContextMenuStyle");
         Assert.Equal(

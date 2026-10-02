@@ -1,5 +1,6 @@
 using System.Threading;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Threading;
 
 namespace FloatingTools.Tests;
@@ -16,7 +17,14 @@ internal static class WpfTestApplication
     public static void Run(Action action)
     {
         ArgumentNullException.ThrowIfNull(action);
-        var operation = AppDispatcher.Value.InvokeAsync(action);
+        var operation = AppDispatcher.Value.InvokeAsync(() =>
+        {
+            // Keyboard focus is dispatcher-wide and can outlive an individual
+            // test window. Keep each resource-backed WPF invocation isolated.
+            Keyboard.ClearFocus();
+            try { action(); }
+            finally { Keyboard.ClearFocus(); }
+        });
         if (!operation.Task.Wait(TimeSpan.FromSeconds(20)))
         {
             throw new TimeoutException("The shared WPF test dispatcher did not complete in time.");

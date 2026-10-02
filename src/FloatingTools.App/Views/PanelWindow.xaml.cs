@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -25,6 +26,27 @@ public partial class PanelWindow : Window
     private HwndSource? _windowSource;
 
     public event EventHandler? CloseRequested;
+
+    private void PanelWindow_OnPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        // Non-focusable panel chrome does not take keyboard focus on click. Release
+        // a focused input when the click is outside it, before the target handles it.
+        if (e.OriginalSource is DependencyObject target)
+        {
+            ReleaseInputFocusOnOutsideClick(this, target);
+        }
+    }
+
+    internal static void ReleaseInputFocusOnOutsideClick(Window panel, DependencyObject target)
+    {
+        if (Keyboard.FocusedElement is TextBoxBase input
+            && panel.IsAncestorOf(input)
+            && !ReferenceEquals(input, target)
+            && !input.IsAncestorOf(target))
+        {
+            Keyboard.ClearFocus();
+        }
+    }
 
     internal double EffectiveZoomPercentage { get; private set; } =
         PanelZoomCalculator.DefaultPercentage;

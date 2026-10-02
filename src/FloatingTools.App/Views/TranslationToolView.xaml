@@ -131,37 +131,12 @@
 
         <Style x:Key="MenuItemButtonStyle"
                TargetType="{x:Type Button}"
-               BasedOn="{StaticResource FloatingToolsSharedButtonBaseStyle}">
+               BasedOn="{StaticResource FloatingToolsSharedNavigationButtonStyle}">
             <Setter Property="Height" Value="{StaticResource FloatingToolsSizeMenuItemHeight}" />
             <Setter Property="Margin" Value="10,0" />
             <Setter Property="Padding" Value="10,0" />
             <Setter Property="HorizontalContentAlignment" Value="Left" />
             <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundMuted}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="{x:Type Button}">
-                        <Border x:Name="MenuItemSurface"
-                                Background="{TemplateBinding Background}"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                              VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="MenuItemSurface" Property="Background"
-                                        Value="{DynamicResource FloatingToolsBrushSurfaceHover}" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="MenuItemSurface" Property="Background"
-                                        Value="{DynamicResource FloatingToolsBrushSurfacePressed}" />
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.55" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
         </Style>
 
         <Style x:Key="BarButtonStyle"
@@ -212,12 +187,6 @@
             <Setter Property="ChevronBrush" Value="{DynamicResource FloatingToolsBrushForegroundMuted}" />
             <Setter Property="CornerRadius" Value="0" />
             <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceHover}" />
-                </Trigger>
-                <Trigger Property="IsPressed" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfacePressed}" />
-                </Trigger>
                 <Trigger Property="IsEnabled" Value="False">
                     <Setter Property="Opacity" Value="0.42" />
                     <Setter Property="Cursor" Value="Arrow" />
@@ -303,13 +272,14 @@
                 <StackPanel Margin="0,5">
                 <Button Style="{StaticResource MenuItemButtonStyle}"
                         Command="{Binding OpenFeedCommand}"
+                        sharedControls:InteractionState.IsNavigationActive="{Binding IsFeedPage}"
                         ToolTip="Open translation feed">
                     <StackPanel Orientation="Horizontal">
                         <Path Width="14"
                               Height="14"
                               Margin="0,0,9,0"
                               Data="M 2,2 L 12,2 L 12,10 L 7,10 L 4,12 L 4,10 L 2,10 Z"
-                              Stroke="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                               StrokeThickness="1.1"
                               StrokeLineJoin="Round" />
                         <TextBlock Text="Translation" VerticalAlignment="Center" />
@@ -317,26 +287,28 @@
                 </Button>
                 <Button Style="{StaticResource MenuItemButtonStyle}"
                         Command="{Binding OpenSavedWordsCommand}"
+                        sharedControls:InteractionState.IsNavigationActive="{Binding IsSavedWordsPage}"
                         ToolTip="Open saved words">
                     <StackPanel Orientation="Horizontal">
                         <Path Width="13"
                               Height="15"
                               Margin="0,0,10,0"
                               Data="M 2,1.5 L 11,1.5 L 11,13 L 6.5,10 L 2,13 Z"
-                              Stroke="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                               StrokeThickness="1.1" />
                         <TextBlock Text="Saved words" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
                 <Button Style="{StaticResource MenuItemButtonStyle}"
                         Command="{Binding OpenFrequentWordsCommand}"
+                        sharedControls:InteractionState.IsNavigationActive="{Binding IsFrequentWordsPage}"
                         ToolTip="Open frequent words">
                     <StackPanel Orientation="Horizontal">
                         <Path Width="15"
                               Height="13"
                               Margin="0,0,8,0"
                               Data="M 1,11 L 5,7 L 8,9 L 14,2 M 10,2 L 14,2 L 14,6"
-                              Stroke="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                               StrokeThickness="1.1"
                               StrokeStartLineCap="Round"
                               StrokeEndLineCap="Round" />
@@ -345,13 +317,14 @@
                 </Button>
                 <Button Style="{StaticResource MenuItemButtonStyle}"
                         Command="{Binding OpenSettingsCommand}"
+                        sharedControls:InteractionState.IsNavigationActive="{Binding IsSettingsPage}"
                         ToolTip="Open settings">
                     <StackPanel Orientation="Horizontal">
                         <Path Width="15"
                               Height="15"
                               Margin="0,0,8,0"
                               Data="M 7.5,1.5 A 2,2 0 0 1 9.4,3 L 11.4,2.8 L 12.4,4.6 L 11.1,6.1 A 4,4 0 0 1 11.1,8.9 L 12.4,10.4 L 11.4,12.2 L 9.4,12 A 2,2 0 0 1 5.6,12 L 3.6,12.2 L 2.6,10.4 L 3.9,8.9 A 4,4 0 0 1 3.9,6.1 L 2.6,4.6 L 3.6,2.8 L 5.6,3 A 2,2 0 0 1 7.5,1.5 M 7.5,5.4 A 2.1,2.1 0 1 0 7.5,9.6 A 2.1,2.1 0 1 0 7.5,5.4"
-                              Stroke="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
                               StrokeThickness="1"
                               Fill="Transparent" />
                         <TextBlock Text="Settings" VerticalAlignment="Center" />

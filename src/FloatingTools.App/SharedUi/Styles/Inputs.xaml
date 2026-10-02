@@ -23,7 +23,7 @@
         <Setter Property="Height" Value="{StaticResource FloatingToolsSizeInputHeight}" />
         <Setter Property="MinHeight" Value="{StaticResource FloatingToolsSizeInputHeight}" />
         <Setter Property="Padding" Value="{StaticResource FloatingToolsSpacingControlInput}" />
-        <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceControl}" />
+        <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceInput}" />
         <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
         <Setter Property="CaretBrush" Value="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
         <Setter Property="SelectionBrush" Value="{DynamicResource FloatingToolsBrushSelection}" />
@@ -86,15 +86,20 @@
                             </MultiTrigger.Conditions>
                             <Setter TargetName="Watermark" Property="Visibility" Value="Collapsed" />
                         </MultiTrigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
                             <Setter TargetName="InputSurface"
                                     Property="BorderBrush"
-                                    Value="{DynamicResource FloatingToolsBrushBorderDefault}" />
+                                    Value="{DynamicResource FloatingToolsBrushBorderFocus}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="{StaticResource FloatingToolsOpacityDisabled}" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <!-- Search fields: the filled, borderless-at-rest variant. Trailing gutter
@@ -104,5 +109,21 @@
            TargetType="{x:Type TextBox}"
            BasedOn="{StaticResource FloatingToolsInputBaseStyle}">
         <Setter Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushTransparent}" />
+    </Style>
+
+    <!-- Larger entry-area primitive; consumers migrate in a later stage. -->
+    <Style x:Key="FloatingToolsComposerSurfaceStyle" TargetType="{x:Type Border}">
+        <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceInput}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushBorderInput}" />
+        <Setter Property="BorderThickness" Value="{StaticResource FloatingToolsStrokeThin}" />
+        <Setter Property="CornerRadius" Value="{StaticResource FloatingToolsRadiusOuter}" />
+        <Style.Triggers>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                <Setter Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushBorderFocus}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="{StaticResource FloatingToolsOpacityDisabled}" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 </ResourceDictionary>

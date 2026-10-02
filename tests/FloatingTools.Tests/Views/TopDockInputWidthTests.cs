@@ -75,7 +75,7 @@ public sealed class TopDockInputWidthTests
             view.UpdateLayout();
             Assert.True(double.IsNaN(search.Width));
             Assert.Equal(HorizontalAlignment.Stretch, search.HorizontalAlignment);
-            Assert.Same(Application.Current.FindResource("FloatingToolsBrushSurfaceControl"), search.Background);
+            Assert.Same(Application.Current.FindResource("FloatingToolsBrushSurfaceInput"), search.Background);
         }
         finally { window.Close(); }
     }

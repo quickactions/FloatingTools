@@ -116,7 +116,7 @@ public sealed class UnifiedTopDockInputRuntimeTests
                 Assert.True(double.IsNaN(menuSearch.Width));
                 Assert.True(double.IsNaN(eventEditor.Width));
                 Assert.True(double.IsPositiveInfinity(fullEventsHost.MaxWidth));
-                Assert.Same(Application.Current.FindResource("FloatingToolsBrushSurfaceControl"), menuSearch.Background);
+                Assert.Same(Application.Current.FindResource("FloatingToolsBrushSurfaceInput"), menuSearch.Background);
                 Assert.Same(Application.Current.FindResource("FloatingToolsBrushSurfaceControl"), fullEventsSearch.Background);
             }
             finally { window.Close(); }
@@ -146,9 +146,9 @@ public sealed class UnifiedTopDockInputRuntimeTests
             if (view is QuickChatToolView)
             {
                 var focusTrigger = Assert.Single(topTemplate.Triggers.OfType<Trigger>(), trigger =>
-                    trigger.Property == UIElement.IsKeyboardFocusedProperty && Equals(trigger.Value, true));
+                    trigger.Property == UIElement.IsKeyboardFocusWithinProperty && Equals(trigger.Value, true));
                 Assert.Contains(focusTrigger.Setters.OfType<Setter>(), setter =>
-                    setter.TargetName == "InputSurface" && setter.Property.Name == "Background");
+                    setter.TargetName == "InputSurface" && setter.Property.Name == "BorderBrush");
             }
 
             setSide(view);

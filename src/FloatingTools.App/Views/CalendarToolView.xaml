@@ -26,7 +26,7 @@
 
         <Style x:Key="CalendarMenuItemButtonStyle"
                TargetType="{x:Type Button}"
-               BasedOn="{StaticResource FloatingToolsSharedActionButtonStyle}">
+               BasedOn="{StaticResource FloatingToolsSharedNavigationButtonStyle}">
             <Setter Property="Height" Value="{StaticResource FloatingToolsSizeMenuItemHeight}" />
             <Setter Property="Margin" Value="10,0" />
             <Setter Property="Padding" Value="10,0" />
@@ -190,12 +190,14 @@
                                 <Setter TargetName="DaySurface" Property="Background"
                                         Value="{DynamicResource FloatingToolsBrushSelection}" />
                             </DataTrigger>
-                            <DataTrigger Binding="{Binding IsToday}" Value="True">
-                                <Setter TargetName="TodayMarker" Property="Visibility" Value="Visible" />
-                            </DataTrigger>
                             <DataTrigger Binding="{Binding IsHoliday}" Value="True">
                                 <Setter TargetName="DayNumber" Property="Foreground" Value="{DynamicResource FloatingToolsBrushAccentHoliday}" />
                                 <Setter TargetName="DayNumber" Property="FontWeight" Value="SemiBold" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsToday}" Value="True">
+                                <Setter TargetName="TodayMarker" Property="Visibility" Value="Visible" />
+                                <Setter TargetName="DayNumber" Property="Foreground"
+                                        Value="{DynamicResource FloatingToolsBrushForegroundOnAccentToday}" />
                             </DataTrigger>
                             <DataTrigger Binding="{Binding HasEvents}" Value="True">
                                 <Setter TargetName="EventMarker" Property="Visibility" Value="Visible" />
@@ -1421,10 +1423,12 @@
                 </ScrollViewer>
                 <Button Style="{StaticResource CalendarMenuItemButtonStyle}"
                         FlowDirection="{Binding ContentFlowDirection}"
+                        sharedControls:InteractionState.IsNavigationActive="{Binding IsEventsPage}"
                         Command="{Binding OpenEventsCommand}" Content="{Binding EventsHeading}"
                         AutomationProperties.Name="{Binding EventsHeading}" />
                 <Button Style="{StaticResource CalendarMenuItemButtonStyle}"
                         FlowDirection="{Binding ContentFlowDirection}"
+                        sharedControls:InteractionState.IsNavigationActive="{Binding IsSettingsPage}"
                         Command="{Binding OpenSettingsCommand}" Content="{Binding SettingsLabel}"
                         AutomationProperties.Name="Calendar settings" />
             </StackPanel>

@@ -50,8 +50,9 @@ public sealed class ThemeColorDictionaryContractTests
             // which needed a positive counterpart to StatusError. The tool strip
             // adds theme-aware solid secondary and selected-tile pairs. The Top-Dock
             // search surface and toolbar hover add two theme-aware pairs;
-            // Design System v1 adds BorderFocus and Accent.
-            Assert.Equal(78, dark.Count);
+            // Design System v1 adds BorderFocus and Accent. The readable Today
+            // marker adds a foreground color/brush pair.
+            Assert.Equal(80, dark.Count);
             Assert.True(dark.Contains("FloatingToolsColorStatusSuccess"));
             Assert.True(dark.Contains("FloatingToolsBrushStatusSuccess"));
             Assert.True(dark.Contains("FloatingToolsColorSurfaceBase"));
@@ -69,6 +70,7 @@ public sealed class ThemeColorDictionaryContractTests
             Assert.True(dark.Contains("FloatingToolsBrushSurfaceSelected"));
             Assert.True(dark.Contains("FloatingToolsBrushSurfaceMessageUser"));
             Assert.True(dark.Contains("FloatingToolsBrushAccentToday"));
+            Assert.True(dark.Contains("FloatingToolsBrushForegroundOnAccentToday"));
             Assert.True(dark.Contains("FloatingToolsBrushAccentHoliday"));
             Assert.True(dark.Contains("FloatingToolsBrushAccentFavorite"));
             Assert.True(dark.Contains("FloatingToolsBrushStatusWarning"));
@@ -133,7 +135,10 @@ public sealed class ThemeColorDictionaryContractTests
                 Assert.Equal((Color)ColorConverter.ConvertFromString(selectedHex), ColorOf(role));
             Assert.Equal((Color)ColorConverter.ConvertFromString(accentHex), ColorOf("Accent"));
             Assert.Equal(ColorOf("Accent"), ColorOf("BorderFocus"));
-            Assert.Equal(ColorOf("Accent"), ColorOf("AccentToday"));
+            if (file == "Colors.Dark.xaml")
+                Assert.Equal(ColorOf("Accent"), ColorOf("AccentToday"));
+            else
+                Assert.NotEqual(ColorOf("Accent"), ColorOf("AccentToday"));
             Assert.Equal(ColorOf("BorderDefault"), ColorOf("BorderDivider"));
             foreach (var role in RequiredRoles)
             {
