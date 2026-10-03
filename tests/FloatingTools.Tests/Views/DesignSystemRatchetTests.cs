@@ -9,7 +9,7 @@ public sealed class DesignSystemRatchetTests
     // capture overlay colors remain in the counted view debt. Print/export
     // rendering is outside feature views because its output is theme-independent.
     private const int FeatureHexColorCeiling = 18;
-    private const int FeatureCornerRadiusCeiling = 29;
+    private const int FeatureCornerRadiusCeiling = 12;
     private const int FeatureStateTriggerCeiling = 37;
 
     [Fact]
@@ -32,9 +32,8 @@ public sealed class DesignSystemRatchetTests
                 SearchOption.AllDirectories));
         var literalCount = featureCode.Sum(path => Regex.Matches(File.ReadAllText(path),
             @"new\s+CornerRadius\s*\([^)]*(?<![A-Za-z])(?:[1-9]\d*)(?:\.\d+)?(?![A-Za-z])[^)]*\)").Count);
-        var namedLiteralCount = Regex.Matches(File.ReadAllText(Path.Combine(source,
-                "Views", "PanelChromeCornerRadiusCalculator.cs")),
-            @"const\s+double\s+Radius\s*=\s*[1-9]\d*(?:\.\d+)?\s*;").Count;
+        var namedLiteralCount = featureCode.Sum(path => Regex.Matches(File.ReadAllText(path),
+            @"const\s+double\s+\w*Radius\s*=\s*[1-9]\d*(?:\.\d+)?\s*;").Count);
         var count = xamlCount + literalCount + namedLiteralCount;
         Assert.True(count <= FeatureCornerRadiusCeiling,
             $"Hardcoded feature radii: {count}; ceiling: {FeatureCornerRadiusCeiling}");

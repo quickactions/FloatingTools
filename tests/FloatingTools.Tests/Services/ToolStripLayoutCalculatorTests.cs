@@ -1,6 +1,5 @@
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
-using System.Windows;
 
 namespace FloatingTools.Tests.Services;
 
@@ -29,17 +28,6 @@ public sealed class ToolStripLayoutCalculatorTests
         Assert.Equal(new ToolStripCell(chevronX, chevronY,
             dock == DockSide.Top ? 48 : 32, dock == DockSide.Top ? 32 : 48),
             layout.ChevronCell);
-        Assert.Equal(dock switch
-        {
-            DockSide.Left => expanded ? new CornerRadius(0, 12, 0, 0)
-                : new CornerRadius(0, 12, 12, 0),
-            DockSide.Right => expanded ? new CornerRadius(12, 0, 0, 0)
-                : new CornerRadius(12, 0, 0, 12),
-            _ => !expanded ? new CornerRadius(0, 0, 12, 12)
-                : opening == TopOpeningDirection.Left
-                    ? new CornerRadius(0, 0, 12, 0)
-                    : new CornerRadius(0, 0, 0, 12)
-        }, layout.MainCorners);
         Assert.Equal(expanded ? 4 : 0, layout.ToolCells.Count);
         if (!expanded) return;
 
@@ -60,16 +48,6 @@ public sealed class ToolStripLayoutCalculatorTests
                 Assert.Equal(layout.MainCell.X, cell.X);
                 Assert.Equal(48 + index * 48, cell.Y);
             }
-            Assert.Equal(index == layout.ToolCells.Count - 1
-                ? dock switch
-                {
-                    DockSide.Left => new CornerRadius(0, 0, 12, 0),
-                    DockSide.Right => new CornerRadius(0, 0, 0, 12),
-                    _ => opening == TopOpeningDirection.Left
-                        ? new CornerRadius(0, 0, 0, 12)
-                        : new CornerRadius(0, 0, 12, 0)
-                }
-                : new CornerRadius(0), layout.ToolCells[index].Corners);
         }
     }
 
@@ -86,7 +64,15 @@ public sealed class ToolStripLayoutCalculatorTests
             expanded.ChevronCell.X - expanded.MainCell.X);
         Assert.Equal(closed.ChevronCell.Y - closed.MainCell.Y,
             expanded.ChevronCell.Y - expanded.MainCell.Y);
-        Assert.NotEqual(closed.MainCorners, expanded.MainCorners);
+    }
+
+    [Fact]
+    public void LayoutCarriesPositionsOnly_NoCornerShapes()
+    {
+        var properties = typeof(ToolStripLayout).GetProperties().Select(property => property.PropertyType);
+        Assert.DoesNotContain(typeof(System.Windows.CornerRadius), properties);
+        Assert.DoesNotContain(typeof(System.Windows.CornerRadius),
+            typeof(ToolStripToolCell).GetProperties().Select(property => property.PropertyType));
     }
 
     private static bool Overlaps(ToolStripCell a, ToolStripCell b) =>

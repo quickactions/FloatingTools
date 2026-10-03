@@ -192,14 +192,14 @@ public sealed class WindowCoordinator
             // The tool panel uses the toolbar's connected buttons, while the
             // existing ToolMenu state remains mutually exclusive with tools.
             if (PanelWindow.IsVisible) PanelWindow.Hide();
-            ToolbarWindow.UpdatePanelConnection(isPanelConnected: false);
+            ToolbarWindow.UpdatePanelConnection(null);
             ToolbarWindow.SetToolPanelVisible(true);
             return;
         }
 
         ToolbarWindow.SetToolPanelVisible(false);
         AlignPanelToToolbar();
-        ToolbarWindow.UpdatePanelConnection(isPanelConnected: true);
+        ToolbarWindow.UpdatePanelConnection(CurrentPanelContactEdge());
 
         if (!PanelWindow.IsVisible)
         {
@@ -207,11 +207,19 @@ public sealed class WindowCoordinator
         }
     }
 
+    private BlockEdge CurrentPanelContactEdge()
+    {
+        var placement = _settings.WindowPlacement;
+        return DockChromeFrame.PanelContactEdge(
+            placement?.DockSide ?? DockSide.Right,
+            placement?.TopOpeningDirection ?? TopOpeningDirection.Right);
+    }
+
     public void HidePanel()
     {
         _panelDragSession.PanelClosed();
         ToolbarWindow.SetToolPanelVisible(false);
-        ToolbarWindow.UpdatePanelConnection(isPanelConnected: false);
+        ToolbarWindow.UpdatePanelConnection(null);
 
         if (PanelWindow.IsVisible)
         {
@@ -801,7 +809,7 @@ public sealed class WindowCoordinator
             return;
         }
 
-        ToolbarWindow.UpdatePanelConnection(isPanelConnected: false);
+        ToolbarWindow.UpdatePanelConnection(null);
 
         if (PanelWindow.IsVisible)
         {

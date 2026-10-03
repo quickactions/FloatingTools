@@ -41,7 +41,7 @@ public partial class ToolbarWindow : Window
     private bool _pointerIsDown;
     private bool _isDragging;
     private bool _sourceInitialized;
-    private bool _isPanelConnected;
+    private BlockEdge? _panelConnectedEdge;
     private bool _visibilityTransition;
     private bool _applicationMinimizeInProgress;
     private bool _closed;
@@ -251,9 +251,10 @@ public partial class ToolbarWindow : Window
         Closed += OnWindowClosed;
     }
 
-    public void UpdatePanelConnection(bool isPanelConnected)
+    /// <summary>The toolbar edge the visible panel is attached to, or null when none is.</summary>
+    internal void UpdatePanelConnection(BlockEdge? connectedEdge)
     {
-        _isPanelConnected = isPanelConnected;
+        _panelConnectedEdge = connectedEdge;
 
         if (_settings.WindowPlacement is not null)
         {
@@ -621,6 +622,10 @@ public partial class ToolbarWindow : Window
         ToolsMenuButton.Height = ChevronHitSurface.Height = layout.ChevronCell.Height;
         ToolsMenuGlyph.Visibility = topDocked ? Visibility.Collapsed : Visibility.Visible;
         TopDockDots.Visibility = topDocked ? Visibility.Visible : Visibility.Collapsed;
+        // The chevron counts as a neighbour only while its surface is filled, which is
+        // while the tool strip is open.
+        var corners = ToolStripCornerCalculator.Calculate(dockSide, layout,
+            DesignRadius.Outer(this), chevronPresent: _isToolStripExpanded, _panelConnectedEdge);
         var buttons = new[] { TranslationTileButton, NotesTileButton,
             QuickChatTileButton, CalendarTileButton };
         foreach (var button in buttons)
@@ -628,15 +633,24 @@ public partial class ToolbarWindow : Window
             button.Visibility = _isToolStripExpanded ? Visibility.Visible : Visibility.Collapsed;
             if (_isToolStripExpanded)
             {
-                var toolCell = layout.ToolCells.Single(tool => tool.Tool == (ToolId)button.Tag);
-                PlaceStripElement(button, toolCell.Cell);
-                SetButtonCornerRadius(button, toolCell.Corners);
+                var index = IndexOfTool(layout, (ToolId)button.Tag);
+                PlaceStripElement(button, layout.ToolCells[index].Cell);
+                SetButtonCornerRadius(button, corners.Tools[index]);
             }
         }
-        SetButtonCornerRadius(MainTileButton, layout.MainCorners);
-        SetButtonCornerRadius(ToolsMenuButton,
-            _isPanelConnected ? new CornerRadius(0) : layout.ChevronCorners);
+        SetButtonCornerRadius(MainTileButton, corners.Main);
+        SetButtonCornerRadius(ToolsMenuButton, corners.Chevron);
         RefreshSelectedTiles();
+    }
+
+    private static int IndexOfTool(ToolStripLayout layout, ToolId tool)
+    {
+        for (var index = 0; index < layout.ToolCells.Count; index++)
+        {
+            if (layout.ToolCells[index].Tool == tool) return index;
+        }
+
+        throw new InvalidOperationException($"No cell for {tool}.");
     }
 
     private static void PlaceStripElement(FrameworkElement element, ToolStripCell cell)

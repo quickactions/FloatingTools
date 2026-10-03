@@ -6,6 +6,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
+using FloatingTools.App.SharedUi.Controls;
 using FloatingTools.App.ViewModels;
 
 namespace FloatingTools.App.Views;
@@ -325,7 +326,7 @@ public partial class PanelWindow : Window
             Math.Max(0, visibleTopOffsetDip),
             0,
             0);
-        ApplyCornerRadii(dockSide, topOpeningDirection);
+        ApplyCornerRadii(dockSide, topOpeningDirection, visibleSize);
         return visibleSize;
     }
 
@@ -369,9 +370,10 @@ public partial class PanelWindow : Window
         }
     }
 
-    private void ApplyCornerRadii(DockSide dockSide, TopOpeningDirection opening)
+    private void ApplyCornerRadii(DockSide dockSide, TopOpeningDirection opening, ToolSize visibleSize)
     {
-        var radii = PanelChromeCornerRadiusCalculator.Calculate(dockSide, opening);
+        var radii = PanelChromeCornerRadiusCalculator.Calculate(
+            dockSide, opening, DesignRadius.Outer(this), visibleSize);
 
         ToolMenuPanel.CornerRadius = radii.Panel;
         ActiveToolPanel.CornerRadius = radii.Panel;

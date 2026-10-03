@@ -115,6 +115,10 @@ public sealed class ToolStripRuntimeTests
             foreach (var name in new[] { "TranslationTileButton", "NotesTileButton",
                          "QuickChatTileButton", "CalendarTileButton" })
                 Assert.Equal(Visibility.Visible, ((Button)toolbar.FindName(name)).Visibility);
+            var outerRadius = ((CornerRadius)toolbar.FindResource("FloatingToolsRadiusOuter")).TopLeft;
+            Assert.Equal(8, outerRadius);
+            var expectedCorners = ToolStripCornerCalculator.Calculate(
+                dock, layout, outerRadius, chevronPresent: true, panelEdge: null);
             foreach (var toolCell in layout.ToolCells)
             {
                 var button = toolCell.Tool switch
@@ -127,7 +131,7 @@ public sealed class ToolStripRuntimeTests
                 Assert.Equal((toolCell.Cell.X, toolCell.Cell.Y),
                     (Canvas.GetLeft(button), Canvas.GetTop(button)));
                 button.ApplyTemplate();
-                Assert.Equal(toolCell.Corners,
+                Assert.Equal(expectedCorners.Tools[layout.ToolCells.ToList().IndexOf(toolCell)],
                     ((Border)button.Template.FindName("ButtonBorder", button)).CornerRadius);
                 var idle = Assert.IsType<SolidColorBrush>(button.Background).Color;
                 Assert.Equal((byte)255, idle.A);
@@ -495,23 +499,33 @@ public sealed class ToolStripRuntimeTests
     [InlineData(DockSide.Left)]
     [InlineData(DockSide.Right)]
     [InlineData(DockSide.Top)]
-    public void ConnectedPanelSquaresOnlyTheJoiningChevronEdge(DockSide dock)
+    public void ConnectedPanelSquaresTheCornersOnBothSidesOfTheJoin(DockSide dock)
         => WpfTestApplication.Run(() =>
         {
             using var fixture = new Fixture(dock);
             var toolbar = fixture.Toolbar;
             var main = (Button)toolbar.FindName("MainTileButton");
             var chevron = (Button)toolbar.FindName("ToolsMenuButton");
-            var originalMain = ((Border)main.Template.FindName("ButtonBorder", main)).CornerRadius;
-            toolbar.UpdatePanelConnection(true);
-            Assert.Equal(originalMain,
-                ((Border)main.Template.FindName("ButtonBorder", main)).CornerRadius);
-            Assert.Equal(new CornerRadius(0),
-                ((Border)chevron.Template.FindName("ButtonBorder", chevron)).CornerRadius);
-            toolbar.UpdatePanelConnection(false);
-            Assert.Equal(dock == DockSide.Top ? new CornerRadius(0) :
-                ToolStripLayoutCalculator.Calculate(dock, TopOpeningDirection.Right, false, 4).ChevronCorners,
-                ((Border)chevron.Template.FindName("ButtonBorder", chevron)).CornerRadius);
+            var radius = ((CornerRadius)toolbar.FindResource("FloatingToolsRadiusOuter")).TopLeft;
+            var layout = ToolStripLayoutCalculator.Calculate(dock, TopOpeningDirection.Right, false, 4);
+            var edge = DockChromeFrame.PanelContactEdge(dock, TopOpeningDirection.Right);
+            CornerRadius Rendered(Button button) =>
+                ((Border)button.Template.FindName("ButtonBorder", button)).CornerRadius;
+
+            var disconnected = ToolStripCornerCalculator.Calculate(dock, layout, radius, false, null);
+            var connected = ToolStripCornerCalculator.Calculate(dock, layout, radius, false, edge);
+            toolbar.UpdatePanelConnection(null);
+            Assert.Equal(disconnected.Main, Rendered(main));
+            Assert.Equal(disconnected.Chevron, Rendered(chevron));
+
+            toolbar.UpdatePanelConnection(edge);
+            Assert.Equal(connected.Main, Rendered(main));
+            Assert.Equal(connected.Chevron, Rendered(chevron));
+            Assert.NotEqual(disconnected.Main, Rendered(main));
+
+            toolbar.UpdatePanelConnection(null);
+            Assert.Equal(disconnected.Main, Rendered(main));
+            Assert.Equal(disconnected.Chevron, Rendered(chevron));
         });
 
     [Theory]
