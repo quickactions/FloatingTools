@@ -190,11 +190,27 @@ public partial class TranslationEntryViewModel : ObservableObject
         }
     }
 
-    [RelayCommand(CanExecute = nameof(CanSave))]
+    [RelayCommand(CanExecute = nameof(CanToggleSaved))]
     private async Task ToggleFavoriteAsync()
     {
-        if (!CanSave() || _savedWordsService is null)
+        if (!CanToggleSaved() || _savedWordsService is null)
         {
+            return;
+        }
+
+        if (IsFavorite)
+        {
+            try
+            {
+                await _savedWordsService.RemoveAsync(SourceText, MainTranslation);
+                SynchronizeSavedState();
+                _setErrorMessage(null);
+            }
+            catch (Exception)
+            {
+                _setErrorMessage("Could not remove this saved word.");
+            }
+
             return;
         }
 
@@ -221,10 +237,9 @@ public partial class TranslationEntryViewModel : ObservableObject
         }
     }
 
-    private bool CanSave() =>
+    private bool CanToggleSaved() =>
         _savedWordsService is not null
-        && HasTranslation
-        && !IsFavorite;
+        && HasTranslation;
 
     [RelayCommand(
         CanExecute = nameof(CanRequestAlternative),

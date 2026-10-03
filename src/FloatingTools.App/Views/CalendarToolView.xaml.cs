@@ -61,20 +61,17 @@ public partial class CalendarToolView : UserControl
         _isTopDocked = isTopDocked;
         IsTopDocked = isTopDocked;
         IsTopStandardDocked = isTopDocked && preset == PanelSizePreset.Standard;
-        TopDockCalendarScrollViewer.VerticalScrollBarVisibility = isTopDocked
-            ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
-        Grid.SetRowSpan(TopDockCalendarScrollViewer, isTopDocked ? 1 : 2);
+        // Same scroll model in both docks: navigation and Today stay fixed and only the
+        // period region scrolls. Top keeps the month at its full-size height by giving
+        // the scrolling content a minimum, since the docked day panel replaces the overlay inset.
+        Grid.SetRowSpan(CalendarMainContent, isTopDocked ? 1 : 2);
         Grid.SetRow(DayPanelOverlay, isTopDocked ? 1 : 0);
         Grid.SetRowSpan(DayPanelOverlay, isTopDocked ? 1 : 2);
-        MonthScrollViewer.VerticalScrollBarVisibility = isTopDocked
-            ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
-        WeekScrollViewer.VerticalScrollBarVisibility = isTopDocked
-            ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
         MonthOverlayInset.Visibility = isTopDocked ? Visibility.Collapsed : Visibility.Visible;
         WeekOverlayInset.Visibility = isTopDocked ? Visibility.Collapsed : Visibility.Visible;
-        CalendarMainContent.MinHeight = isTopDocked
+        MonthContentLayer.MinHeight = isTopDocked
             ? PanelSizeCalculator.GetRequestedActiveToolSize(preset).Height
-                - PanelZoomCalculator.ActiveToolHeaderHeight - 34 - 12
+                - PanelZoomCalculator.ActiveToolHeaderHeight - 34 - 12 - TopDockFixedRowsHeight
             : 0;
         var bodyHeight = PanelSizeCalculator.GetRequestedActiveToolSize(preset, DockSide.Top).Height
             - PanelZoomCalculator.ActiveToolHeaderHeight - 34 - 12;
@@ -331,8 +328,10 @@ public partial class CalendarToolView : UserControl
             layoutMode);
     }
 
+    private const double TopDockFixedRowsHeight = 38 + 25;
+
     private double GetDayPanelRegionHeight() => _isTopDocked
-        ? CalendarBody.ActualHeight - 38 - 25
+        ? CalendarBody.ActualHeight - TopDockFixedRowsHeight
         : CalendarPeriodRegion.ActualHeight;
 
     private CalendarLayoutMode GetDayPanelMinimumLayoutMode() => IsTopStandardDocked

@@ -10,12 +10,14 @@ namespace FloatingTools.Tests.Views;
 [Collection(WpfResourceCollection.Name)]
 public sealed class TopDockRuntimeTests
 {
+    private const double FixedRowsHeight = 38 + 25;
+
     [Theory]
     [InlineData(PanelSizePreset.Standard, 460, 258, 212, 412, 92)]
     [InlineData(PanelSizePreset.Large, 720, 518, 472, 672, 180)]
-    public void TopCalendar_ScrollsMonthWhileSelectedDayStaysFixed(
+    public void TopCalendar_ScrollsOnlyThePeriodRegionWhileNavigationAndDayPanelStayFixed(
         PanelSizePreset preset, double width, double height, double bodyHeight,
-        double minimumMonthHeight, double dayMinimum)
+        double fullMonthHeight, double dayMinimum)
         => WpfTestApplication.Run(() =>
         {
             var viewModel = CalendarEventsStageTwoTests.CreateCalendar();
@@ -34,35 +36,40 @@ public sealed class TopDockRuntimeTests
                 Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
                 view.UpdateLayout();
 
-                var scroller = (ScrollViewer)view.FindName("TopDockCalendarScrollViewer");
                 var monthScroller = (ScrollViewer)view.FindName("MonthScrollViewer");
                 var weekScroller = (ScrollViewer)view.FindName("WeekScrollViewer");
                 var dayScroller = (ScrollViewer)view.FindName("DayPanelScrollViewer");
                 var body = (Grid)view.FindName("CalendarBody");
-                var monthContent = (Grid)view.FindName("CalendarMainContent");
+                var main = (Grid)view.FindName("CalendarMainContent");
+                var monthLayer = (Grid)view.FindName("MonthContentLayer");
+                var title = (TextBlock)view.FindName("PeriodTitleText");
                 var dayPanel = (Grid)view.FindName("DayPanelOverlay");
                 var dayContent = (Border)view.FindName("DayPanelExpandedContent");
-                Assert.Equal(ScrollBarVisibility.Auto, scroller.VerticalScrollBarVisibility);
-                Assert.Same(view.FindResource("FloatingToolsSharedScrollViewerStyle"), scroller.Style);
-                Assert.Equal(Visibility.Collapsed, ((Border)view.FindName("MonthOverlayInset")).Visibility);
-                Assert.Equal(Visibility.Collapsed, ((Border)view.FindName("WeekOverlayInset")).Visibility);
-                Assert.Equal(1, Grid.GetRowSpan(scroller));
+
+                Assert.Same(body, main.Parent);
+                Assert.Equal(1, Grid.GetRowSpan(main));
+                Assert.Equal(0, main.MinHeight);
                 Assert.Equal(1, Grid.GetRow(dayPanel));
                 Assert.Equal(1, Grid.GetRowSpan(dayPanel));
                 Assert.Same(body, dayPanel.Parent);
                 Assert.Equal(bodyHeight, body.MinHeight);
-                Assert.Equal(minimumMonthHeight, monthContent.MinHeight);
+                Assert.Equal(fullMonthHeight - FixedRowsHeight, monthLayer.MinHeight);
                 Assert.Equal(dayMinimum, dayContent.MinHeight);
-                Assert.True(scroller.ScrollableHeight > 100);
-                Assert.Equal(ScrollBarVisibility.Disabled, monthScroller.VerticalScrollBarVisibility);
-                Assert.Equal(ScrollBarVisibility.Disabled, weekScroller.VerticalScrollBarVisibility);
+                Assert.Equal(Visibility.Collapsed, ((Border)view.FindName("MonthOverlayInset")).Visibility);
+                Assert.Equal(Visibility.Collapsed, ((Border)view.FindName("WeekOverlayInset")).Visibility);
+                Assert.Equal(ScrollBarVisibility.Auto, monthScroller.VerticalScrollBarVisibility);
+                Assert.Equal(ScrollBarVisibility.Auto, weekScroller.VerticalScrollBarVisibility);
                 Assert.Equal(ScrollBarVisibility.Auto, dayScroller.VerticalScrollBarVisibility);
+                Assert.DoesNotContain(Ancestors(main), ancestor => ancestor is ScrollViewer);
+                Assert.True(monthScroller.ScrollableHeight > 100);
 
+                var titleTop = title.TransformToAncestor(body).Transform(new Point()).Y;
                 var dayTop = dayPanel.TransformToAncestor(body).Transform(new Point()).Y;
-                scroller.ScrollToBottom();
+                monthScroller.ScrollToBottom();
                 view.UpdateLayout();
-                Assert.InRange(dayPanel.TransformToAncestor(body).Transform(new Point()).Y,
-                    dayTop - 1, dayTop + 1);
+                Assert.True(monthScroller.VerticalOffset > 100);
+                Assert.Equal(titleTop, title.TransformToAncestor(body).Transform(new Point()).Y, 1);
+                Assert.Equal(dayTop, dayPanel.TransformToAncestor(body).Transform(new Point()).Y, 1);
                 Assert.InRange(dayPanel.TransformToAncestor(body)
                     .Transform(new Point(0, dayPanel.ActualHeight)).Y,
                     0, body.ActualHeight + 1);
@@ -70,8 +77,9 @@ public sealed class TopDockRuntimeTests
 
                 view.SetTopDocked(false, preset);
                 view.UpdateLayout();
-                Assert.Equal(ScrollBarVisibility.Disabled, scroller.VerticalScrollBarVisibility);
-                Assert.Equal(2, Grid.GetRowSpan(scroller));
+                Assert.Equal(2, Grid.GetRowSpan(main));
+                Assert.Equal(0, main.MinHeight);
+                Assert.Equal(0, monthLayer.MinHeight);
                 Assert.Equal(0, Grid.GetRow(dayPanel));
                 Assert.Equal(2, Grid.GetRowSpan(dayPanel));
                 Assert.Equal(ScrollBarVisibility.Auto, monthScroller.VerticalScrollBarVisibility);
@@ -83,4 +91,13 @@ public sealed class TopDockRuntimeTests
             }
             finally { window.Close(); }
         });
+
+    private static IEnumerable<DependencyObject> Ancestors(FrameworkElement element)
+    {
+        for (var current = System.Windows.Media.VisualTreeHelper.GetParent(element); current is not null;
+             current = System.Windows.Media.VisualTreeHelper.GetParent(current))
+        {
+            yield return current;
+        }
+    }
 }

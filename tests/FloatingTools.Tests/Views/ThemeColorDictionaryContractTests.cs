@@ -51,8 +51,9 @@ public sealed class ThemeColorDictionaryContractTests
             // adds theme-aware solid secondary and selected-tile pairs. The Top-Dock
             // search surface and toolbar hover add two theme-aware pairs;
             // Design System v1 adds BorderFocus and Accent. The readable Today
-            // marker adds a foreground color/brush pair.
-            Assert.Equal(80, dark.Count);
+            // marker adds a foreground color/brush pair. SurfaceSearch is the one
+            // shared Search surface; TopDockSearchSurface stays as its legacy alias.
+            Assert.Equal(82, dark.Count);
             Assert.True(dark.Contains("FloatingToolsColorStatusSuccess"));
             Assert.True(dark.Contains("FloatingToolsBrushStatusSuccess"));
             Assert.True(dark.Contains("FloatingToolsColorSurfaceBase"));
@@ -63,6 +64,8 @@ public sealed class ThemeColorDictionaryContractTests
             Assert.True(dark.Contains("FloatingToolsBrushBorderFocus"));
             Assert.True(dark.Contains("FloatingToolsBrushAccent"));
             Assert.True(dark.Contains("FloatingToolsBrushSurfaceHeader"));
+            Assert.True(dark.Contains("FloatingToolsColorSurfaceSearch"));
+            Assert.True(dark.Contains("FloatingToolsBrushSurfaceSearch"));
             Assert.True(dark.Contains("FloatingToolsColorTopDockSearchSurface"));
             Assert.True(dark.Contains("FloatingToolsBrushTopDockSearchSurface"));
             Assert.True(dark.Contains("FloatingToolsColorToolbarHover"));

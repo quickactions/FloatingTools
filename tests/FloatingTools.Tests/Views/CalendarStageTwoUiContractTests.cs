@@ -120,18 +120,19 @@ public sealed class CalendarStageTwoUiContractTests
             .Single(element => (string?)element.Attribute(X + "Name") == "CalendarBody");
         var scrolls = body.Descendants(Presentation + "ScrollViewer").ToArray();
 
-        Assert.Equal(5, scrolls.Length);
-        var topScroller = scrolls.Single(scroll =>
-            (string?)scroll.Attribute(X + "Name") == "TopDockCalendarScrollViewer");
+        Assert.Equal(4, scrolls.Length);
+        var main = body.Descendants(Presentation + "Grid")
+            .Single(element => (string?)element.Attribute(X + "Name") == "CalendarMainContent");
         var dayScroller = scrolls.Single(scroll =>
             (string?)scroll.Attribute(X + "Name") == "DayPanelScrollViewer");
-        Assert.Same(body, topScroller.Parent);
-        Assert.DoesNotContain(dayScroller.Ancestors(), ancestor => ReferenceEquals(ancestor, topScroller));
+        Assert.Same(body, main.Parent);
+        Assert.DoesNotContain(main.Ancestors(), ancestor => ancestor.Name == Presentation + "ScrollViewer");
+        Assert.DoesNotContain(dayScroller.Ancestors(), ancestor => ReferenceEquals(ancestor, main));
         Assert.All(scrolls.Where(scroll => (string?)scroll.Attribute(X + "Name") is "MonthScrollViewer" or "WeekScrollViewer"),
-            scroll => Assert.Contains(scroll.Ancestors(), ancestor => ReferenceEquals(ancestor, topScroller)));
+            scroll => Assert.Contains(scroll.Ancestors(), ancestor => ReferenceEquals(ancestor, main)));
         Assert.DoesNotContain(scrolls.Single(scroll =>
             (string?)scroll.Attribute(X + "Name") == "ContextualEventsScrollViewer").Ancestors(),
-            ancestor => ReferenceEquals(ancestor, topScroller));
+            ancestor => ReferenceEquals(ancestor, main));
         Assert.Contains(body.Descendants(Presentation + "Border"),
             content => (string?)content.Attribute(X + "Name") == "DayPanelExpandedContent"
                 && content.ToString().Contains(

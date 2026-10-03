@@ -4,6 +4,8 @@
     <Color x:Key="FloatingToolsColorTransparent">#00FFFFFF</Color>
     <Color x:Key="FloatingToolsColorSurfaceBase">#FFF1F2F4</Color>
     <Color x:Key="FloatingToolsColorSurfaceElevated">#FFFBFBFC</Color>
+    <Color x:Key="FloatingToolsColorSurfaceSearch">#FFD9DEE4</Color>
+    <!-- Legacy alias of SurfaceSearch; retire once no test or view names it. -->
     <Color x:Key="FloatingToolsColorTopDockSearchSurface">#FFD9DEE4</Color>
     <Color x:Key="FloatingToolsColorSurfaceControl">#FFE8EAED</Color>
     <Color x:Key="FloatingToolsColorSurfaceHover">#FFDEE2E7</Color>
@@ -49,6 +51,8 @@
                      Color="{StaticResource FloatingToolsColorSurfaceBase}" />
     <SolidColorBrush x:Key="FloatingToolsBrushSurfaceElevated"
                      Color="{StaticResource FloatingToolsColorSurfaceElevated}" />
+    <SolidColorBrush x:Key="FloatingToolsBrushSurfaceSearch"
+                     Color="{StaticResource FloatingToolsColorSurfaceSearch}" />
     <SolidColorBrush x:Key="FloatingToolsBrushTopDockSearchSurface"
                      Color="{StaticResource FloatingToolsColorTopDockSearchSurface}" />
     <SolidColorBrush x:Key="FloatingToolsBrushSurfaceControl"

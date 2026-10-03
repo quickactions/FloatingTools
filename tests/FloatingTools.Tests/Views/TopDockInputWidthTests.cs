@@ -11,8 +11,8 @@ namespace FloatingTools.Tests.Views;
 public sealed class TopDockInputWidthTests
 {
     [Theory]
-    [InlineData(460, 241.5)]
-    [InlineData(720, 378)]
+    [InlineData(460, 218.5)]
+    [InlineData(720, 342)]
     public void SharedWidth_TracksStandardAndLargeTopPanels(double panelWidth, double expected)
     {
         var converter = new TopDockInputWidthConverter();
@@ -21,8 +21,8 @@ public sealed class TopDockInputWidthTests
     }
 
     [Theory]
-    [InlineData(460, 391)]
-    [InlineData(720, 612)]
+    [InlineData(460, 368)]
+    [InlineData(720, 576)]
     public void ComposerWidth_TracksStandardAndLargeTopPanels(double panelWidth, double expected)
     {
         var converter = new TopDockInputWidthConverter { Ratio = TopDockInputWidthConverter.ComposerWidthRatio };
@@ -66,7 +66,7 @@ public sealed class TopDockInputWidthTests
                 search.Width, 1);
             Assert.Equal(HorizontalAlignment.Left, search.HorizontalAlignment);
             Assert.Equal(search.Width, search.ActualWidth, 1);
-            Assert.Same(Application.Current.FindResource("FloatingToolsBrushTopDockSearchSurface"), search.Background);
+            Assert.Same(Application.Current.FindResource("FloatingToolsBrushSurfaceSearch"), search.Background);
             var container = (FrameworkElement)VisualTreeHelper.GetParent(search);
             var left = search.TranslatePoint(new Point(), container).X;
             Assert.Equal(search.Margin.Left, left, 1);
@@ -75,7 +75,7 @@ public sealed class TopDockInputWidthTests
             view.UpdateLayout();
             Assert.True(double.IsNaN(search.Width));
             Assert.Equal(HorizontalAlignment.Stretch, search.HorizontalAlignment);
-            Assert.Same(Application.Current.FindResource("FloatingToolsBrushSurfaceInput"), search.Background);
+            Assert.Same(Application.Current.FindResource("FloatingToolsBrushSurfaceSearch"), search.Background);
         }
         finally { window.Close(); }
     }

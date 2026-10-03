@@ -134,7 +134,7 @@ public sealed class CalendarEventsStageOneUiContractTests
     }
 
     [Fact]
-    public void QuickAddMovedImmediatelyAfterTodayAndBeforeSearch()
+    public void MenuOrder_IsSearchTodayAddEventEventsSettings()
     {
         var document = LoadView();
         var menu = Named(document, "Border", "CalendarHeaderExpandedContent")
@@ -148,13 +148,14 @@ public sealed class CalendarEventsStageOneUiContractTests
             element.DescendantsAndSelf().Any(candidate =>
                 (string?)candidate.Attribute(X + "Name") == "CalendarSearchTextBox"));
 
+        Assert.Equal(0, search);
+        Assert.True(search < today);
         Assert.Equal(today + 1, quickAdd);
-        Assert.Equal(quickAdd + 1, search);
         var events = Array.FindIndex(children, element =>
             (string?)element.Attribute("Command") == "{Binding OpenEventsCommand}");
         var settings = Array.FindIndex(children, element =>
             (string?)element.Attribute("Command") == "{Binding OpenSettingsCommand}");
-        Assert.True(events > search);
+        Assert.Equal(quickAdd + 1, events);
         Assert.Equal(events + 1, settings);
         Assert.Equal("{Binding AddEventMenuLabel}",
             (string?)children[quickAdd].Attribute("Content"));

@@ -13,7 +13,7 @@ namespace FloatingTools.Tests.Views;
 public sealed class UnifiedTopDockInputRuntimeTests
 {
     [Fact]
-    public void TopDockSearchSurface_ContrastsWithItsImmediateSurfacesInBothThemes()
+    public void SearchSurface_ContrastsWithItsImmediateSurfacesInBothThemes()
         => WpfTestApplication.Run(() =>
         {
             foreach (var (file, shouldBeLighter) in new[]
@@ -25,7 +25,7 @@ public sealed class UnifiedTopDockInputRuntimeTests
                 {
                     Source = new Uri($"/FloatingTools.App;component/SharedUi/Tokens/{file}", UriKind.Relative)
                 };
-                var field = ((SolidColorBrush)theme["FloatingToolsBrushTopDockSearchSurface"]).Color;
+                var field = ((SolidColorBrush)theme["FloatingToolsBrushSurfaceSearch"]).Color;
                 foreach (var surface in new[] { "FloatingToolsBrushSurfaceHeader", "FloatingToolsBrushSurfaceBase" })
                 {
                     var background = ((SolidColorBrush)theme[surface]).Color;
@@ -94,8 +94,8 @@ public sealed class UnifiedTopDockInputRuntimeTests
                 Assert.Equal(HorizontalAlignment.Left, eventEditor.HorizontalAlignment);
                 Assert.Equal(HorizontalAlignment.Left, fullEventsHost.HorizontalAlignment);
                 Assert.Equal(menuSearch.Width, menuSearch.ActualWidth, 1);
-                Assert.Same(Application.Current.FindResource("FloatingToolsBrushTopDockSearchSurface"), menuSearch.Background);
-                Assert.Same(Application.Current.FindResource("FloatingToolsBrushTopDockSearchSurface"), fullEventsSearch.Background);
+                Assert.Same(Application.Current.FindResource("FloatingToolsBrushSurfaceSearch"), menuSearch.Background);
+                Assert.Same(Application.Current.FindResource("FloatingToolsBrushSurfaceSearch"), fullEventsSearch.Background);
                 var menuHost = (FrameworkElement)VisualTreeHelper.GetParent(menuSearch);
                 var physicalLeft = menuSearch.TranslatePoint(new Point(), menuHost).X;
                 Assert.InRange(physicalLeft, -1, 2);
@@ -116,8 +116,8 @@ public sealed class UnifiedTopDockInputRuntimeTests
                 Assert.True(double.IsNaN(menuSearch.Width));
                 Assert.True(double.IsNaN(eventEditor.Width));
                 Assert.True(double.IsPositiveInfinity(fullEventsHost.MaxWidth));
-                Assert.Same(Application.Current.FindResource("FloatingToolsBrushSurfaceInput"), menuSearch.Background);
-                Assert.Same(Application.Current.FindResource("FloatingToolsBrushSurfaceControl"), fullEventsSearch.Background);
+                Assert.Same(Application.Current.FindResource("FloatingToolsBrushSurfaceSearch"), menuSearch.Background);
+                Assert.Same(Application.Current.FindResource("FloatingToolsBrushSurfaceSearch"), fullEventsSearch.Background);
             }
             finally { window.Close(); }
         });
@@ -139,8 +139,18 @@ public sealed class UnifiedTopDockInputRuntimeTests
             var left = surface.TranslatePoint(new Point(), container).X;
             Assert.Equal((container.ActualWidth - surface.ActualWidth) / 2, left, 2);
             Assert.Same(Application.Current.FindResource("FloatingToolsBrushSurfaceInput"), surface.Background);
+            Assert.Equal((CornerRadius)Application.Current.FindResource("FloatingToolsRadiusOuter"), surface.CornerRadius);
+            Assert.Equal(new Thickness(1), surface.BorderThickness);
+            Assert.Equal(((SolidColorBrush)Application.Current.FindResource("FloatingToolsBrushBorderInput")).Color,
+                ((SolidColorBrush)surface.BorderBrush).Color);
 
             var composer = (TextBox)view.FindName("ComposerTextBox");
+            Assert.True(composer.Focus());
+            FlushLayout(view);
+            Assert.Same(Application.Current.FindResource("FloatingToolsBrushSurfaceInput"), surface.Background);
+            Assert.Equal(((SolidColorBrush)Application.Current.FindResource("FloatingToolsBrushBorderFocus")).Color,
+                ((SolidColorBrush)surface.BorderBrush).Color);
+            System.Windows.Input.Keyboard.ClearFocus();
             composer.ApplyTemplate();
             var topTemplate = composer.Template;
             if (view is QuickChatToolView)

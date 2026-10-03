@@ -174,7 +174,7 @@ public sealed class CalendarEventsStageTwoRuntimeTests
         Assert.Same(view.FindResource("FullEventsFilledSearchStyle"), search.Style);
         foreach (var control in new Control[] { filter, search })
         {
-            var fill = (SolidColorBrush)control.FindResource("FloatingToolsBrushSurfaceControl");
+            var fill = (SolidColorBrush)control.FindResource("FloatingToolsBrushSurfaceSearch");
             Assert.Equal(fill.Color, Assert.IsType<SolidColorBrush>(control.Background).Color);
             Assert.NotEqual(((SolidColorBrush)control.FindResource("FloatingToolsBrushSurfaceBase")).Color, fill.Color);
             Assert.Equal(FontWeights.Normal, control.FontWeight);

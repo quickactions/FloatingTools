@@ -8,7 +8,8 @@
     <sys:Double x:Key="TopDockCompactReadingMaxWidth">340</sys:Double>
     <Thickness x:Key="TopDockWordRowHorizontalInset">24,0,24,0</Thickness>
     <converters:TopDockInputWidthConverter x:Key="TopDockInputWidthConverter" />
-    <converters:TopDockInputWidthConverter x:Key="TopDockComposerWidthConverter" Ratio="0.85" />
+    <converters:TopDockInputWidthConverter x:Key="TopDockComposerWidthConverter"
+                                           Ratio="{x:Static converters:TopDockInputWidthConverter.ComposerWidthRatio}" />
 
     <Style x:Key="TopDockDefaultReadingWidthStyle" TargetType="{x:Type Border}">
         <Setter Property="Margin" Value="{StaticResource TopDockReadingHorizontalMargin}" />

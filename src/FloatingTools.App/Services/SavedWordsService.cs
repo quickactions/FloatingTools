@@ -128,6 +128,16 @@ public sealed class SavedWordsService(ISavedWordsStore store) : ISavedWordsServi
         return true;
     }
 
+    public async Task<bool> RemoveAsync(
+        string sourceText,
+        string primaryTranslation,
+        CancellationToken cancellationToken = default)
+    {
+        var existing = _items.FirstOrDefault(item =>
+            IsSamePair(item, sourceText, primaryTranslation));
+        return existing is not null && await RemoveAsync(existing.Id, cancellationToken);
+    }
+
     private static bool IsSamePair(
         SavedWord item,
         string sourceText,

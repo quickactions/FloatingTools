@@ -66,7 +66,6 @@
                 <DataTrigger Binding="{Binding IsTopDocked, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" Value="True">
                     <Setter Property="Width" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}, Converter={StaticResource TopDockInputWidthConverter}}" />
                     <Setter Property="HorizontalAlignment" Value="Left" />
-                    <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceControl}" />
                 </DataTrigger>
                 <MultiDataTrigger>
                     <MultiDataTrigger.Conditions>
@@ -80,25 +79,14 @@
 
         <Style x:Key="FullEventsFilledFilterStyle" TargetType="ComboBox"
                BasedOn="{StaticResource SettingsComboBoxStyle}">
-            <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceControl}" />
+            <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceSearch}" />
             <Setter Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushTransparent}" />
             <Setter Property="FontWeight" Value="Normal" />
             <Setter Property="Height" Value="30" />
         </Style>
-        <!-- Template, padding, surface, border and focus now come from the
-             shared input system (SharedUi/Styles/Inputs.xaml); only the filled
-             search variant's own setters stay here. -->
+        <!-- Alias only: surface, border and focus come from the shared search style. -->
         <Style x:Key="FullEventsFilledSearchStyle" TargetType="TextBox"
-               BasedOn="{StaticResource FloatingToolsSearchTextBoxStyle}">
-            <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceControl}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushTransparent}" />
-            <Setter Property="FontWeight" Value="Normal" />
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding IsTopDocked, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushTopDockSearchSurface}" />
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
+               BasedOn="{StaticResource FloatingToolsSearchTextBoxStyle}" />
         <!-- Alias only. CalendarSingleLineInputStyle stays as it is because the
              event editor still uses it; the menu search moves to the shared
              search family without disturbing that. -->
@@ -108,7 +96,6 @@
                 <DataTrigger Binding="{Binding IsTopDocked, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" Value="True">
                     <Setter Property="Width" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}, Converter={StaticResource TopDockInputWidthConverter}}" />
                     <Setter Property="HorizontalAlignment" Value="Left" />
-                    <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushTopDockSearchSurface}" />
                 </DataTrigger>
                 <MultiDataTrigger>
                     <MultiDataTrigger.Conditions>
@@ -448,14 +435,8 @@
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <ScrollViewer x:Name="TopDockCalendarScrollViewer"
-                          Grid.Row="0" Grid.RowSpan="2"
-                          Style="{StaticResource FloatingToolsSharedScrollViewerStyle}"
-                          controls:SmoothWheelScrollBehavior.IsEnabled="True"
-                          HorizontalScrollBarVisibility="Disabled"
-                          VerticalScrollBarVisibility="Disabled"
-                          CanContentScroll="False">
-                <Grid x:Name="CalendarMainContent">
+                <!-- Fixed in both docks: navigation and Today stay put; only the period region scrolls. -->
+                <Grid x:Name="CalendarMainContent" Grid.Row="0" Grid.RowSpan="2">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="38" />
                         <RowDefinition Height="25" />
@@ -716,7 +697,6 @@
                 </ScrollViewer>
             </Grid>
                 </Grid>
-            </ScrollViewer>
 
             <Grid x:Name="DayPanelOverlay" Grid.Row="0" Grid.RowSpan="2"
                   VerticalAlignment="Bottom" Panel.ZIndex="10">
@@ -1353,18 +1333,6 @@
                 Background="{DynamicResource FloatingToolsBrushSurfaceHeader}" Panel.ZIndex="20"
                 Visibility="{Binding IsHeaderExpanded, Converter={StaticResource BooleanToVisibilityConverter}}">
             <StackPanel Margin="0,5">
-                <Button Style="{StaticResource CalendarMenuItemButtonStyle}"
-                        FlowDirection="{Binding ContentFlowDirection}"
-                        Command="{Binding GoToTodayCommand}" AutomationProperties.Name="Go to today">
-                    <TextBlock Text="{Binding TodayIndicatorText}"
-                               FlowDirection="{Binding ContentFlowDirection}"
-                               TextAlignment="{Binding ContentTextAlignment}" />
-                </Button>
-                <Button Style="{StaticResource CalendarMenuItemButtonStyle}"
-                        FlowDirection="{Binding ContentFlowDirection}"
-                        Command="{Binding BeginQuickAddCommand}"
-                        Content="{Binding AddEventMenuLabel}"
-                        AutomationProperties.Name="{Binding AddEventMenuLabel}" />
                 <Grid Margin="10,2">
                     <TextBox x:Name="CalendarSearchTextBox"
                              Style="{StaticResource CalendarMenuSearchStyle}"
@@ -1421,6 +1389,18 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
+                <Button Style="{StaticResource CalendarMenuItemButtonStyle}"
+                        FlowDirection="{Binding ContentFlowDirection}"
+                        Command="{Binding GoToTodayCommand}" AutomationProperties.Name="Go to today">
+                    <TextBlock Text="{Binding TodayIndicatorText}"
+                               FlowDirection="{Binding ContentFlowDirection}"
+                               TextAlignment="{Binding ContentTextAlignment}" />
+                </Button>
+                <Button Style="{StaticResource CalendarMenuItemButtonStyle}"
+                        FlowDirection="{Binding ContentFlowDirection}"
+                        Command="{Binding BeginQuickAddCommand}"
+                        Content="{Binding AddEventMenuLabel}"
+                        AutomationProperties.Name="{Binding AddEventMenuLabel}" />
                 <Button Style="{StaticResource CalendarMenuItemButtonStyle}"
                         FlowDirection="{Binding ContentFlowDirection}"
                         sharedControls:InteractionState.IsNavigationActive="{Binding IsEventsPage}"

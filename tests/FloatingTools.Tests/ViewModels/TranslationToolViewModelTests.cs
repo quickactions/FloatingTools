@@ -623,7 +623,7 @@ public sealed class TranslationToolViewModelTests
     }
 
     [Fact]
-    public async Task ExistingSavedPair_IsReflectedAndCannotBeSavedAgain()
+    public async Task ExistingSavedPair_IsReflectedAndSecondSaveRemovesIt()
     {
         var savedWords = await CreateSavedWordsServiceAsync();
         await savedWords.AddAsync("Repository", "מאגר", "en", "he");
@@ -635,9 +635,79 @@ public sealed class TranslationToolViewModelTests
 
         Assert.True(viewModel.IsFavorite);
         Assert.Equal("Saved", viewModel.FavoriteActionLabel);
-        Assert.False(viewModel.ToggleFavoriteCommand.CanExecute(null));
+        Assert.True(viewModel.ToggleFavoriteCommand.CanExecute(null));
         await viewModel.ToggleFavoriteCommand.ExecuteAsync(null);
+        Assert.Empty(savedWords.Items);
+        Assert.False(viewModel.IsFavorite);
+        Assert.Equal("Save", viewModel.FavoriteActionLabel);
+    }
+
+    [Fact]
+    public async Task SaveToggle_SavesUnsavesAndRepeats_WithoutTouchingHistory()
+    {
+        var service = new RecordingTranslationService("שלום");
+        var (viewModel, _, savedWords) = await CreateViewModelWithFrequentWordsAsync(service);
+        viewModel.InputText = "Hello";
+        await viewModel.SendCommand.ExecuteAsync(null);
+        var entry = Assert.Single(viewModel.Items);
+        var usage = entry.Entry.UsageCount;
+
+        Assert.False(entry.IsFavorite);
+        await entry.ToggleFavoriteCommand.ExecuteAsync(null);
+        Assert.True(entry.IsFavorite);
+        Assert.Equal("Saved", entry.FavoriteActionLabel);
         Assert.Single(savedWords.Items);
+        Assert.Single(viewModel.SavedWords.Items);
+
+        await entry.ToggleFavoriteCommand.ExecuteAsync(null);
+        Assert.False(entry.IsFavorite);
+        Assert.False(entry.Entry.IsFavorite);
+        Assert.Equal("Save", entry.FavoriteActionLabel);
+        Assert.Empty(savedWords.Items);
+        Assert.Empty(viewModel.SavedWords.Items);
+
+        for (var round = 0; round < 3; round++)
+        {
+            await entry.ToggleFavoriteCommand.ExecuteAsync(null);
+            Assert.True(entry.IsFavorite);
+            Assert.Single(savedWords.Items);
+            await entry.ToggleFavoriteCommand.ExecuteAsync(null);
+            Assert.False(entry.IsFavorite);
+            Assert.Empty(savedWords.Items);
+        }
+
+        Assert.Same(entry, Assert.Single(viewModel.Items));
+        Assert.Equal("Hello", entry.SourceText);
+        Assert.Equal("שלום", entry.MainTranslation);
+        Assert.Equal(usage, entry.Entry.UsageCount);
+    }
+
+    [Fact]
+    public async Task SaveToggle_RemovesOnlyTheTogglesPairAndPersistsAcrossReload()
+    {
+        var store = new InMemorySavedWordsStore();
+        var savedWords = new SavedWordsService(store);
+        await savedWords.InitializeAsync();
+        var first = new TranslationEntryViewModel(
+            CreateEntry("One", "אחד"), new RecordingClipboardService(),
+            new InMemoryTranslationHistoryStore(), savedWordsService: savedWords);
+        var second = new TranslationEntryViewModel(
+            CreateEntry("Two", "שתיים"), new RecordingClipboardService(),
+            new InMemoryTranslationHistoryStore(), savedWordsService: savedWords);
+
+        await first.ToggleFavoriteCommand.ExecuteAsync(null);
+        await second.ToggleFavoriteCommand.ExecuteAsync(null);
+        await first.ToggleFavoriteCommand.ExecuteAsync(null);
+
+        Assert.False(first.IsFavorite);
+        Assert.True(second.IsFavorite);
+        var reloaded = new SavedWordsService(store);
+        await reloaded.InitializeAsync();
+        var remaining = Assert.Single(reloaded.Items);
+        Assert.Equal("Two", remaining.SourceText);
+        Assert.Equal("שתיים", remaining.PrimaryTranslation);
+        Assert.Equal(Assert.Single(savedWords.Items).SavedAt, remaining.SavedAt);
+        Assert.False(await savedWords.RemoveAsync("Missing", "חסר"));
     }
 
     [Fact]

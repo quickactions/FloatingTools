@@ -128,14 +128,19 @@ public sealed class TopDockStageBUiTests
             .Single(element => (string?)element.Attribute(X + "Name") == "MessageSurface");
         var triggers = chatTemplate.Element(Presentation + "DataTemplate.Triggers")!
             .Elements(Presentation + "DataTrigger").ToArray();
-        Assert.Contains("IsTopDocked", (string?)triggers[0].Attribute("Binding"));
+        // Top Dock sizes the whole conversation column, not each message.
+        Assert.DoesNotContain(triggers, trigger =>
+            ((string?)trigger.Attribute("Binding"))?.Contains("IsTopDocked") == true);
+        var column = quickChat.Descendants(Presentation + "ItemsControl")
+            .Single(element => (string?)element.Attribute(X + "Name") == "MessageItemsControl");
+        var columnTrigger = column.Element(Presentation + "ItemsControl.Style")!
+            .Descendants(Presentation + "DataTrigger").Single();
+        Assert.Contains("IsTopDocked", (string?)columnTrigger.Attribute("Binding"));
+        Assert.Contains(columnTrigger.Elements(Presentation + "Setter"), setter =>
+            (string?)setter.Attribute("Property") == "Width"
+            && ((string?)setter.Attribute("Value"))!.Contains("TopDockComposerWidthConverter"));
+        Assert.Equal("{Binding IsUser}", (string?)triggers[0].Attribute("Binding"));
         Assert.Contains(triggers[0].Elements(Presentation + "Setter"), setter =>
-            (string?)setter.Attribute("TargetName") == "MessageSurface"
-            && (string?)setter.Attribute("Property") == "MaxWidth"
-            && (string?)setter.Attribute("Value") ==
-                "{StaticResource TopDockDefaultReadingMaxWidth}");
-        Assert.Equal("{Binding IsUser}", (string?)triggers[1].Attribute("Binding"));
-        Assert.Contains(triggers[1].Elements(Presentation + "Setter"), setter =>
             (string?)setter.Attribute("Property") == "HorizontalAlignment"
             && (string?)setter.Attribute("Value") == "Right");
         Assert.Equal("Stretch", (string?)surface.Attribute("HorizontalAlignment"));

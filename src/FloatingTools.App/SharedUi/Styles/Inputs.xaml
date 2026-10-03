@@ -102,16 +102,18 @@
         </Style.Triggers>
     </Style>
 
-    <!-- Search fields: the filled, borderless-at-rest variant. Trailing gutter
-         for a clear button, explicit width and watermark text stay at the call
-         site; everything else comes from the base. -->
+    <!-- Search fields: the filled, borderless-at-rest variant. One surface in every
+         dock and theme; Top Dock only adds width/alignment at the call site. Trailing
+         gutter for a clear button and watermark text also stay at the call site. -->
     <Style x:Key="FloatingToolsSearchTextBoxStyle"
            TargetType="{x:Type TextBox}"
            BasedOn="{StaticResource FloatingToolsInputBaseStyle}">
+        <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceSearch}" />
         <Setter Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushTransparent}" />
     </Style>
 
-    <!-- Larger entry-area primitive; consumers migrate in a later stage. -->
+    <!-- Composer-sized entry area: owns surface, outer radius and focus border; the
+         inner text box stays transparent and borderless. -->
     <Style x:Key="FloatingToolsComposerSurfaceStyle" TargetType="{x:Type Border}">
         <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceInput}" />
         <Setter Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushBorderInput}" />

@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using FloatingTools.App.Converters;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
 using FloatingTools.App.ViewModels;
@@ -195,7 +196,7 @@ public sealed class QuickChatParagraphRuntimeTests
         "This is a long English message intended to wrap across several visual lines in the conversation window so alignment can be checked reliably. End";
 
     [Fact]
-    public void TopDockConstrainsMessagesWithoutConstrainingComposerOrSideDock()
+    public void TopDockUsesOneCenteredColumnForMessagesAndComposerAndLeavesSideDock()
         => RunSta(() =>
         {
             var session = new PresentationSession(
@@ -226,14 +227,25 @@ public sealed class QuickChatParagraphRuntimeTests
                 var composer = FindDescendants<Border>(view)
                     .Single(element => element.Name == "ComposerContainer");
 
-                Assert.Equal(400, assistant.MaxWidth);
-                Assert.Equal(HorizontalAlignment.Left, assistant.HorizontalAlignment);
+                var column = (ItemsControl)view.FindName("MessageItemsControl");
+                var expected = view.ActualWidth * TopDockInputWidthConverter.ComposerWidthRatio;
+                Assert.Equal(expected, column.Width, 1);
+                Assert.Equal(expected, composer.Width, 1);
+                Assert.Equal(HorizontalAlignment.Center, column.HorizontalAlignment);
+                Assert.Equal(expected, assistant.ActualWidth, 1);
+                Assert.True(double.IsPositiveInfinity(assistant.MaxWidth));
+                Assert.Equal(HorizontalAlignment.Stretch, assistant.HorizontalAlignment);
                 Assert.Equal(320, user.MaxWidth);
                 Assert.Equal(HorizontalAlignment.Right, user.HorizontalAlignment);
                 Assert.True(double.IsPositiveInfinity(composer.MaxWidth));
+                var columnCenter = column.TranslatePoint(new Point(column.ActualWidth / 2, 0), view).X;
+                var composerCenter = composer.TranslatePoint(new Point(composer.ActualWidth / 2, 0), view).X;
+                Assert.Equal(composerCenter, columnCenter, 1);
 
                 view.SetTopDocked(false);
                 window.UpdateLayout();
+                Assert.True(double.IsNaN(column.Width));
+                Assert.True(double.IsNaN(composer.Width));
                 Assert.True(double.IsPositiveInfinity(assistant.MaxWidth));
                 Assert.Equal(HorizontalAlignment.Stretch, assistant.HorizontalAlignment);
                 Assert.Equal(320, user.MaxWidth);

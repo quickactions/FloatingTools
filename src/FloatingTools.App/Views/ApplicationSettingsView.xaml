@@ -69,7 +69,7 @@
                             <Trigger Property="IsKeyboardFocusWithin" Value="True">
                                 <Setter TargetName="PasswordBorder"
                                         Property="BorderBrush"
-                                        Value="{DynamicResource FloatingToolsBrushForegroundMuted}" />
+                                        Value="{DynamicResource FloatingToolsBrushBorderFocus}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>

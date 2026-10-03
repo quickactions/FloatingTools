@@ -24,4 +24,9 @@ public interface ISavedWordsService
     Task<bool> RemoveAsync(
         Guid id,
         CancellationToken cancellationToken = default);
+
+    Task<bool> RemoveAsync(
+        string sourceText,
+        string primaryTranslation,
+        CancellationToken cancellationToken = default);
 }
