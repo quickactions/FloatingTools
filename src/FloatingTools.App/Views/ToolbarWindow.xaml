@@ -124,11 +124,7 @@
                         <Border x:Name="ButtonBorder"
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                RenderTransformOrigin="0.5,0.5">
-                            <Border.RenderTransform>
-                                <TranslateTransform />
-                            </Border.RenderTransform>
+                                BorderThickness="{TemplateBinding BorderThickness}">
                             <ContentPresenter HorizontalAlignment="Center"
                                               VerticalAlignment="Center" />
                         </Border>
@@ -146,12 +142,6 @@
                                 <Setter TargetName="ButtonBorder"
                                         Property="Background"
                                         Value="{DynamicResource FloatingToolsBrushSurfacePressed}" />
-                                <Setter TargetName="ButtonBorder"
-                                        Property="RenderTransform">
-                                    <Setter.Value>
-                                        <TranslateTransform Y="1" />
-                                    </Setter.Value>
-                                </Setter>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -194,6 +184,9 @@
             </Setter>
         </Style>
 
+        <!-- The connector is an extension of MAIN: its rectangle never changes between
+             states, only its fill and glyph. Idle is fully transparent but stays in
+             layout and hit-testable. -->
         <Style x:Key="OverflowButtonStyle"
                TargetType="{x:Type Button}"
                BasedOn="{StaticResource FloatingToolsSharedButtonBaseStyle}">
@@ -202,34 +195,34 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="{x:Type Button}">
                         <Border x:Name="ButtonBorder"
-                                Background="{TemplateBinding Background}"
-                                RenderTransformOrigin="0.5,0.5">
-                            <Border.RenderTransform>
-                                <TranslateTransform />
-                            </Border.RenderTransform>
-                            <ContentPresenter HorizontalAlignment="Center"
+                                Background="{TemplateBinding Background}">
+                            <ContentPresenter x:Name="GlyphHost"
+                                              Opacity="0"
+                                              HorizontalAlignment="Center"
                                               VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
+                            <Trigger Property="sharedControls:InteractionState.IsPresent" Value="True">
+                                <Setter TargetName="ButtonBorder" Property="Background"
+                                        Value="{DynamicResource FloatingToolsBrushSurfaceHover}" />
+                                <Setter TargetName="GlyphHost" Property="Opacity" Value="1" />
+                            </Trigger>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="ButtonBorder"
                                         Property="Background"
                                         Value="{DynamicResource FloatingToolsBrushSurfaceHover}" />
+                                <Setter TargetName="GlyphHost" Property="Opacity" Value="1" />
                             </Trigger>
                             <Trigger Property="sharedControls:InteractionState.IsSelected" Value="True">
                                 <Setter TargetName="ButtonBorder" Property="Background"
                                         Value="{DynamicResource FloatingToolsBrushSurfaceSelected}" />
+                                <Setter TargetName="GlyphHost" Property="Opacity" Value="1" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="ButtonBorder"
                                         Property="Background"
                                         Value="{DynamicResource FloatingToolsBrushSurfacePressed}" />
-                                <Setter TargetName="ButtonBorder"
-                                        Property="RenderTransform">
-                                    <Setter.Value>
-                                        <TranslateTransform Y="1" />
-                                    </Setter.Value>
-                                </Setter>
+                                <Setter TargetName="GlyphHost" Property="Opacity" Value="1" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>

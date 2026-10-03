@@ -42,6 +42,11 @@ public partial class ToolbarWindow : Window
     private bool _isDragging;
     private bool _sourceInitialized;
     private BlockEdge? _panelConnectedEdge;
+    private ToolStripLayout? _layout;
+    private DockSide _layoutDock;
+    private bool _connectorPresent;
+    private bool _connectorKeyboardDiscovered;
+    private ConnectorStateWatcher? _connectorWatcher;
     private bool _visibilityTransition;
     private bool _applicationMinimizeInProgress;
     private bool _closed;
@@ -227,6 +232,7 @@ public partial class ToolbarWindow : Window
         _settings = settings
             ?? throw new ArgumentNullException(nameof(settings));
         DataContextChanged += OnToolbarDataContextChanged;
+        ObserveConnectorState();
 
         _transientStatusText = new TextBlock
         {
@@ -622,10 +628,10 @@ public partial class ToolbarWindow : Window
         ToolsMenuButton.Height = ChevronHitSurface.Height = layout.ChevronCell.Height;
         ToolsMenuGlyph.Visibility = topDocked ? Visibility.Collapsed : Visibility.Visible;
         TopDockDots.Visibility = topDocked ? Visibility.Visible : Visibility.Collapsed;
-        // The chevron counts as a neighbour only while its surface is filled, which is
-        // while the tool strip is open.
-        var corners = ToolStripCornerCalculator.Calculate(dockSide, layout,
-            DesignRadius.Outer(this), chevronPresent: _isToolStripExpanded, _panelConnectedEdge);
+        _layout = layout;
+        _layoutDock = dockSide;
+        _connectorPresent = ComputeConnectorPresent();
+        InteractionState.SetIsPresent(ToolsMenuButton, _connectorPresent);
         var buttons = new[] { TranslationTileButton, NotesTileButton,
             QuickChatTileButton, CalendarTileButton };
         foreach (var button in buttons)
@@ -633,14 +639,64 @@ public partial class ToolbarWindow : Window
             button.Visibility = _isToolStripExpanded ? Visibility.Visible : Visibility.Collapsed;
             if (_isToolStripExpanded)
             {
-                var index = IndexOfTool(layout, (ToolId)button.Tag);
-                PlaceStripElement(button, layout.ToolCells[index].Cell);
-                SetButtonCornerRadius(button, corners.Tools[index]);
+                PlaceStripElement(button, layout.ToolCells[IndexOfTool(layout, (ToolId)button.Tag)].Cell);
+            }
+        }
+        ApplyCorners();
+        RefreshSelectedTiles();
+    }
+
+    // The connector is a neighbour of MAIN only while it is visibly filled: hovered,
+    // pressed, open, or reached by keyboard. Interaction decides presence; the corner
+    // calculator then decides the shapes.
+    private bool ComputeConnectorPresent() =>
+        (bool)ToolsMenuButton.GetValue(UIElement.IsMouseOverProperty)
+        || (bool)ToolsMenuButton.GetValue(ButtonBase.IsPressedProperty)
+        || InteractionState.GetIsSelected(ToolsMenuButton)
+        || _connectorKeyboardDiscovered;
+
+    private void OnConnectorStateChanged()
+    {
+        var present = ComputeConnectorPresent();
+        if (present == _connectorPresent) return;
+
+        _connectorPresent = present;
+        InteractionState.SetIsPresent(ToolsMenuButton, present);
+        ApplyCorners();
+    }
+
+    private void ObserveConnectorState()
+    {
+        _connectorWatcher = new ConnectorStateWatcher(ToolsMenuButton, OnConnectorStateChanged);
+
+        // Focus caused by a mouse click is not discovery; only keyboard focus is.
+        ToolsMenuButton.GotKeyboardFocus += (_, _) => NoteConnectorKeyboardFocus(
+            focused: true, byKeyboard: InputManager.Current.MostRecentInputDevice is KeyboardDevice);
+        ToolsMenuButton.LostKeyboardFocus += (_, _) => NoteConnectorKeyboardFocus(
+            focused: false, byKeyboard: false);
+    }
+
+    internal void NoteConnectorKeyboardFocus(bool focused, bool byKeyboard)
+    {
+        _connectorKeyboardDiscovered = focused && byKeyboard;
+        OnConnectorStateChanged();
+    }
+
+    private void ApplyCorners()
+    {
+        if (_layout is not { } layout) return;
+        var corners = ToolStripCornerCalculator.Calculate(_layoutDock, layout,
+            DesignRadius.Outer(this), _connectorPresent, _panelConnectedEdge);
+        if (layout.ToolCells.Count > 0)
+        {
+            foreach (var button in new[] { TranslationTileButton, NotesTileButton,
+                         QuickChatTileButton, CalendarTileButton })
+            {
+                SetButtonCornerRadius(button, corners.Tools[IndexOfTool(layout, (ToolId)button.Tag)]);
             }
         }
         SetButtonCornerRadius(MainTileButton, corners.Main);
         SetButtonCornerRadius(ToolsMenuButton, corners.Chevron);
-        RefreshSelectedTiles();
     }
 
     private static int IndexOfTool(ToolStripLayout layout, ToolId tool)

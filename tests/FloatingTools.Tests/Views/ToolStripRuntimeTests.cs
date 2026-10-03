@@ -18,7 +18,7 @@ using FloatingTools.App.Views;
 namespace FloatingTools.Tests.Views;
 
 [Collection(WpfResourceCollection.Name)]
-public sealed class ToolStripRuntimeTests
+public sealed partial class ToolStripRuntimeTests
 {
     [Fact]
     public void MainTilesAndDotsUseSharedSemanticHoverBrush()

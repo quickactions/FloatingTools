@@ -40,10 +40,8 @@ public sealed class WindowChromeSharedStyleContractTests
         Assert.Equal(
             "{StaticResource FloatingToolsSharedButtonBaseStyle}",
             (string?)overflowButtonStyle.Attribute("BasedOn"));
-        Assert.Equal(
-            2,
-            document.Descendants(Presentation + "TranslateTransform")
-                .Count(transform => (string?)transform.Attribute("Y") == "1"));
+        Assert.Empty(document.Descendants(Presentation + "TranslateTransform"));
+        Assert.Empty(document.Descendants().Where(element => element.Name.LocalName.EndsWith("RenderTransform")));
     }
 
     [Fact]
