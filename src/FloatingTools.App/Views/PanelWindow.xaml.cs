@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using FloatingTools.App.Models;
+using FloatingTools.App.Platform.Windows;
 using FloatingTools.App.Services;
 using FloatingTools.App.SharedUi.Controls;
 using FloatingTools.App.ViewModels;
@@ -26,6 +27,8 @@ public partial class PanelWindow : Window
     private CornerRadius _activeContentCornerRadius;
     private DockSide _currentDockSide = DockSide.Right;
     private HwndSource? _windowSource;
+    private readonly PanelRevealController _reveal;
+    private bool _dockRevealPending;
 
     public event EventHandler? CloseRequested;
 
@@ -77,18 +80,70 @@ public partial class PanelWindow : Window
             ?? throw new ArgumentNullException(nameof(calendarToolViewModel));
         _applicationSettingsViewModel = applicationSettingsViewModel
             ?? throw new ArgumentNullException(nameof(applicationSettingsViewModel));
+        _reveal = new PanelRevealController(VisiblePanelHost);
+        IsVisibleChanged += OnPanelIsVisibleChanged;
     }
 
     /// <summary>
     /// Records view state that a dock change must carry across the panel's
     /// temporary hide, before the destination layout is applied.
     /// </summary>
-    internal void BeginDockTransition() =>
+    internal void BeginDockTransition()
+    {
+        // A new transition supersedes any reveal still running.
+        _reveal.Cancel();
+        _dockRevealPending = true;
         ExistingQuickChatView?.CaptureDockTransitionScroll();
+    }
 
     /// <summary>Discards transition state the restored panel did not use.</summary>
-    internal void EndDockTransition() =>
+    internal void EndDockTransition()
+    {
+        _dockRevealPending = false;
         ExistingQuickChatView?.ClearDockTransitionScroll();
+    }
+
+    internal PanelRevealController Reveal => _reveal;
+
+    /// <summary>Hides the window's previously presented frame; replaceable in tests.</summary>
+    internal Func<IntPtr, bool> HideLastPresentedFrame { get; set; } =
+        LayeredWindowSurface.HideLastPresentedFrame;
+
+    /// <summary>
+    /// Shows the panel. When it is being restored after a dock change, it is first put
+    /// in the reveal's hidden initial state so no frame shows it fully opaque.
+    /// </summary>
+    internal void ShowPanelSurface(BlockEdge toolbarContactEdge)
+    {
+        var dockTransition = _dockRevealPending;
+        _dockRevealPending = false;
+        var animate = dockTransition && _reveal.Prepare(toolbarContactEdge);
+        if (dockTransition)
+        {
+            // The hidden window still holds the frame presented before the drag: the
+            // previous dock's layout at full opacity. Showing it again would expose that
+            // frame, in the new window bounds, until WPF presents the new layout.
+            HideLastPresentedFrame(new WindowInteropHelper(this).Handle);
+        }
+
+        try
+        {
+            Show();
+        }
+        catch
+        {
+            _reveal.Cancel();
+            throw;
+        }
+
+        if (animate) _reveal.StartAfterFirstFrame();
+    }
+
+    private void OnPanelIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        // Any hide ends a reveal, so a stale completion can never touch the next show.
+        if (e.NewValue is false) _reveal.Cancel();
+    }
 
     /// <summary>
     /// Builds a hosted surface the first time it is shown and leaves it in place
@@ -225,6 +280,7 @@ public partial class PanelWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _reveal.Cancel();
         _windowSource?.RemoveHook(WindowMessageHook);
         _windowSource = null;
         base.OnClosed(e);

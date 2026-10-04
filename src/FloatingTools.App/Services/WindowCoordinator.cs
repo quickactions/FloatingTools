@@ -206,7 +206,7 @@ public sealed class WindowCoordinator
 
         if (!PanelWindow.IsVisible)
         {
-            PanelWindow.Show();
+            PanelWindow.ShowPanelSurface(CurrentPanelContactEdge());
         }
     }
 
