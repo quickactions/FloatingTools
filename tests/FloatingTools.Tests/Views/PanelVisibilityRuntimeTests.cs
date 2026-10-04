@@ -24,7 +24,7 @@ namespace FloatingTools.Tests.Views;
 /// alone.
 /// </summary>
 [Collection(FloatingTools.Tests.WpfResourceCollection.Name)]
-public sealed class PanelVisibilityRuntimeTests
+public sealed partial class PanelVisibilityRuntimeTests
 {
     [Fact]
     public void TranslationDeleteAction_RendersOnlyTrashIconAndStillDeletesItsEntry()
@@ -1574,6 +1574,8 @@ public sealed class PanelVisibilityRuntimeTests
         }
 
         public AppSettings Settings { get; }
+        public string SettingsPath => _settingsPath;
+        public PanelFixture Fixture => _fixture;
         public WindowCoordinator Coordinator => _coordinator;
         public RecordingTranslationService Translator { get; }
         public ToolbarWindow Toolbar { get; }
@@ -1584,7 +1586,8 @@ public sealed class PanelVisibilityRuntimeTests
         public static ShortcutHarness Create(
             ToolId initialTool, string? capturedText, bool ocrFails = false,
             ITranslationHistoryStore? historyStore = null,
-            ApplicationLanguageMode? topDockLanguage = null)
+            ApplicationLanguageMode? topDockLanguage = null,
+            IActiveQuickChatConversation? quickChatSession = null)
         {
             var viewModel = new FloatingToolbarViewModel(initialTool);
             viewModel.SelectToolCommand.Execute(initialTool);
@@ -1616,7 +1619,8 @@ public sealed class PanelVisibilityRuntimeTests
                 _ => overlay,
                 () => placement.GetMonitors().First(monitor => monitor.IsPrimary));
             var translator = new RecordingTranslationService();
-            var fixture = PanelFixture.Create(viewModel, capture, translator, historyStore);
+            var fixture = PanelFixture.Create(viewModel, capture, translator, historyStore,
+                quickChatSession);
             var hotkeys = new GlobalHotkeyService();
             var theme = new ThemeService(
                 AppAppearanceMode.Dark,
@@ -1793,7 +1797,8 @@ public sealed class PanelVisibilityRuntimeTests
             FloatingToolbarViewModel toolbarViewModel,
             IScreenTextCaptureService? screenTextCaptureService = null,
             ITranslationService? translationService = null,
-            ITranslationHistoryStore? historyStore = null)
+            ITranslationHistoryStore? historyStore = null,
+            IActiveQuickChatConversation? quickChatSession = null)
         {
             var savedWords = new SavedWordsService(new InMemorySavedWordsStore());
             savedWords.InitializeAsync().GetAwaiter().GetResult();
@@ -1813,7 +1818,7 @@ public sealed class PanelVisibilityRuntimeTests
                 TimeSpan.Zero);
             notes.InitializeAsync().GetAwaiter().GetResult();
             var quickChat = new QuickChatViewModel(
-                new IdleQuickChatSession(),
+                quickChatSession ?? new IdleQuickChatSession(),
                 new UnusedQuickChatImageStore());
             var calendar = new CalendarToolViewModel(
                 new CalendarSettings { Language = CalendarLanguageMode.English },

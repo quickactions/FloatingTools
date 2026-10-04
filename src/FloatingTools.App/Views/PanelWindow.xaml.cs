@@ -17,6 +17,7 @@ public partial class PanelWindow : Window
     private static readonly IntPtr HtTransparent = new(-1);
 
     internal NotesToolView? ExistingNotesView => NotesTool.Content as NotesToolView;
+    internal QuickChatToolView? ExistingQuickChatView => QuickChatTool.Content as QuickChatToolView;
     private readonly TranslationToolViewModel _translationToolViewModel;
     private readonly NotesToolViewModel _notesToolViewModel;
     private readonly QuickChatViewModel _quickChatViewModel;
@@ -77,6 +78,17 @@ public partial class PanelWindow : Window
         _applicationSettingsViewModel = applicationSettingsViewModel
             ?? throw new ArgumentNullException(nameof(applicationSettingsViewModel));
     }
+
+    /// <summary>
+    /// Records view state that a dock change must carry across the panel's
+    /// temporary hide, before the destination layout is applied.
+    /// </summary>
+    internal void BeginDockTransition() =>
+        ExistingQuickChatView?.CaptureDockTransitionScroll();
+
+    /// <summary>Discards transition state the restored panel did not use.</summary>
+    internal void EndDockTransition() =>
+        ExistingQuickChatView?.ClearDockTransitionScroll();
 
     /// <summary>
     /// Builds a hosted surface the first time it is shown and leaves it in place

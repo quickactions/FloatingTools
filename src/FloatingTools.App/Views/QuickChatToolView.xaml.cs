@@ -38,6 +38,9 @@ public partial class QuickChatToolView : UserControl
     private QuickChatViewModel? _viewModel;
     private bool _followOutput = true;
     private Task? _initializationTask;
+    private DockTransitionScroll? _dockTransitionScroll;
+
+    private readonly record struct DockTransitionScroll(bool FollowsEnd, double VerticalOffset);
 
     public QuickChatToolView()
     {
@@ -66,9 +69,49 @@ public partial class QuickChatToolView : UserControl
         if (e.NewValue is true)
         {
             Subscribe(DataContext as QuickChatViewModel);
+            var restored = TryRestoreDockTransitionScroll();
             await EnsureInitializedAsync();
-            FollowOutput();
+            if (!restored)
+            {
+                FollowOutput();
+            }
         }
+    }
+
+    /// <summary>
+    /// Records whether the conversation follows its latest message, and its offset,
+    /// before a dock change hides the panel and reflows it.
+    /// </summary>
+    internal void CaptureDockTransitionScroll()
+    {
+        _dockTransitionScroll = IsVisible
+            ? new DockTransitionScroll(IsAtEnd(), ConversationScrollViewer.VerticalOffset)
+            : null;
+    }
+
+    internal void ClearDockTransitionScroll() => _dockTransitionScroll = null;
+
+    // Queued scroll commands run in the next layout pass, so the first frame of the
+    // new dock layout already shows the restored position.
+    private bool TryRestoreDockTransitionScroll()
+    {
+        if (_dockTransitionScroll is not { } snapshot)
+        {
+            return false;
+        }
+
+        _dockTransitionScroll = null;
+        if (snapshot.FollowsEnd)
+        {
+            _followOutput = true;
+            ConversationScrollViewer.ScrollToEnd();
+        }
+        else
+        {
+            ConversationScrollViewer.ScrollToVerticalOffset(snapshot.VerticalOffset);
+        }
+
+        return true;
     }
 
     private async Task EnsureInitializedAsync()
@@ -132,9 +175,11 @@ public partial class QuickChatToolView : UserControl
 
     private void ConversationScrollViewer_OnScrollChanged(object sender, ScrollChangedEventArgs e)
     {
-        _followOutput = ConversationScrollViewer.ScrollableHeight
-            - ConversationScrollViewer.VerticalOffset <= 36;
+        _followOutput = IsAtEnd();
     }
+
+    private bool IsAtEnd() => ConversationScrollViewer.ScrollableHeight
+        - ConversationScrollViewer.VerticalOffset <= 36;
 
     private void ComposerTextBox_OnPreviewKeyDown(object sender, KeyEventArgs e)
     {

@@ -44,6 +44,9 @@ public partial class ToolbarWindow : Window
     private BlockEdge? _panelConnectedEdge;
     private ToolStripLayout? _layout;
     private DockSide _layoutDock;
+    private TopOpeningDirection _layoutOpening;
+    private bool _layoutExpanded;
+    private ToolbarDockTarget? _pendingDockTarget;
     private bool _connectorPresent;
     private bool _connectorKeyboardDiscovered;
     private ConnectorStateWatcher? _connectorWatcher;
@@ -62,6 +65,11 @@ public partial class ToolbarWindow : Window
 
     internal bool DeferRestoreForCapture { get; set; }
     internal event EventHandler? CaptureRestoreRequested;
+
+    /// <summary>
+    /// Schedules a deferred settings save. When unset, the drop path saves immediately.
+    /// </summary>
+    internal Action? SettingsSaveScheduler { get; set; }
 
     internal bool TakePendingCaptureRestore()
     {
@@ -262,9 +270,23 @@ public partial class ToolbarWindow : Window
     {
         _panelConnectedEdge = connectedEdge;
 
-        if (_settings.WindowPlacement is not null)
+        if (_settings.WindowPlacement is not { } placement)
         {
-            ApplyDockVisuals(_settings.WindowPlacement.DockSide);
+            return;
+        }
+
+        // A connection change only reshapes corners. Re-apply the dock visuals only
+        // when the strip layout no longer matches the current placement.
+        if (_layout is null
+            || _layoutDock != placement.DockSide
+            || _layoutOpening != placement.TopOpeningDirection
+            || _layoutExpanded != _isToolStripExpanded)
+        {
+            ApplyDockVisuals(placement.DockSide);
+        }
+        else
+        {
+            ApplyCorners();
         }
     }
 
@@ -460,7 +482,9 @@ public partial class ToolbarWindow : Window
         try
         {
             if (!CanUseNormalPlacement) return;
-            SnapToNearestDock();
+            // Decide the snap only. A coordinator restoring the panel claims it and
+            // places toolbar and panel together; otherwise it is applied below.
+            PlanSnapToNearestDock();
         }
         catch (Exception exception) when (
             exception is Win32Exception or InvalidOperationException)
@@ -470,20 +494,102 @@ public partial class ToolbarWindow : Window
         }
         finally
         {
-            DragCompleted?.Invoke(this, EventArgs.Empty);
+            try
+            {
+                DragCompleted?.Invoke(this, EventArgs.Empty);
+            }
+            finally
+            {
+                ApplyUnclaimedDockTarget();
+            }
         }
     }
 
     internal WindowPlacement SnapToNearestDock()
     {
-        var nearest = _placementService.GetNearestDockPlacement(_windowHandle);
-        _settings.WindowPlacement = nearest;
-        ApplyDockVisuals(nearest.DockSide);
-        // The destination Width/Height must reach the HWND before Resolve
-        // positions it against the work-area edge.
-        _settings.WindowPlacement = _placementService.Restore(_windowHandle, nearest);
-        _settingsService.Save(_settings);
-        return _settings.WindowPlacement;
+        PlanSnapToNearestDock();
+        ApplyPendingDockTarget();
+        return _settings.WindowPlacement!;
+    }
+
+    /// <summary>
+    /// Resolves the nearest dock and its final native bounds for the destination dock
+    /// size, without moving or resizing the window.
+    /// </summary>
+    private ToolbarDockTarget PlanSnapToNearestDock()
+    {
+        var bounds = _placementService.GetWindowBounds(_windowHandle);
+        var monitors = _placementService.GetMonitors();
+        var nearest = _placementService.CalculateNearestDockPlacement(bounds, monitors);
+        var layout = ToolStripLayoutCalculator.Calculate(nearest.DockSide,
+            nearest.TopOpeningDirection, _isToolStripExpanded, 4);
+        // The scale WPF applies when ApplyDockVisuals sets Width/Height.
+        var scale = System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX;
+        var width = ToWindowPixels(layout.Width, scale);
+        var height = ToWindowPixels(layout.Height, scale);
+        var resolved = _placementService.ResolvePlacement(nearest, monitors, width, height);
+        var target = new ToolbarDockTarget(nearest, resolved.Placement, new PixelRect(
+            resolved.Left, resolved.Top, resolved.Left + width, resolved.Top + height));
+        _settings.WindowPlacement = target.Placement;
+        _pendingDockTarget = target;
+        return target;
+    }
+
+    // WPF rounds a Window's logical Width/Height to the nearest device pixel.
+    private static int ToWindowPixels(double logical, double scale) =>
+        Math.Max(1, (int)Math.Round(logical * scale, MidpointRounding.AwayFromZero));
+
+    /// <summary>The planned dock snap the caller now owns, or null when none is pending.</summary>
+    internal ToolbarDockTarget? TakePendingDockTarget()
+    {
+        var target = _pendingDockTarget;
+        _pendingDockTarget = null;
+        return target;
+    }
+
+    /// <summary>Applies a pending dock snap on its own, in one native operation.</summary>
+    internal void ApplyPendingDockTarget()
+    {
+        if (TakePendingDockTarget() is not { } target) return;
+        _placementService.PlaceWindow(_windowHandle, target.Bounds);
+        if (!CompleteDockPlacement(target, target.Bounds))
+        {
+            // WPF sized the window differently (DPI change); resolve against the real size.
+            _settings.WindowPlacement = _placementService.Restore(_windowHandle, target.Requested);
+        }
+    }
+
+    /// <summary>
+    /// Applies the dock visuals after the native placement of a dock snap. Returns
+    /// false when the window did not keep the placed bounds.
+    /// </summary>
+    internal bool CompleteDockPlacement(ToolbarDockTarget target, PixelRect placedBounds)
+    {
+        // The HWND already has the destination size, so Width/Height do not resize it.
+        ApplyDockVisuals(target.Placement.DockSide);
+        if (SettingsSaveScheduler is { } schedule) schedule();
+        else _settingsService.Save(_settings);
+        return _placementService.GetWindowBounds(_windowHandle) == placedBounds;
+    }
+
+    private void ApplyUnclaimedDockTarget()
+    {
+        if (_pendingDockTarget is null) return;
+        if (_closed)
+        {
+            _pendingDockTarget = null;
+            return;
+        }
+
+        try
+        {
+            ApplyPendingDockTarget();
+        }
+        catch (Exception exception) when (
+            exception is Win32Exception or InvalidOperationException)
+        {
+            // Keep the planned placement; the next normal placement restores it.
+        }
     }
 
     private void MainTileButton_OnClick(object sender, RoutedEventArgs e)
@@ -630,6 +736,8 @@ public partial class ToolbarWindow : Window
         TopDockDots.Visibility = topDocked ? Visibility.Visible : Visibility.Collapsed;
         _layout = layout;
         _layoutDock = dockSide;
+        _layoutOpening = _settings.WindowPlacement?.TopOpeningDirection ?? TopOpeningDirection.Right;
+        _layoutExpanded = _isToolStripExpanded;
         _connectorPresent = ComputeConnectorPresent();
         InteractionState.SetIsPresent(ToolsMenuButton, _connectorPresent);
         var buttons = new[] { TranslationTileButton, NotesTileButton,

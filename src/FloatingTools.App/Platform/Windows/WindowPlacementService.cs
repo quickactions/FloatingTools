@@ -97,9 +97,57 @@ public sealed class WindowPlacementService
         || panelHostBounds.Width != panelHostWidth
         || panelHostBounds.Height != panelHostHeight;
 
+    /// <summary>Moves and resizes a window in one native operation.</summary>
+    public void PlaceWindow(IntPtr windowHandle, PixelRect bounds)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bounds.Width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bounds.Height);
+        if (!SetWindowPos(
+                windowHandle,
+                IntPtr.Zero,
+                bounds.Left,
+                bounds.Top,
+                bounds.Width,
+                bounds.Height,
+                SwpNoZOrder | SwpNoActivate))
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+    }
+
     public void PlaceConnectedWindows(
         IntPtr toolbarHandle,
         PixelPoint toolbarPosition,
+        IntPtr panelHandle,
+        PixelPoint panelPosition,
+        int panelWidth,
+        int panelHeight) =>
+        PlaceConnectedWindows(toolbarHandle, toolbarPosition, null, panelHandle,
+            panelPosition, panelWidth, panelHeight);
+
+    /// <summary>
+    /// Applies the final toolbar bounds, including its size, and the panel bounds in one
+    /// deferred native transaction.
+    /// </summary>
+    public void PlaceConnectedWindows(
+        IntPtr toolbarHandle,
+        PixelRect toolbarBounds,
+        IntPtr panelHandle,
+        PixelPoint panelPosition,
+        int panelWidth,
+        int panelHeight)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(toolbarBounds.Width);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(toolbarBounds.Height);
+        PlaceConnectedWindows(toolbarHandle, new PixelPoint(toolbarBounds.Left, toolbarBounds.Top),
+            (toolbarBounds.Width, toolbarBounds.Height), panelHandle, panelPosition,
+            panelWidth, panelHeight);
+    }
+
+    private void PlaceConnectedWindows(
+        IntPtr toolbarHandle,
+        PixelPoint toolbarPosition,
+        (int Width, int Height)? toolbarSize,
         IntPtr panelHandle,
         PixelPoint panelPosition,
         int panelWidth,
@@ -130,9 +178,9 @@ public sealed class WindowPlacementService
             IntPtr.Zero,
             toolbarPosition.X,
             toolbarPosition.Y,
-            0,
-            0,
-            SwpNoSize | SwpNoZOrder | SwpNoActivate);
+            toolbarSize?.Width ?? 0,
+            toolbarSize?.Height ?? 0,
+            (toolbarSize is null ? SwpNoSize : 0) | SwpNoZOrder | SwpNoActivate);
         if (deferred == IntPtr.Zero)
         {
             throw new Win32Exception(Marshal.GetLastWin32Error());
@@ -161,17 +209,38 @@ public sealed class WindowPlacementService
     public WindowPlacement Restore(IntPtr windowHandle, WindowPlacement? requestedPlacement)
     {
         var bounds = GetWindowBounds(windowHandle);
-        var opening = ResolveTopOpeningDirection();
-        var normalizedRequest = requestedPlacement is null ? null
-            : requestedPlacement with { TopOpeningDirection = opening };
-        var resolved = WindowPlacementCalculator.Resolve(
-            normalizedRequest,
+        var resolved = ResolvePlacement(
+            requestedPlacement,
             GetMonitors(),
             bounds.Width,
             bounds.Height);
 
         MoveWindow(windowHandle, resolved.Left, resolved.Top);
-        return resolved.Placement with { TopOpeningDirection = opening };
+        return resolved.Placement;
+    }
+
+    /// <summary>
+    /// Resolves where <see cref="Restore"/> would put a window of the given size,
+    /// without moving it.
+    /// </summary>
+    internal ResolvedWindowPlacement ResolvePlacement(
+        WindowPlacement? requestedPlacement,
+        IReadOnlyList<MonitorWorkArea> monitors,
+        int windowWidthPixels,
+        int windowHeightPixels)
+    {
+        var opening = ResolveTopOpeningDirection();
+        var normalizedRequest = requestedPlacement is null ? null
+            : requestedPlacement with { TopOpeningDirection = opening };
+        var resolved = WindowPlacementCalculator.Resolve(
+            normalizedRequest,
+            monitors,
+            windowWidthPixels,
+            windowHeightPixels);
+        return resolved with
+        {
+            Placement = resolved.Placement with { TopOpeningDirection = opening }
+        };
     }
 
     public WindowPlacement GetNearestDockPlacement(IntPtr windowHandle)

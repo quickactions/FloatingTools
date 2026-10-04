@@ -134,6 +134,7 @@ public sealed class WindowCoordinator
         ToolbarWindow.Closed += OnToolbarWindowClosed;
         ToolbarWindow.NormalPlacementReady += OnToolbarNormalPlacementReady;
         ToolbarWindow.CaptureRestoreRequested += OnCaptureRestoreRequested;
+        ToolbarWindow.SettingsSaveScheduler = ScheduleSettingsSave;
         PanelWindow.CloseRequested += OnPanelCloseRequested;
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
     }
@@ -191,6 +192,8 @@ public sealed class WindowCoordinator
         {
             // The tool panel uses the toolbar's connected buttons, while the
             // existing ToolMenu state remains mutually exclusive with tools.
+            // The strip expands from the docked toolbar, so land a dock drop first.
+            ToolbarWindow.ApplyPendingDockTarget();
             if (PanelWindow.IsVisible) PanelWindow.Hide();
             ToolbarWindow.UpdatePanelConnection(null);
             ToolbarWindow.SetToolPanelVisible(true);
@@ -255,7 +258,11 @@ public sealed class WindowCoordinator
         }
 
         var toolbarHandle = new WindowInteropHelper(ToolbarWindow).Handle;
-        var toolbarBounds = _placementService.GetWindowBounds(toolbarHandle);
+        // A dock drop has decided the toolbar's final bounds but not applied them, so
+        // toolbar and panel can be placed together in one native transaction.
+        var dockTarget = ToolbarWindow.TakePendingDockTarget();
+        var toolbarBounds = dockTarget?.Bounds
+            ?? _placementService.GetWindowBounds(toolbarHandle);
         var monitors = _placementService.GetMonitors();
         var monitor = WindowPlacementCalculator.SelectMonitor(
             toolbarBounds,
@@ -365,7 +372,28 @@ public sealed class WindowCoordinator
 
         var panelHandle = new WindowInteropHelper(PanelWindow).EnsureHandle();
         var panelHostBounds = _placementService.GetWindowBounds(panelHandle);
-        if (WindowPlacementService.RequiresConnectedPlacement(
+        if (dockTarget is not null)
+        {
+            var placedToolbarBounds = new PixelRect(
+                visiblePlacement.ToolbarPosition.X,
+                visiblePlacement.ToolbarPosition.Y,
+                visiblePlacement.ToolbarPosition.X + toolbarBounds.Width,
+                visiblePlacement.ToolbarPosition.Y + toolbarBounds.Height);
+            _placementService.PlaceConnectedWindows(
+                toolbarHandle,
+                placedToolbarBounds,
+                panelHandle,
+                hostPlacement.HostPosition,
+                hostWidthPixels,
+                hostHeightPixels);
+            if (!ToolbarWindow.CompleteDockPlacement(dockTarget, placedToolbarBounds))
+            {
+                // WPF sized the toolbar differently (DPI change); align to its real bounds.
+                AlignPanelToToolbar();
+                return;
+            }
+        }
+        else if (WindowPlacementService.RequiresConnectedPlacement(
                 toolbarBounds,
                 visiblePlacement.ToolbarPosition,
                 panelHostBounds,
@@ -813,6 +841,7 @@ public sealed class WindowCoordinator
 
         if (PanelWindow.IsVisible)
         {
+            PanelWindow.BeginDockTransition();
             PanelWindow.Hide();
         }
     }
@@ -823,18 +852,25 @@ public sealed class WindowCoordinator
             _viewModel.PanelState,
             _isClosing);
 
-        if (shouldRestore)
+        try
         {
-            if (_viewModel.PanelState == PanelState.ActiveTool
-                && _viewModel.ActiveTool == ToolId.Notes
-                && PanelWindow.ExistingNotesView is { } notesView)
+            if (shouldRestore)
             {
-                notesView.RestoreAfterToolbarDrag(ShowPanel);
+                if (_viewModel.PanelState == PanelState.ActiveTool
+                    && _viewModel.ActiveTool == ToolId.Notes
+                    && PanelWindow.ExistingNotesView is { } notesView)
+                {
+                    notesView.RestoreAfterToolbarDrag(ShowPanel);
+                }
+                else
+                {
+                    ShowPanel();
+                }
             }
-            else
-            {
-                ShowPanel();
-            }
+        }
+        finally
+        {
+            PanelWindow.EndDockTransition();
         }
     }
 
@@ -973,6 +1009,7 @@ public sealed class WindowCoordinator
         ToolbarWindow.Closed -= OnToolbarWindowClosed;
         ToolbarWindow.NormalPlacementReady -= OnToolbarNormalPlacementReady;
         ToolbarWindow.CaptureRestoreRequested -= OnCaptureRestoreRequested;
+        ToolbarWindow.SettingsSaveScheduler = null;
         if (_screenTextCaptureService is not null)
         {
             _screenTextCaptureService.CaptureStarting -= OnCaptureStarting;
