@@ -108,6 +108,68 @@ public sealed class AnchoredPopupHostTests
         });
 
     [Fact]
+    public void OptInDismissal_ReportsReasonBeforeCloseAndRemovesDeactivationSubscription()
+        => WpfTestApplication.Run(() =>
+        {
+            var reasons = new List<PopupDismissReason>();
+            AnchoredPopupHost? activeHost = null;
+            var fixture = CreateFixture(new Button(),
+                beforeDismiss: reason =>
+                {
+                    Assert.True(activeHost!.IsOpen);
+                    reasons.Add(reason);
+                }, closeOnDeactivation: true);
+            activeHost = fixture.Host;
+            fixture.Host.Show(fixture.Request);
+            Assert.True(fixture.Host.HasDeactivationSubscription);
+            fixture.Host.ProcessInteraction(new Button());
+            Assert.Equal([PopupDismissReason.OutsideInteraction], reasons);
+            Assert.False(fixture.Host.HasDeactivationSubscription);
+
+            fixture.Host.Show(fixture.Request);
+            fixture.Host.ProcessScroll(0, 1);
+            Assert.Equal([PopupDismissReason.OutsideInteraction, PopupDismissReason.Scroll], reasons);
+            Assert.False(fixture.Host.HasDeactivationSubscription);
+
+            fixture.Host.Show(fixture.Request);
+            fixture.Host.ProcessApplicationDeactivation();
+            Assert.Equal([
+                PopupDismissReason.OutsideInteraction,
+                PopupDismissReason.Scroll,
+                PopupDismissReason.ApplicationDeactivation], reasons);
+            Assert.False(fixture.Host.HasDeactivationSubscription);
+        });
+
+    [Fact]
+    public void Deactivation_DoesNotAffectNonOptedPopupOrPopupChildInteractions()
+        => WpfTestApplication.Run(() =>
+        {
+            var button = new Button();
+            var fixture = CreateFixture(button);
+            fixture.Host.Show(fixture.Request);
+            Assert.False(fixture.Host.HasDeactivationSubscription);
+            fixture.Host.ProcessApplicationDeactivation();
+            fixture.Host.ProcessInteraction(button);
+            Assert.True(fixture.Host.IsOpen);
+            fixture.Host.Close();
+        });
+
+    [Fact]
+    public void ExplicitClose_DoesNotInvokeImplicitDismissCallback()
+        => WpfTestApplication.Run(() =>
+        {
+            var reasons = new List<PopupDismissReason>();
+            var fixture = CreateFixture(new Button(),
+                beforeDismiss: reasons.Add, closeOnDeactivation: true);
+            fixture.Host.Show(fixture.Request);
+
+            fixture.Host.Close();
+
+            Assert.Empty(reasons);
+            Assert.False(fixture.Host.HasDeactivationSubscription);
+        });
+
+    [Fact]
     public void ProcessInteraction_InsideButtonDoesNotClose()
         => RunSta(() =>
         {
@@ -254,7 +316,9 @@ public sealed class AnchoredPopupHostTests
     private static PopupFixture CreateFixture(
         FrameworkElement content,
         ScrollViewer? scrollViewer = null,
-        bool closeOnExternalClick = true)
+        bool closeOnExternalClick = true,
+        Action<PopupDismissReason>? beforeDismiss = null,
+        bool closeOnDeactivation = false)
     {
         var clamp = new Grid { Width = 300, Height = 220 };
         var target = new Border
@@ -273,7 +337,9 @@ public sealed class AnchoredPopupHostTests
         var request = new PopupAnchorRequest(target, content, clamp)
         {
             CloseOnExternalClick = closeOnExternalClick,
-            CloseOnScrollOf = scrollViewer
+            CloseOnScrollOf = scrollViewer,
+            BeforeImplicitDismiss = beforeDismiss,
+            CloseOnApplicationDeactivation = closeOnDeactivation
         };
         return new PopupFixture(new AnchoredPopupHost(), request);
     }

@@ -15,8 +15,10 @@ public partial class AnchoredPopupHost : UserControl, IPopupAnchorHost
     private PopupAnchorRequest? _request;
     private FrameworkElement? _content;
     private ScrollViewer? _subscribedScrollViewer;
+    private Application? _subscribedApplication;
     private bool _inputSubscribed;
     private bool _isClosing;
+    private bool _isDismissing;
     private bool _isRecalculating;
 
     public AnchoredPopupHost()
@@ -39,6 +41,8 @@ public partial class AnchoredPopupHost : UserControl, IPopupAnchorHost
     internal bool HasScrollSubscription => _subscribedScrollViewer is not null;
 
     internal bool HasInputSubscription => _inputSubscribed;
+
+    internal bool HasDeactivationSubscription => _subscribedApplication is not null;
 
     internal bool IsAttachedToVisualTree => PresentationSource.FromVisual(this) is not null;
 
@@ -144,14 +148,41 @@ public partial class AnchoredPopupHost : UserControl, IPopupAnchorHost
             return;
         }
 
-        Close();
+        Dismiss(PopupDismissReason.OutsideInteraction);
     }
 
     internal void ProcessScroll(double horizontalChange, double verticalChange)
     {
         if (IsOpen && (horizontalChange != 0 || verticalChange != 0))
         {
+            Dismiss(PopupDismissReason.Scroll);
+        }
+    }
+
+    internal void ProcessApplicationDeactivation()
+    {
+        if (IsOpen && _request?.CloseOnApplicationDeactivation == true)
+        {
+            Dismiss(PopupDismissReason.ApplicationDeactivation);
+        }
+    }
+
+    private void Dismiss(PopupDismissReason reason)
+    {
+        if (!IsOpen || _isDismissing)
+        {
+            return;
+        }
+
+        _isDismissing = true;
+        try
+        {
+            _request?.BeforeImplicitDismiss?.Invoke(reason);
+        }
+        finally
+        {
             Close();
+            _isDismissing = false;
         }
     }
 
@@ -222,6 +253,12 @@ public partial class AnchoredPopupHost : UserControl, IPopupAnchorHost
             _subscribedScrollViewer = request.CloseOnScrollOf;
             _subscribedScrollViewer.ScrollChanged += ScrollViewer_OnScrollChanged;
         }
+
+        if (request.CloseOnApplicationDeactivation && Application.Current is { } application)
+        {
+            _subscribedApplication = application;
+            application.Deactivated += Application_OnDeactivated;
+        }
     }
 
     private void UnsubscribeAll()
@@ -236,6 +273,12 @@ public partial class AnchoredPopupHost : UserControl, IPopupAnchorHost
         {
             _subscribedScrollViewer.ScrollChanged -= ScrollViewer_OnScrollChanged;
             _subscribedScrollViewer = null;
+        }
+
+        if (_subscribedApplication is not null)
+        {
+            _subscribedApplication.Deactivated -= Application_OnDeactivated;
+            _subscribedApplication = null;
         }
 
         if (_content is not null)
@@ -277,6 +320,9 @@ public partial class AnchoredPopupHost : UserControl, IPopupAnchorHost
 
     private void ScrollViewer_OnScrollChanged(object sender, ScrollChangedEventArgs e)
         => ProcessScroll(e.HorizontalChange, e.VerticalChange);
+
+    private void Application_OnDeactivated(object? sender, EventArgs e)
+        => ProcessApplicationDeactivation();
 
     private void Content_OnSizeChanged(object sender, SizeChangedEventArgs e)
         => ProcessContentSizeChange();

@@ -113,6 +113,8 @@ public sealed class LinkListPopupAnchorIntegrationTests
             Assert.Same(fixture.ScrollViewer, request.CloseOnScrollOf);
             Assert.True(request.CloseOnExternalClick);
             Assert.True(request.SingleInstance);
+            Assert.Null(request.BeforeImplicitDismiss);
+            Assert.False(request.CloseOnApplicationDeactivation);
             fixture.Control.PopupAnchorService.Close();
         });
 
@@ -153,6 +155,8 @@ public sealed class LinkListPopupAnchorIntegrationTests
             Assert.True(editHost.IsOpen);
             Assert.Same(anchor, editHost.Request!.Target);
             Assert.Same(fixture.ClampSurface, editHost.Request.ClampBoundsElement);
+            Assert.NotNull(editHost.Request.BeforeImplicitDismiss);
+            Assert.True(editHost.Request.CloseOnApplicationDeactivation);
             Assert.True(editHost.MeasuredSize.Width > actionHost.MeasuredSize.Width);
             Assert.True(editHost.MeasuredSize.Height > actionHost.MeasuredSize.Height);
             fixture.Control.PopupAnchorService.Close();
@@ -387,35 +391,183 @@ public sealed class LinkListPopupAnchorIntegrationTests
         });
 
     [Fact]
-    public void HostOutsideClose_CancelsTemporaryEditValues()
+    public void OutsideInteraction_SavesValidEdit_AndUndoRestoresOriginal()
         => RunSta(() =>
         {
             var fixture = CreateFixture();
             var originalName = fixture.Block.Items[0].DisplayName;
-            var originalUrl = fixture.Block.Items[0].Url;
+            OpenEdit(fixture);
+            fixture.Control.ActiveEditInput!.Text = "Saved on click-away";
+
+            fixture.HostFactory.Hosts[^1].Dismiss(PopupDismissReason.OutsideInteraction);
+
+            Assert.Equal("Saved on click-away", fixture.Block.Items[0].DisplayName);
+            Assert.Null(fixture.Control.ActiveEditInput);
+            fixture.ViewModel.UndoDocumentOperationAsync().GetAwaiter().GetResult();
+            var restored = Assert.Single(fixture.ViewModel.ActiveBlocks.OfType<LinkListNoteBlock>());
+            Assert.Equal(originalName, restored.Items[0].DisplayName);
+        });
+
+    [Theory]
+    [InlineData(PopupDismissReason.Scroll)]
+    [InlineData(PopupDismissReason.ApplicationDeactivation)]
+    public void ScrollOrDeactivation_SavesValidEdit_AndReopenStartsFromSavedValue(
+        PopupDismissReason reason)
+        => RunSta(() =>
+        {
+            var fixture = CreateFixture();
+            OpenEdit(fixture);
+            fixture.Control.ActiveEditInput!.Text = "Saved on dismissal";
+
+            fixture.HostFactory.Hosts[^1].Dismiss(reason);
+
+            Assert.Equal("Saved on dismissal", fixture.Block.Items[0].DisplayName);
+            Assert.False(fixture.Control.PopupAnchorService.IsOpen);
+            Assert.Null(fixture.Control.ActiveEditInput);
+            OpenEdit(fixture);
+            Assert.Equal("Saved on dismissal", fixture.Control.ActiveEditInput!.Text);
+            fixture.Control.PopupAnchorService.Close();
+        });
+
+    [Fact]
+    public void EscapeOrExplicitClose_CancelsDrafts()
+        => RunSta(() =>
+        {
+            var fixture = CreateFixture();
+            var originalName = fixture.Block.Items[0].DisplayName;
             OpenEdit(fixture);
             fixture.Control.ActiveEditInput!.Text = "Unsaved name";
 
-            fixture.HostFactory.Hosts[^1].Close();
+            fixture.Control.PopupAnchorService.Close();
 
             Assert.Equal(originalName, fixture.Block.Items[0].DisplayName);
-            Assert.Equal(originalUrl, fixture.Block.Items[0].Url);
             Assert.Null(fixture.Control.ActiveEditInput);
         });
 
     [Fact]
-    public void HostScrollClose_CancelsTemporaryEditValues()
+    public void EscapeKey_CancelsEditWithoutImplicitSave()
         => RunSta(() =>
         {
             var fixture = CreateFixture();
             var originalName = fixture.Block.Items[0].DisplayName;
             OpenEdit(fixture);
-            fixture.Control.ActiveEditInput!.Text = "Unsaved on scroll";
+            var editor = fixture.Control.ActiveEditInput!;
+            editor.Text = "Temporary name";
+            var window = new Window
+            {
+                Content = fixture.HostFactory.Hosts[^1].Content,
+                Width = 220,
+                Height = 100,
+                Left = -10000,
+                Top = -10000,
+                ShowInTaskbar = false,
+                WindowStyle = WindowStyle.None
+            };
+            try
+            {
+                window.Show();
+                editor.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+                    PresentationSource.FromVisual(editor), Environment.TickCount, Key.Escape)
+                {
+                    RoutedEvent = Keyboard.PreviewKeyDownEvent
+                });
+            }
+            finally
+            {
+                window.Content = null;
+                window.Close();
+            }
 
-            fixture.HostFactory.Hosts[^1].Close();
-
-            Assert.Equal(originalName, fixture.Block.Items[0].DisplayName);
             Assert.False(fixture.Control.PopupAnchorService.IsOpen);
+            Assert.Equal(originalName, fixture.Block.Items[0].DisplayName);
+        });
+
+    [Fact]
+    public void UnchangedEdit_DismissalDoesNotCreateUndoSnapshot()
+        => RunSta(() =>
+        {
+            var fixture = CreateFixture();
+            OpenEdit(fixture);
+            fixture.HostFactory.Hosts[^1].Dismiss(PopupDismissReason.OutsideInteraction);
+
+            Assert.False(fixture.Control.PopupAnchorService.IsOpen);
+            fixture.ViewModel.UndoDocumentOperationAsync().GetAwaiter().GetResult();
+            var restored = Assert.Single(fixture.ViewModel.ActiveBlocks.OfType<LinkListNoteBlock>());
+            Assert.Empty(restored.Items);
+        });
+
+    [Theory]
+    [InlineData(PopupDismissReason.OutsideInteraction)]
+    [InlineData(PopupDismissReason.Scroll)]
+    [InlineData(PopupDismissReason.ApplicationDeactivation)]
+    public void InvalidUrl_CancelsWholeEditOnImplicitDismiss(PopupDismissReason reason)
+        => RunSta(() =>
+        {
+            var fixture = CreateFixture();
+            var item = fixture.Block.Items[0];
+            var originalName = item.DisplayName;
+            var originalUrl = item.Url;
+            OpenEdit(fixture);
+            fixture.Control.ActiveEditInput!.Text = "Changed Name";
+            fixture.Control.UrlTab_OnClick(new Button(), new RoutedEventArgs());
+            fixture.Control.ActiveEditInput!.Text = "not a URL";
+
+            fixture.HostFactory.Hosts[^1].Dismiss(reason);
+
+            Assert.Equal(originalName, item.DisplayName);
+            Assert.Equal(originalUrl, item.Url);
+            Assert.False(fixture.Control.PopupAnchorService.IsOpen);
+            Assert.Null(fixture.Control.ActiveEditInput);
+            OpenEdit(fixture);
+            Assert.Equal(originalName, fixture.Control.ActiveEditInput!.Text);
+            fixture.Control.PopupAnchorService.Close();
+        });
+
+    [Fact]
+    public void ValidUrlChangedOnUrlTab_IsSavedWithNameOnOutsideInteraction()
+        => RunSta(() =>
+        {
+            var fixture = CreateFixture();
+            OpenEdit(fixture);
+            fixture.Control.ActiveEditInput!.Text = "Changed Name";
+            fixture.Control.UrlTab_OnClick(new Button(), new RoutedEventArgs());
+            fixture.Control.ActiveEditInput!.Text = "https://changed.test/path";
+
+            fixture.HostFactory.Hosts[^1].Dismiss(PopupDismissReason.OutsideInteraction);
+
+            Assert.Equal("Changed Name", fixture.Block.Items[0].DisplayName);
+            Assert.Equal("https://changed.test/path", fixture.Block.Items[0].Url);
+        });
+
+    [Fact]
+    public void InvalidUrl_EnterRetainsEditorAndValidationError()
+        => RunSta(() =>
+        {
+            var fixture = CreateFixture();
+            OpenEdit(fixture);
+            fixture.Control.UrlTab_OnClick(new Button(), new RoutedEventArgs());
+            fixture.Control.ActiveEditInput!.Text = "invalid";
+
+            fixture.Control.SaveEditAsync().GetAwaiter().GetResult();
+
+            Assert.True(fixture.Control.PopupAnchorService.IsOpen);
+            var error = (TextBlock)fixture.HostFactory.Hosts[^1].Content!.FindName("EditError")!;
+            Assert.Equal(Visibility.Visible, error.Visibility);
+            fixture.Control.PopupAnchorService.Close();
+        });
+
+    [Fact]
+    public void EmptyName_RemainsValidAndUsesUrlAsVisibleFallback()
+        => RunSta(() =>
+        {
+            var fixture = CreateFixture();
+            fixture.Block.Items[0].DisplayName = "Custom Name";
+            OpenEdit(fixture);
+            fixture.Control.ActiveEditInput!.Clear();
+
+            fixture.HostFactory.Hosts[^1].Dismiss(PopupDismissReason.OutsideInteraction);
+
+            Assert.Equal(fixture.Block.Items[0].Url, fixture.Block.Items[0].VisibleName);
         });
 
     [Fact]
@@ -544,6 +696,7 @@ public sealed class LinkListPopupAnchorIntegrationTests
 
         return new Fixture(
             control,
+            viewModel,
             block,
             clampSurface,
             scrollViewer,
@@ -578,6 +731,7 @@ public sealed class LinkListPopupAnchorIntegrationTests
 
     private sealed record Fixture(
         LinkListBlockControl Control,
+        NotesToolViewModel ViewModel,
         LinkListNoteBlock Block,
         Border ClampSurface,
         ScrollViewer ScrollViewer,
@@ -627,6 +781,18 @@ public sealed class LinkListPopupAnchorIntegrationTests
 
             IsOpen = false;
             Closed?.Invoke(this, EventArgs.Empty);
+        }
+
+        public void Dismiss(PopupDismissReason reason)
+        {
+            if (!IsOpen || (reason == PopupDismissReason.ApplicationDeactivation
+                            && Request?.CloseOnApplicationDeactivation != true))
+            {
+                return;
+            }
+
+            Request?.BeforeImplicitDismiss?.Invoke(reason);
+            Close();
         }
     }
 

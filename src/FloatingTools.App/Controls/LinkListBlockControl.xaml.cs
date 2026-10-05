@@ -213,7 +213,7 @@ public partial class LinkListBlockControl : UserControl
         _editError = FindRequired<TextBlock>(content, "EditError");
         ShowEditValue(selectAll: true);
 
-        ShowPopup(CreatePopupRequest(element, content));
+        ShowPopup(CreatePopupRequest(element, content, editSession: true));
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
             _editInput?.Focus();
@@ -307,6 +307,22 @@ public partial class LinkListBlockControl : UserControl
         }
 
         CaptureEditValue();
+        if (!LinkUrlValidator.TryValidate(_draftUrl, out var safeUrl))
+        {
+            if (_editError is not null)
+            {
+                _editError.Visibility = Visibility.Visible;
+            }
+
+            return;
+        }
+
+        if (IsUnchangedEdit(safeUrl))
+        {
+            CloseToolbar();
+            return;
+        }
+
         var request = new LinkListItemEditRequest(
             Block,
             _selectedItem,
@@ -324,6 +340,33 @@ public partial class LinkListBlockControl : UserControl
         }
 
         CloseToolbar();
+    }
+
+    private bool IsUnchangedEdit(string safeUrl) =>
+        _selectedItem is not null
+        && string.Equals(safeUrl, _selectedItem.Url, StringComparison.Ordinal)
+        && string.Equals(
+            string.IsNullOrWhiteSpace(_draftName) ? safeUrl : _draftName.Trim(),
+            _selectedItem.VisibleName,
+            StringComparison.Ordinal);
+
+    private async void EditPopup_OnImplicitDismiss(PopupDismissReason reason)
+    {
+        if (_toolbarMode is not (LinkToolbarMode.EditName or LinkToolbarMode.EditUrl)
+            || _selectedItem is null || Block is null || Owner is null)
+        {
+            return;
+        }
+
+        CaptureEditValue();
+        if (!LinkUrlValidator.TryValidate(_draftUrl, out var safeUrl)
+            || IsUnchangedEdit(safeUrl))
+        {
+            return;
+        }
+
+        var request = new LinkListItemEditRequest(Block, _selectedItem, _draftName, _draftUrl);
+        await LinkItemActions.SaveEditedLinkItemCommand.ExecuteAsync(request);
     }
 
     private void ExecuteSelectedItem(IRelayCommand<NoteLinkItem> command)
@@ -388,7 +431,8 @@ public partial class LinkListBlockControl : UserControl
 
     private PopupAnchorRequest CreatePopupRequest(
         FrameworkElement target,
-        FrameworkElement content)
+        FrameworkElement content,
+        bool editSession = false)
     {
         var clampBoundsElement = ClampBoundsElement
             ?? throw new InvalidOperationException(
@@ -402,6 +446,8 @@ public partial class LinkListBlockControl : UserControl
             PreferredPlacement = PopupAnchorPreferredPlacement.Below,
             CloseOnExternalClick = true,
             CloseOnScrollOf = notesScrollViewer,
+            BeforeImplicitDismiss = editSession ? EditPopup_OnImplicitDismiss : null,
+            CloseOnApplicationDeactivation = editSession,
             SingleInstance = true
         };
     }
