@@ -6,8 +6,10 @@ using System.Windows.Media;
 using FloatingTools.App.Controls;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
+using FloatingTools.App.SharedUi.Direction;
 using FloatingTools.App.SharedUi.Popups;
 using FloatingTools.App.ViewModels;
+using FloatingTools.Tests.SharedUi.Direction;
 
 namespace FloatingTools.Tests.Controls;
 
@@ -176,8 +178,11 @@ public sealed class LinkListPopupAnchorIntegrationTests
         });
 
     [Theory]
-    [InlineData("שלום", FlowDirection.RightToLeft, TextAlignment.Right)]
+    [InlineData("מדריך WPF", FlowDirection.RightToLeft, TextAlignment.Left)]
+    [InlineData("שלום", FlowDirection.RightToLeft, TextAlignment.Left)]
     [InlineData("hello", FlowDirection.LeftToRight, TextAlignment.Left)]
+    [InlineData("WPF Guide", FlowDirection.LeftToRight, TextAlignment.Left)]
+    [InlineData("123 !?", FlowDirection.LeftToRight, TextAlignment.Left)]
     public void EditName_UsesSharedFirstStrongDirection(
         string name,
         FlowDirection expectedDirection,
@@ -189,6 +194,7 @@ public sealed class LinkListPopupAnchorIntegrationTests
 
             fixture.Control.ActiveEditInput!.Text = name;
 
+            Assert.True(ContentDirection.GetIsEnabled(fixture.Control.ActiveEditInput));
             Assert.Equal(expectedDirection, fixture.Control.ActiveEditInput.FlowDirection);
             Assert.Equal(expectedAlignment, fixture.Control.ActiveEditInput.TextAlignment);
             fixture.Control.PopupAnchorService.Close();
@@ -203,11 +209,165 @@ public sealed class LinkListPopupAnchorIntegrationTests
             fixture.Control.ActiveEditInput!.Text = "שם קישור";
 
             fixture.Control.UrlTab_OnClick(new Button(), new RoutedEventArgs());
+            fixture.Control.ActiveEditInput.Text = "https://example.test/שלום";
 
+            Assert.False(ContentDirection.GetIsEnabled(fixture.Control.ActiveEditInput));
             Assert.Equal(FlowDirection.LeftToRight, fixture.Control.ActiveEditInput.FlowDirection);
             Assert.Equal(TextAlignment.Left, fixture.Control.ActiveEditInput.TextAlignment);
             fixture.Control.PopupAnchorService.Close();
         });
+
+    [Theory]
+    [InlineData("מדריך WPF", FlowDirection.RightToLeft, InkSide.Right)]
+    [InlineData("שלום", FlowDirection.RightToLeft, InkSide.Right)]
+    [InlineData("WPF Guide", FlowDirection.LeftToRight, InkSide.Left)]
+    [InlineData("Hello", FlowDirection.LeftToRight, InkSide.Left)]
+    [InlineData("123 !?", FlowDirection.LeftToRight, InkSide.Left)]
+    public void EditSaveAndReopen_NameUsesTheSameDirectionAndPhysicalSide(
+        string name, FlowDirection direction, InkSide side)
+        => RunSta(() =>
+        {
+            var fixture = CreateFixture();
+            using var view = new LinkView(fixture);
+            OpenEdit(fixture);
+            var editor = fixture.Control.ActiveEditInput!;
+            editor.Text = name;
+            Assert.Equal(direction, editor.FlowDirection);
+            Assert.Equal(TextAlignment.Left, editor.TextAlignment);
+            Assert.Equal(side, MeasureEditor(fixture, editor));
+
+            fixture.Control.SaveEditAsync().GetAwaiter().GetResult();
+            view.Layout();
+            var display = FindDescendant<TextBlock>(fixture.Control,
+                block => ReferenceEquals(block.DataContext, fixture.Block.Items[0]));
+            Assert.NotNull(display);
+            Assert.Equal(name, display!.Text);
+            Assert.Equal(direction, display.FlowDirection);
+            Assert.Equal(TextAlignment.Left, display.TextAlignment);
+            Assert.Equal(side == InkSide.Right
+                ? HorizontalAlignment.Right : HorizontalAlignment.Left,
+                display.HorizontalAlignment);
+            var host = FindDescendant<ItemsControl>(fixture.Control,
+                items => items.Name == "LinkItemsHost")!;
+            var displayBounds = display.TransformToAncestor(host)
+                .TransformBounds(new Rect(display.RenderSize));
+            var distanceFromLeft = displayBounds.Left;
+            var distanceFromRight = host.ActualWidth - displayBounds.Right;
+            Assert.True(side == InkSide.Right
+                    ? distanceFromRight < distanceFromLeft
+                    : distanceFromLeft < distanceFromRight,
+                $"Name bounds {displayBounds} are not on the {side} of {host.ActualWidth}-DIP host.");
+
+            OpenEdit(fixture);
+            Assert.Equal(name, fixture.Control.ActiveEditInput!.Text);
+            Assert.Equal(direction, fixture.Control.ActiveEditInput.FlowDirection);
+            Assert.Equal(side, MeasureEditor(fixture, fixture.Control.ActiveEditInput));
+            fixture.Control.PopupAnchorService.Close();
+        });
+
+    [Fact]
+    public void BareUrlDisplay_AndUrlTab_RemainLeftToRight()
+        => RunSta(() =>
+        {
+            var fixture = CreateFixture();
+            using var view = new LinkView(fixture);
+            var link = FindDescendant<TextBlock>(fixture.Control,
+                block => ReferenceEquals(block.DataContext, fixture.Block.Items[0]));
+            Assert.NotNull(link);
+            Assert.Equal(fixture.Block.Items[0].Url, link!.Text);
+            Assert.Equal(FlowDirection.LeftToRight, link.FlowDirection);
+            Assert.Equal(HorizontalAlignment.Left, link.HorizontalAlignment);
+            OpenEdit(fixture);
+            fixture.Control.UrlTab_OnClick(new Button(), new RoutedEventArgs());
+            fixture.Control.ActiveEditInput!.Text = "https://example.test/שלום";
+            Assert.Equal(FlowDirection.LeftToRight, fixture.Control.ActiveEditInput.FlowDirection);
+            Assert.Equal(InkSide.Left,
+                MeasureEditor(fixture, fixture.Control.ActiveEditInput));
+            fixture.Control.PopupAnchorService.Close();
+        });
+
+    [Theory]
+    [InlineData(300)]
+    [InlineData(460)]
+    public void LongRtlName_WrapsFromRight_WhileShortNameKeepsContentSizedTarget(
+        double surfaceWidth)
+        => RunSta(() =>
+        {
+            var fixture = CreateFixture();
+            fixture.ClampSurface.Width = surfaceWidth;
+            using var view = new LinkView(fixture, surfaceWidth);
+            var item = fixture.Block.Items[0];
+            var display = FindDescendant<TextBlock>(fixture.Control,
+                block => ReferenceEquals(block.DataContext, item))!;
+            var host = FindDescendant<ItemsControl>(fixture.Control,
+                items => items.Name == "LinkItemsHost")!;
+
+            item.DisplayName = "שלום";
+            view.Layout();
+            Assert.True(display.ActualWidth < host.ActualWidth / 2);
+            Assert.Equal(HorizontalAlignment.Right, display.HorizontalAlignment);
+
+            item.DisplayName = string.Concat(Enumerable.Repeat(
+                "מדריך WPF ארוך עם מילים נוספות ומספרים 123 ", 5));
+            view.Layout();
+            Assert.Equal(FlowDirection.RightToLeft, display.FlowDirection);
+            Assert.Equal(TextAlignment.Left, display.TextAlignment);
+            Assert.Equal(TextWrapping.Wrap, display.TextWrapping);
+            Assert.True(display.ActualHeight > display.FontSize * 2);
+            Assert.True(display.ActualWidth <= host.ActualWidth + 1);
+            Assert.Equal(HorizontalAlignment.Right, display.HorizontalAlignment);
+        });
+
+    private static InkSide MeasureEditor(Fixture fixture, TextBox editor)
+    {
+        var content = fixture.HostFactory.Hosts[^1].Content!;
+        var window = new Window
+        {
+            Content = content,
+            Width = 220,
+            Height = 100,
+            Left = -10000,
+            Top = -10000,
+            ShowInTaskbar = false,
+            WindowStyle = WindowStyle.None
+        };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            return TextInkProbe.Side(content, editor);
+        }
+        finally
+        {
+            window.Content = null;
+            window.Close();
+        }
+    }
+
+    private sealed class LinkView : IDisposable
+    {
+        private readonly Window _window;
+
+        public LinkView(Fixture fixture, double surfaceWidth = 300)
+        {
+            _window = new Window
+            {
+                Content = fixture.ClampSurface,
+                Width = surfaceWidth + 20,
+                Height = 260,
+                Left = -10000,
+                Top = -10000,
+                ShowInTaskbar = false,
+                WindowStyle = WindowStyle.None
+            };
+            _window.Show();
+            Layout();
+        }
+
+        public void Layout() => _window.UpdateLayout();
+
+        public void Dispose() => _window.Close();
+    }
 
     [Fact]
     public void EnterCommitPath_SavesTemporaryNameAndUrl()

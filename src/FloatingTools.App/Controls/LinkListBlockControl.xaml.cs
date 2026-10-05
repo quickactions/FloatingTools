@@ -18,7 +18,7 @@ public partial class LinkListBlockControl : UserControl
     private LinkListItemActionsViewModel? _linkItemActions;
     private NoteLinkItem? _selectedItem;
     private FrameworkElement? _selectedElement;
-    private NoteDirectionalTextBox? _editInput;
+    private TextBox? _editInput;
     private Button? _nameTab;
     private Button? _urlTab;
     private TextBlock? _editError;
@@ -88,7 +88,7 @@ public partial class LinkListBlockControl : UserControl
 
     internal PopupAnchorService PopupAnchorService => _popupAnchorService;
 
-    internal NoteDirectionalTextBox? ActiveEditInput => _editInput;
+    internal TextBox? ActiveEditInput => _editInput;
 
     public void FocusDraft() => Dispatcher.BeginInvoke(
         DispatcherPriority.Input, () => DraftToken.Focus());
@@ -209,7 +209,7 @@ public partial class LinkListBlockControl : UserControl
         var content = CreatePopupContent("LinkEditToolbarTemplate");
         _nameTab = FindRequired<Button>(content, "NameTab");
         _urlTab = FindRequired<Button>(content, "UrlTab");
-        _editInput = FindRequired<NoteDirectionalTextBox>(content, "EditInput");
+        _editInput = FindRequired<TextBox>(content, "EditInput");
         _editError = FindRequired<TextBlock>(content, "EditError");
         ShowEditValue(selectAll: true);
 
@@ -486,22 +486,13 @@ public partial class LinkListBlockControl : UserControl
         }
 
         var isUrl = _toolbarMode == LinkToolbarMode.EditUrl;
+        ContentDirection.SetIsEnabled(_editInput, !isUrl);
         _editInput.Text = isUrl ? _draftUrl : _draftName;
         if (isUrl)
         {
             // URLs are protocol input, not natural-language Notes content.
             _editInput.FlowDirection = FlowDirection.LeftToRight;
             _editInput.TextAlignment = TextAlignment.Left;
-        }
-        else
-        {
-            var resolution = TextDirectionResolver.Resolve(_draftName);
-            _editInput.FlowDirection = resolution.Direction == TextDirection.RightToLeft
-                ? FlowDirection.RightToLeft
-                : FlowDirection.LeftToRight;
-            _editInput.TextAlignment = resolution.Alignment == TextDirectionAlignment.Right
-                ? TextAlignment.Right
-                : TextAlignment.Left;
         }
         _nameTab.Opacity = isUrl ? 0.62 : 1;
         _urlTab.Opacity = isUrl ? 1 : 0.62;

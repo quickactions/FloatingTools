@@ -12,6 +12,10 @@ public sealed class NoteTitleDirectionConverter : IValueConverter
     {
         var direction = TextDirectionResolver.Resolve(value as string);
         if (targetType == typeof(FlowDirection)) return direction.ToFlowDirection();
+        if (targetType == typeof(HorizontalAlignment))
+            return direction.Direction == TextDirection.RightToLeft
+                ? HorizontalAlignment.Right
+                : HorizontalAlignment.Left;
         return direction.ToPhysicalTextAlignment();
     }
 
