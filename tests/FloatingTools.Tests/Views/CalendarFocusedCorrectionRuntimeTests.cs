@@ -462,7 +462,7 @@ public sealed class CalendarFocusedCorrectionRuntimeTests
     [Theory]
     [InlineData(CalendarLanguageMode.Hebrew, FlowDirection.RightToLeft)]
     [InlineData(CalendarLanguageMode.English, FlowDirection.LeftToRight)]
-    public void HeaderSearchResultsUsePhysicalAlignmentForCalendarLanguage(
+    public void HeaderSearchResultsAlignDatesToTheCalendarAndTitlesToTheirText(
         CalendarLanguageMode language,
         FlowDirection expectedFlow)
         => RunSta(() =>
@@ -479,9 +479,11 @@ public sealed class CalendarFocusedCorrectionRuntimeTests
 
             Assert.Equal(HorizontalAlignment.Stretch, button.HorizontalContentAlignment);
             Assert.Equal(expectedFlow, content.FlowDirection);
+            Assert.Equal(expectedFlow, date.FlowDirection);
+            // "Entry 1" is English, so its title reads LTR in either calendar language.
+            Assert.Equal(FlowDirection.LeftToRight, entry.FlowDirection);
             Assert.All(new[] { date, entry }, text =>
             {
-                Assert.Equal(expectedFlow, text.FlowDirection);
                 Assert.Equal(TextAlignment.Left, text.TextAlignment);
                 Assert.True(text.ActualWidth > button.ActualWidth / 2);
             });

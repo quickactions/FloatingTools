@@ -6,6 +6,7 @@
              xmlns:services="clr-namespace:FloatingTools.App.Services"
              xmlns:sharedControls="clr-namespace:FloatingTools.App.SharedUi.Controls"
              xmlns:popups="clr-namespace:FloatingTools.App.SharedUi.Popups"
+             xmlns:direction="clr-namespace:FloatingTools.App.SharedUi.Direction"
              Background="{DynamicResource FloatingToolsBrushSurfaceBase}"
              FlowDirection="LeftToRight">
     <UserControl.Resources>
@@ -84,9 +85,31 @@
             <Setter Property="FontWeight" Value="Normal" />
             <Setter Property="Height" Value="30" />
         </Style>
-        <!-- Alias only: surface, border and focus come from the shared search style. -->
+        <!-- Alias of the shared search style; it adds only the close-button gutter.
+             Padding is flow-relative, but the close button sits on the calendar's
+             trailing side. The field follows its text's direction, so when that
+             differs from the calendar's the gutter is mirrored to stay under the
+             button. -->
         <Style x:Key="FullEventsFilledSearchStyle" TargetType="TextBox"
-               BasedOn="{StaticResource FloatingToolsSearchTextBoxStyle}" />
+               BasedOn="{StaticResource FloatingToolsSearchTextBoxStyle}">
+            <Setter Property="Padding" Value="7,0,30,0" />
+            <Style.Triggers>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding FlowDirection, RelativeSource={RelativeSource Self}}" Value="LeftToRight" />
+                        <Condition Binding="{Binding ContentFlowDirection}" Value="RightToLeft" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Padding" Value="30,0,7,0" />
+                </MultiDataTrigger>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding FlowDirection, RelativeSource={RelativeSource Self}}" Value="RightToLeft" />
+                        <Condition Binding="{Binding ContentFlowDirection}" Value="LeftToRight" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter Property="Padding" Value="30,0,7,0" />
+                </MultiDataTrigger>
+            </Style.Triggers>
+        </Style>
         <!-- Alias only. CalendarSingleLineInputStyle stays as it is because the
              event editor still uses it; the menu search moves to the shared
              search family without disturbing that. -->
@@ -925,6 +948,8 @@
                                     </TextBlock>
                                     <TextBox x:Name="EventEditorTextBox" Margin="0,1,0,0"
                                              Style="{StaticResource CalendarSingleLineInputStyle}"
+                                             direction:ContentDirection.IsEnabled="True"
+                                             direction:ContentDirection.EmptyFlowDirection="{Binding ContentFlowDirection}"
                                              Text="{Binding EventDraftText, UpdateSourceTrigger=PropertyChanged}"
                                              PreviewKeyDown="EventEditorTextBox_OnPreviewKeyDown"
                                              IsVisibleChanged="EventEditorTextBox_OnIsVisibleChanged" />
@@ -1137,8 +1162,10 @@
                                     </Style.Triggers>
                                 </Style>
                             </Grid.Style>
-                            <TextBox x:Name="FullEventsSearchTextBox" Padding="7,0,30,0"
+                            <TextBox x:Name="FullEventsSearchTextBox"
                                      Style="{StaticResource FullEventsFilledSearchStyle}"
+                                     direction:ContentDirection.IsEnabled="True"
+                                     direction:ContentDirection.EmptyFlowDirection="{Binding ContentFlowDirection}"
                                      controls:TextBoxWatermark.Text="{Binding EventsViewModel.SearchLabel}"
                                      Text="{Binding EventsViewModel.SearchText, UpdateSourceTrigger=PropertyChanged}"
                                      ToolTip="{Binding EventsViewModel.SearchLabel}"
@@ -1337,7 +1364,8 @@
                     <TextBox x:Name="CalendarSearchTextBox"
                              Style="{StaticResource CalendarMenuSearchStyle}"
                              controls:TextBoxWatermark.Text="{Binding SearchPlaceholder}"
-                             FlowDirection="{Binding ContentFlowDirection}"
+                             direction:ContentDirection.IsEnabled="True"
+                             direction:ContentDirection.EmptyFlowDirection="{Binding ContentFlowDirection}"
                              Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
                              PreviewKeyDown="CalendarSearchTextBox_OnPreviewKeyDown"
                              AutomationProperties.Name="Search Calendar" />
@@ -1379,10 +1407,11 @@
                                                    FlowDirection="{Binding DataContext.ContentFlowDirection, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"
                                                    TextAlignment="{Binding DataContext.ContentTextAlignment, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"
                                                    Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}" />
+                                        <!-- The title is event content: it follows its own text, as saved events do. -->
                                         <TextBlock x:Name="SearchResultEventText" Text="{Binding Text}"
                                                    TextTrimming="CharacterEllipsis"
-                                                   FlowDirection="{Binding DataContext.ContentFlowDirection, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"
-                                                   TextAlignment="{Binding DataContext.ContentTextAlignment, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" />
+                                                   FlowDirection="{Binding TextFlowDirection}"
+                                                   TextAlignment="{Binding TextAlignment}" />
                                     </StackPanel>
                                 </Button>
                             </DataTemplate>

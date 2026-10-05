@@ -23,13 +23,25 @@ public sealed class CalendarWatermarkUiContractTests
         Assert.Equal(
             "{Binding EventsViewModel.SearchLabel}",
             (string?)search.Attribute(Controls + "TextBoxWatermark.Text"));
-        Assert.Equal("7,0,30,0", (string?)search.Attribute("Padding"));
         Assert.Equal(
             "{Binding EventsViewModel.SearchText, UpdateSourceTrigger=PropertyChanged}",
             (string?)search.Attribute("Text"));
         Assert.Equal(
             "{StaticResource FullEventsFilledSearchStyle}",
             (string?)search.Attribute("Style"));
+
+        // The close-button gutter lives in the alias style so it can be mirrored when
+        // the typed text's direction differs from the calendar's.
+        Assert.Null(search.Attribute("Padding"));
+        var style = document.Descendants(Presentation + "Style")
+            .Single(element => (string?)element.Attribute(X + "Key") == "FullEventsFilledSearchStyle");
+        Assert.Equal("7,0,30,0", (string?)style.Elements(Presentation + "Setter")
+            .Single(setter => (string?)setter.Attribute("Property") == "Padding")
+            .Attribute("Value"));
+        var mirrored = style.Descendants(Presentation + "MultiDataTrigger").ToArray();
+        Assert.Equal(2, mirrored.Length);
+        Assert.All(mirrored, trigger => Assert.Equal("30,0,7,0",
+            (string?)trigger.Descendants(Presentation + "Setter").Single().Attribute("Value")));
     }
 
     [Fact]

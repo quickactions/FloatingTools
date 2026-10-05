@@ -8,6 +8,8 @@ public sealed class CalendarFocusedCorrectionUiContractTests
         "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
     private static readonly XNamespace X =
         "http://schemas.microsoft.com/winfx/2006/xaml";
+    private static readonly XNamespace Direction =
+        "clr-namespace:FloatingTools.App.SharedUi.Direction";
 
     [Fact]
     public void DayPanelUsesOneCollapsibleHandleAndPreservesExpandedBounds()
@@ -181,7 +183,12 @@ public sealed class CalendarFocusedCorrectionUiContractTests
         // CalendarSingleLineInputStyle stays behind for the event editor.
         Assert.Equal("{StaticResource CalendarMenuSearchStyle}",
             (string?)search.Attribute("Style"));
-        Assert.Equal("{Binding ContentFlowDirection}", (string?)search.Attribute("FlowDirection"));
+        // Typed text follows its own direction; an empty field (and its translated
+        // placeholder) follows the calendar language.
+        Assert.Null(search.Attribute("FlowDirection"));
+        Assert.Equal("True", (string?)search.Attribute(Direction + "ContentDirection.IsEnabled"));
+        Assert.Equal("{Binding ContentFlowDirection}",
+            (string?)search.Attribute(Direction + "ContentDirection.EmptyFlowDirection"));
         Assert.Equal("{Binding ContentFlowDirection}", (string?)today.Attribute("FlowDirection"));
         Assert.Equal("0,5", (string?)expanded.Elements(Presentation + "StackPanel")
             .Single().Attribute("Margin"));
@@ -288,7 +295,7 @@ public sealed class CalendarFocusedCorrectionUiContractTests
     }
 
     [Fact]
-    public void SearchResultsStretchAcrossTheButtonAndUseCalendarLanguageAlignment()
+    public void SearchResultsStretchAcrossTheButtonWithCalendarDatesAndContentTitles()
     {
         var document = LoadView();
         var button = Named(document, "Button", "SearchResultButton");
@@ -303,11 +310,11 @@ public sealed class CalendarFocusedCorrectionUiContractTests
         Assert.Equal("Stretch", (string?)button.Attribute("HorizontalContentAlignment"));
         Assert.Equal("Stretch", (string?)content.Attribute("HorizontalAlignment"));
         Assert.Equal(flowBinding, (string?)content.Attribute("FlowDirection"));
-        Assert.All(new[] { date, entry }, text =>
-        {
-            Assert.Equal(flowBinding, (string?)text.Attribute("FlowDirection"));
-            Assert.Equal(alignmentBinding, (string?)text.Attribute("TextAlignment"));
-        });
+        // The date is calendar chrome; the title is event content, like a saved event.
+        Assert.Equal(flowBinding, (string?)date.Attribute("FlowDirection"));
+        Assert.Equal(alignmentBinding, (string?)date.Attribute("TextAlignment"));
+        Assert.Equal("{Binding TextFlowDirection}", (string?)entry.Attribute("FlowDirection"));
+        Assert.Equal("{Binding TextAlignment}", (string?)entry.Attribute("TextAlignment"));
     }
 
     [Fact]
