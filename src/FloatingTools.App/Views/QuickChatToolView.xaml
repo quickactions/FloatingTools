@@ -5,6 +5,7 @@
              xmlns:controls="clr-namespace:FloatingTools.App.Controls"
              xmlns:converters="clr-namespace:FloatingTools.App.Converters"
              xmlns:sharedControls="clr-namespace:FloatingTools.App.SharedUi.Controls"
+             xmlns:direction="clr-namespace:FloatingTools.App.SharedUi.Direction"
              Background="{DynamicResource FloatingToolsBrushSurfaceBase}"
              FlowDirection="LeftToRight">
     <UserControl.Resources>
@@ -104,7 +105,7 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
-        <Style x:Key="QuickChatComposerTextBoxStyle" TargetType="{x:Type controls:DirectionalTextBox}"
+        <Style x:Key="QuickChatComposerTextBoxStyle" TargetType="{x:Type TextBox}"
                BasedOn="{StaticResource FloatingToolsSharedTextBoxStyle}">
             <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
             <Setter Property="Background" Value="Transparent" />
@@ -387,17 +388,19 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <controls:DirectionalTextBox x:Name="ComposerTextBox" Grid.Row="1"
+                    <TextBox x:Name="ComposerTextBox" Grid.Row="1"
+                                                 direction:ContentDirection.IsEnabled="True"
+                                                 direction:ContentDirection.Rule="MixedFirstParagraph"
                                                  MinHeight="38" MaxHeight="104" AcceptsReturn="True"
                                                  TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                                                  Style="{StaticResource QuickChatComposerTextBoxStyle}"
                                                  Text="{Binding DraftText, UpdateSourceTrigger=PropertyChanged}"
                                                  PreviewKeyDown="ComposerTextBox_OnPreviewKeyDown">
-                        <controls:DirectionalTextBox.Resources>
+                        <TextBox.Resources>
                             <Style TargetType="{x:Type ScrollBar}"
                                    BasedOn="{StaticResource FloatingToolsSharedMinimalScrollBarStyle}" />
-                        </controls:DirectionalTextBox.Resources>
-                    </controls:DirectionalTextBox>
+                        </TextBox.Resources>
+                    </TextBox>
                     <Grid Grid.Row="2" Margin="0,4,0,0" FlowDirection="LeftToRight">
                         <Button HorizontalAlignment="Left" Style="{StaticResource FloatingToolsSharedIconButtonStyle}"
                                 Content="+" IsEnabled="{Binding CanAttachImage}" Click="AttachImageButton_OnClick"

@@ -105,11 +105,15 @@ public sealed class QuickChatUiIntegrationContractTests
         var view = XDocument.Load(FindSourcePath("Views", "QuickChatToolView.xaml"));
         var source = view.ToString();
         var composer = view.Descendants()
-            .Single(element => element.Name.LocalName == "DirectionalTextBox"
+            .Single(element => element.Name.LocalName == "TextBox"
                 && AttributeValue(element, "Name") == "ComposerTextBox");
 
         Assert.Equal("{Binding DraftText, UpdateSourceTrigger=PropertyChanged}",
             (string?)composer.Attribute("Text"));
+        // The composer previews the direction the sent message will use.
+        XNamespace direction = "clr-namespace:FloatingTools.App.SharedUi.Direction";
+        Assert.Equal("True", (string?)composer.Attribute(direction + "ContentDirection.IsEnabled"));
+        Assert.Equal("MixedFirstParagraph", (string?)composer.Attribute(direction + "ContentDirection.Rule"));
         Assert.Contains("ItemsSource=\"{Binding PendingAttachments}\"", source);
         Assert.Contains("IsEnabled=\"{Binding CanAttachImage}\"", source);
         Assert.Contains("Command=\"{Binding SendCommand}\"", source);

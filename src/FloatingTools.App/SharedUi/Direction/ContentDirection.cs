@@ -15,6 +15,15 @@ namespace FloatingTools.App.SharedUi.Direction;
 /// on the physical right under RTL, so the text always sits on the side its direction
 /// implies. Text that has no Hebrew or English letter (digits, punctuation) reads LTR.
 /// </remarks>
+public enum ContentDirectionRule
+{
+    /// <summary>The first Hebrew or English letter decides.</summary>
+    FirstStrongLetter,
+
+    /// <summary>The first paragraph of a sent chat message: <see cref="MixedTextDirectionResolver"/>.</summary>
+    MixedFirstParagraph
+}
+
 public static class ContentDirection
 {
     public static readonly DependencyProperty IsEnabledProperty =
@@ -35,6 +44,20 @@ public static class ContentDirection
             typeof(ContentDirection),
             new PropertyMetadata(FlowDirection.LeftToRight, OnEmptyFlowDirectionChanged));
 
+    /// <summary>How text is judged. Opt-in per field; most fields keep the first-letter rule.</summary>
+    public static readonly DependencyProperty RuleProperty =
+        DependencyProperty.RegisterAttached(
+            "Rule",
+            typeof(ContentDirectionRule),
+            typeof(ContentDirection),
+            new PropertyMetadata(ContentDirectionRule.FirstStrongLetter, OnEmptyFlowDirectionChanged));
+
+    public static ContentDirectionRule GetRule(DependencyObject element) =>
+        (ContentDirectionRule)element.GetValue(RuleProperty);
+
+    public static void SetRule(DependencyObject element, ContentDirectionRule value) =>
+        element.SetValue(RuleProperty, value);
+
     public static bool GetIsEnabled(DependencyObject element) =>
         (bool)element.GetValue(IsEnabledProperty);
 
@@ -48,10 +71,15 @@ public static class ContentDirection
         element.SetValue(EmptyFlowDirectionProperty, value);
 
     /// <summary>The direction an enabled field shows for <paramref name="text"/>.</summary>
-    public static FlowDirection Resolve(string? text, FlowDirection emptyFlowDirection) =>
+    public static FlowDirection Resolve(
+        string? text,
+        FlowDirection emptyFlowDirection,
+        ContentDirectionRule rule = ContentDirectionRule.FirstStrongLetter) =>
         string.IsNullOrWhiteSpace(text)
             ? emptyFlowDirection
-            : TextDirectionResolver.Resolve(text).ToFlowDirection();
+            : (rule == ContentDirectionRule.MixedFirstParagraph
+                ? MixedTextDirectionResolver.ResolveFirstParagraph(text)
+                : TextDirectionResolver.Resolve(text)).ToFlowDirection();
 
     private static void OnIsEnabledChanged(
         DependencyObject element,
@@ -86,7 +114,7 @@ public static class ContentDirection
     // Writes only on change, so typing within one direction does not touch layout.
     private static void Apply(TextBox textBox)
     {
-        var flowDirection = Resolve(textBox.Text, GetEmptyFlowDirection(textBox));
+        var flowDirection = Resolve(textBox.Text, GetEmptyFlowDirection(textBox), GetRule(textBox));
         if (textBox.ReadLocalValue(FrameworkElement.FlowDirectionProperty)
                 is not FlowDirection current
             || current != flowDirection)

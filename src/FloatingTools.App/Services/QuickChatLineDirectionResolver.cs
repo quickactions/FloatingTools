@@ -2,37 +2,9 @@ using FloatingTools.App.SharedUi.Direction;
 
 namespace FloatingTools.App.Services;
 
+/// <summary>Sent Quick Chat lines use the shared mixed-text rule, which the composer previews.</summary>
 public static class QuickChatLineDirectionResolver
 {
-    public static TextDirectionResolution Resolve(string? line)
-    {
-        var firstStrong = TextDirectionResolver.Resolve(line);
-        if (firstStrong.Direction != TextDirection.LeftToRight)
-        {
-            return firstStrong;
-        }
-
-        var leftToRightTokens = 0;
-        var rightToLeftTokens = 0;
-        foreach (var token in line!.Split(
-                     (char[]?)null,
-                     StringSplitOptions.RemoveEmptyEntries))
-        {
-            switch (TextDirectionResolver.Resolve(token).Direction)
-            {
-                case TextDirection.LeftToRight:
-                    leftToRightTokens++;
-                    break;
-                case TextDirection.RightToLeft:
-                    rightToLeftTokens++;
-                    break;
-            }
-        }
-
-        return rightToLeftTokens > leftToRightTokens
-            ? new TextDirectionResolution(
-                TextDirection.RightToLeft,
-                TextDirectionAlignment.Right)
-            : firstStrong;
-    }
+    public static TextDirectionResolution Resolve(string? line) =>
+        MixedTextDirectionResolver.ResolveLine(line);
 }
