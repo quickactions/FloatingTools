@@ -28,6 +28,20 @@ public static class SmoothWheelScrollBehavior
     public static bool GetIsEnabled(DependencyObject element) =>
         (bool)element.GetValue(IsEnabledProperty);
 
+    public static bool IsUserScrollActive(ScrollViewer viewer) =>
+        States.TryGetValue(viewer, out var state) && state.IsActive && !state.IsProgrammatic;
+
+    public static void Cancel(ScrollViewer viewer)
+    {
+        if (States.TryGetValue(viewer, out var state)) state.Stop();
+    }
+
+    public static void ScrollToEndSmoothly(ScrollViewer viewer)
+    {
+        var state = States.GetValue(viewer, static value => new ScrollState(value));
+        state.MoveTo(viewer.ScrollableHeight, isProgrammatic: true);
+    }
+
     public static double NormalizeDelta(int wheelDelta)
     {
         var pixels = wheelDelta / (double)Mouse.MouseWheelDeltaForOneLine
@@ -154,9 +168,12 @@ public static class SmoothWheelScrollBehavior
 
         public bool IsActive { get; private set; }
 
-        public void MoveTo(double targetOffset)
+        public bool IsProgrammatic { get; private set; }
+
+        public void MoveTo(double targetOffset, bool isProgrammatic = false)
         {
             TargetOffset = targetOffset;
+            IsProgrammatic = isProgrammatic;
             if (IsActive)
             {
                 return;

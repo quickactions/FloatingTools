@@ -313,6 +313,26 @@
                         </Style>
                     </TextBlock.Style>
                 </TextBlock>
+                <Button x:Name="ScrollToLatestButton"
+                        Style="{StaticResource FloatingToolsScrollToAnchorButtonStyle}"
+                        HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                        Margin="0,0,8,8" Panel.ZIndex="2"
+                        Visibility="Collapsed"
+                        ToolTip="Scroll to latest"
+                        AutomationProperties.Name="Scroll to latest"
+                        Click="ScrollToLatestButton_OnClick">
+                    <Grid Width="20" Height="20">
+                        <Path Data="M 5,8 L 10,13 L 15,8"
+                              Style="{StaticResource FloatingToolsScrollToAnchorGlyphStyle}"
+                              Stroke="{DynamicResource FloatingToolsBrushForegroundPrimary}"
+                              StrokeThickness="1.7" StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                        <Ellipse x:Name="UnseenContentDot" Width="5" Height="5" Opacity="0.7"
+                                 Fill="{DynamicResource FloatingToolsBrushAccent}"
+                                 HorizontalAlignment="Right" VerticalAlignment="Top"
+                                 Margin="0,0,0,0" Visibility="Collapsed" />
+                    </Grid>
+                </Button>
             </Grid>
 
             <StackPanel Grid.Row="1">

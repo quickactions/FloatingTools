@@ -221,8 +221,83 @@ public sealed class QuickChatUiIntegrationContractTests
         Assert.Equal(1, CountOccurrences(view, "Ask anything"));
         Assert.DoesNotContain("Quick questions, ideas, or explanations.", view);
         Assert.Contains("ScrollChanged=\"ConversationScrollViewer_OnScrollChanged\"", view);
-        Assert.Contains("<= 36", code);
-        Assert.Contains("ConversationScrollViewer.ScrollToEnd()", code);
+        Assert.Contains("new ScrollAnchorController(ConversationScrollViewer, MessageItemsControl)", code);
+        Assert.DoesNotContain("_followOutput", code);
+        Assert.Contains("AutomationProperties.Name=\"Scroll to latest\"", view);
+    }
+
+    [Fact]
+    public void ReturnToLatest_UsesQuietSharedButtonAndOverlayUnseenDot()
+    {
+        var view = XDocument.Load(FindSourcePath("Views", "QuickChatToolView.xaml"));
+        var buttons = XDocument.Load(FindSourcePath("SharedUi", "Styles", "Buttons.xaml"));
+        var returnButton = view.Descendants(Presentation + "Button")
+            .Single(element => AttributeValue(element, "Name") == "ScrollToLatestButton");
+        var style = buttons.Descendants(Presentation + "Style")
+            .Single(element => (string?)element.Attribute(Xaml + "Key")
+                == "FloatingToolsScrollToAnchorButtonStyle");
+        var glyphStyle = buttons.Descendants(Presentation + "Style")
+            .Single(element => (string?)element.Attribute(Xaml + "Key")
+                == "FloatingToolsScrollToAnchorGlyphStyle");
+        var focusStyle = buttons.Descendants(Presentation + "Style")
+            .Single(element => (string?)element.Attribute(Xaml + "Key")
+                == "FloatingToolsScrollToAnchorFocusVisualStyle");
+        var glyph = Assert.Single(returnButton.Descendants(Presentation + "Path"));
+        var dot = returnButton.Descendants(Presentation + "Ellipse")
+            .Single(element => AttributeValue(element, "Name") == "UnseenContentDot");
+
+        Assert.Equal("{StaticResource FloatingToolsScrollToAnchorButtonStyle}",
+            (string?)returnButton.Attribute("Style"));
+        Assert.Equal("Scroll to latest", (string?)returnButton.Attribute("ToolTip"));
+        Assert.Equal("Scroll to latest",
+            (string?)returnButton.Attribute("AutomationProperties.Name"));
+        Assert.Equal("Collapsed", (string?)returnButton.Attribute("Visibility"));
+        Assert.Equal("0,0,8,8", (string?)returnButton.Attribute("Margin"));
+        Assert.Equal("Collapsed", (string?)dot.Attribute("Visibility"));
+        Assert.Equal("5", (string?)dot.Attribute("Width"));
+        Assert.Equal("5", (string?)dot.Attribute("Height"));
+        Assert.Equal("0.7", (string?)dot.Attribute("Opacity"));
+        Assert.Equal("{DynamicResource FloatingToolsBrushAccent}", (string?)dot.Attribute("Fill"));
+        Assert.Equal("{StaticResource FloatingToolsScrollToAnchorGlyphStyle}",
+            (string?)glyph.Attribute("Style"));
+        Assert.Contains(style.Elements(Presentation + "Setter"), element =>
+            (string?)element.Attribute("Property") == "Width"
+            && (string?)element.Attribute("Value") == "28");
+        Assert.Contains(style.Elements(Presentation + "Setter"), element =>
+            (string?)element.Attribute("Property") == "Height"
+            && (string?)element.Attribute("Value") == "28");
+        Assert.Contains(style.Elements(Presentation + "Setter"), element =>
+            (string?)element.Attribute("Property") == "Background"
+            && (string?)element.Attribute("Value") == "{DynamicResource FloatingToolsBrushTransparent}");
+        Assert.Contains(style.Elements(Presentation + "Setter"), element =>
+            (string?)element.Attribute("Property") == "FocusVisualStyle"
+            && (string?)element.Attribute("Value") == "{StaticResource FloatingToolsScrollToAnchorFocusVisualStyle}");
+        var surface = style.Descendants(Presentation + "Border")
+            .Single(element => AttributeValue(element, "Name") == "ButtonSurface");
+        Assert.Equal("{TemplateBinding Background}", (string?)surface.Attribute("Background"));
+        Assert.Equal("{DynamicResource FloatingToolsBrushTransparent}", (string?)surface.Attribute("BorderBrush"));
+        Assert.Equal("14", (string?)surface.Attribute("CornerRadius"));
+        Assert.Contains(style.Descendants(Presentation + "Trigger"), element =>
+            (string?)element.Attribute("Property") == "IsMouseOver"
+            && element.ToString().Contains("FloatingToolsBrushSurfaceHover", StringComparison.Ordinal)
+            && element.ToString().Contains("FloatingToolsBrushBorderInput", StringComparison.Ordinal));
+        Assert.Contains(style.Descendants(Presentation + "Trigger"), element =>
+            (string?)element.Attribute("Property") == "IsPressed"
+            && element.ToString().Contains("FloatingToolsBrushSurfacePressed", StringComparison.Ordinal));
+        Assert.Contains(style.Descendants(Presentation + "Trigger"), element =>
+            (string?)element.Attribute("Property") == "IsKeyboardFocused"
+            && element.ToString().Contains("FloatingToolsBrushBorderFocus", StringComparison.Ordinal));
+        Assert.Contains(glyphStyle.Elements(Presentation + "Setter"), element =>
+            (string?)element.Attribute("Property") == "Opacity"
+            && (string?)element.Attribute("Value") == "0");
+        foreach (var state in new[] { "IsMouseOver", "IsPressed", "IsKeyboardFocused" })
+            Assert.Contains(glyphStyle.Descendants(Presentation + "DataTrigger"), element =>
+                ((string?)element.Attribute("Binding"))?.Contains(state, StringComparison.Ordinal) == true
+                && element.ToString().Contains("Property=\"Opacity\" Value=\"1\"", StringComparison.Ordinal));
+        Assert.Equal("14", (string?)Assert.Single(focusStyle.Descendants(Presentation + "Border"))
+            .Attribute("CornerRadius"));
+        Assert.DoesNotContain(style.Descendants(), element =>
+            element.Name.LocalName is "Storyboard" or "DoubleAnimation");
     }
 
     [Fact]
@@ -351,8 +426,8 @@ public sealed class QuickChatUiIntegrationContractTests
         Assert.Contains("Keyboard.Modifiers & ModifierKeys.Shift", code);
         Assert.Contains("e.Key != Key.Enter", code);
         Assert.Contains("AttachClipboardImageCommand", code);
-        Assert.Contains("ConversationScrollViewer.ScrollableHeight", code);
-        Assert.Contains("ConversationScrollViewer.ScrollToEnd()", code);
+        Assert.Contains("_scrollAnchor?.RecordWheel(e.Delta)", code);
+        Assert.Contains("_scrollAnchor?.RevealNewContent()", code);
     }
 
     [Fact]

@@ -430,20 +430,25 @@ public sealed partial class PanelVisibilityRuntimeTests
             var frames = EnableReveal(harness);
             var view = harness.Fixture.HostContent(ToolId.QuickChat);
             var scroller = ConversationScroller(harness);
+            ((QuickChatToolView)view!).ScrollAnchor.RecordWheel(120);
             scroller.ScrollToVerticalOffset(120);
             harness.Panel.UpdateLayout();
-            ((QuickChatViewModel)((FrameworkElement)view!).DataContext).DraftText = "keep";
+            var before = TopVisibleMessage((QuickChatToolView)view, scroller);
+            ((QuickChatViewModel)((FrameworkElement)view).DataContext).DraftText = "keep";
 
             PrepareDrop(harness, DockSide.Right);
             harness.Toolbar.CompletePendingDrag();
             harness.Panel.UpdateLayout();
             frames.Render(2);
             Assert.True(harness.Panel.Reveal.IsAnimating);
-            Assert.Equal(120, scroller.VerticalOffset, 1);
+            var during = TopVisibleMessage((QuickChatToolView)view, scroller);
+            Assert.Same(before.Item, during.Item);
             DrainDispatcher();
             harness.Panel.Reveal.CompleteNow();
 
-            Assert.Equal(120, scroller.VerticalOffset, 1);
+            var after = TopVisibleMessage((QuickChatToolView)view, scroller);
+            Assert.Same(before.Item, after.Item);
+            Assert.InRange(Math.Abs(before.Top - after.Top), 0, 8);
             Assert.Same(view, harness.Fixture.HostContent(ToolId.QuickChat));
             Assert.Equal("keep", ((QuickChatViewModel)((FrameworkElement)view).DataContext).DraftText);
             Assert.Equal(ToolId.QuickChat, harness.ViewModel.ActiveTool);

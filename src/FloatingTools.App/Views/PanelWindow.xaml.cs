@@ -343,6 +343,8 @@ public partial class PanelWindow : Window
         TopOpeningDirection topOpeningDirection = TopOpeningDirection.Right,
         ToolSize? toolMenuSize = null)
     {
+        var quickChatView = ExistingQuickChatView;
+        quickChatView?.CaptureLayoutChange();
         _currentDockSide = dockSide;
         ToolSize visibleSize;
         if (panelState == PanelState.ToolMenu)
@@ -371,10 +373,7 @@ public partial class PanelWindow : Window
             translationView.SetTopDocked(dockSide == DockSide.Top);
         }
 
-        if (QuickChatTool.Content is QuickChatToolView quickChatView)
-        {
-            quickChatView.SetTopDocked(dockSide == DockSide.Top);
-        }
+        quickChatView?.SetTopDocked(dockSide == DockSide.Top);
 
         if (CalendarTool.Content is CalendarToolView calendarView
             && DataContext is FloatingToolbarViewModel toolbarViewModel)
@@ -395,6 +394,7 @@ public partial class PanelWindow : Window
             0,
             0);
         ApplyCornerRadii(dockSide, topOpeningDirection, visibleSize);
+        quickChatView?.RestoreLayoutChange();
         return visibleSize;
     }
 

@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Input;
 using System.Windows.Media;
 using FloatingTools.App.Models;
 using FloatingTools.App.Platform.Windows;
@@ -170,7 +171,9 @@ public sealed partial class PanelVisibilityRuntimeTests
 
     [Theory]
     [InlineData(DockSide.Top, DockSide.Right)]
+    [InlineData(DockSide.Top, DockSide.Left)]
     [InlineData(DockSide.Right, DockSide.Top)]
+    [InlineData(DockSide.Left, DockSide.Top)]
     public void QuickChatFollowingTheLatestMessageStillFollowsItInTheFirstLayoutAfterTheDrop(
         DockSide initial, DockSide destination)
         => WpfTestApplication.Run(() =>
@@ -197,48 +200,178 @@ public sealed partial class PanelVisibilityRuntimeTests
 
     [Theory]
     [InlineData(DockSide.Top, DockSide.Right)]
+    [InlineData(DockSide.Top, DockSide.Left)]
     [InlineData(DockSide.Right, DockSide.Top)]
+    [InlineData(DockSide.Left, DockSide.Top)]
     public void QuickChatReadingPositionSurvivesTheDropWithoutALaterJumpToTheEnd(
         DockSide initial, DockSide destination)
         => WpfTestApplication.Run(() =>
         {
             using var harness = CreateDockHarness(initial, ToolId.QuickChat, LongConversation());
             var scroller = ConversationScroller(harness);
+            var quickChat = (QuickChatToolView)harness.Fixture.HostContent(ToolId.QuickChat)!;
+            quickChat.ScrollAnchor.RecordWheel(120);
             scroller.ScrollToVerticalOffset(120);
             harness.Panel.UpdateLayout();
-            Assert.Equal(120, scroller.VerticalOffset, 1);
+            Assert.False(quickChat.ScrollAnchor.IsAttached);
+            var before = TopVisibleMessage(quickChat, scroller);
             PrepareDrop(harness, destination);
 
             harness.Toolbar.CompletePendingDrag();
             harness.Panel.UpdateLayout();
-
-            Assert.Equal(120, scroller.VerticalOffset, 1);
             DrainDispatcher();
-            Assert.Equal(120, scroller.VerticalOffset, 1);
-            Assert.True(scroller.ScrollableHeight - scroller.VerticalOffset > 36);
+
+            var after = TopVisibleMessage(quickChat, scroller);
+            Assert.Same(before.Item, after.Item);
+            Assert.InRange(Math.Abs(before.Top - after.Top), 0, 8);
+            Assert.False(quickChat.ScrollAnchor.IsAttached);
+            Assert.True(scroller.ScrollableHeight - scroller.VerticalOffset > 12);
         });
 
     [Fact]
-    public void QuickChatOrdinaryReshowStillFollowsTheLatestMessage()
+    public void QuickChatOrdinaryReshowPreservesDetachedReadingPosition()
         => WpfTestApplication.Run(() =>
         {
-            using var harness = CreateDockHarness(DockSide.Right, ToolId.QuickChat, LongConversation());
+            var session = LongConversation();
+            using var harness = CreateDockHarness(DockSide.Right, ToolId.QuickChat, session);
             var scroller = ConversationScroller(harness);
 
-            // Outside a dock transition, and after an unused transition snapshot is
-            // discarded, showing the conversation follows its end as before.
+            var quickChat = (QuickChatToolView)harness.Fixture.HostContent(ToolId.QuickChat)!;
+            quickChat.ScrollAnchor.RecordWheel(120);
+            scroller.ScrollToVerticalOffset(120);
+            harness.Panel.UpdateLayout();
+            var before = TopVisibleMessage(quickChat, scroller);
             foreach (var discardedTransition in new[] { false, true })
             {
-                scroller.ScrollToVerticalOffset(120);
-                harness.Panel.UpdateLayout();
                 if (discardedTransition) harness.Panel.BeginDockTransition();
                 harness.Panel.Hide();
+                session.AppendAssistant("New content while reading older messages.");
                 if (discardedTransition) harness.Panel.EndDockTransition();
                 harness.Panel.Show();
                 DrainDispatcher();
 
-                Assert.Equal(scroller.ScrollableHeight, scroller.VerticalOffset, 1);
+                var after = TopVisibleMessage(quickChat, scroller);
+                Assert.Same(before.Item, after.Item);
+                Assert.InRange(Math.Abs(before.Top - after.Top), 0, 8);
+                Assert.False(quickChat.ScrollAnchor.IsAttached);
+                Assert.True(quickChat.ScrollAnchor.HasUnseenContent);
             }
+        });
+
+    [Fact]
+    public void QuickChatAttachedHideAndReopenShowsLatestContent()
+        => WpfTestApplication.Run(() =>
+        {
+            var session = LongConversation();
+            using var harness = CreateDockHarness(DockSide.Right, ToolId.QuickChat, session);
+            var view = (QuickChatToolView)harness.Fixture.HostContent(ToolId.QuickChat)!;
+            var scroller = ConversationScroller(harness);
+            Assert.True(view.ScrollAnchor.IsAttached);
+
+            harness.Panel.Hide();
+            session.AppendAssistant("Message received while the panel is hidden.");
+            harness.Panel.Show();
+            DrainDispatcher();
+
+            Assert.True(view.ScrollAnchor.IsAttached);
+            Assert.Equal(scroller.ScrollableHeight, scroller.VerticalOffset, 1);
+        });
+
+    [Fact]
+    public void QuickChatRoutedWheelDetachesEvenWhenSmoothWheelHandlesTheEvent()
+        => WpfTestApplication.Run(() =>
+        {
+            using var harness = CreateDockHarness(DockSide.Right, ToolId.QuickChat, LongConversation());
+            var view = (QuickChatToolView)harness.Fixture.HostContent(ToolId.QuickChat)!;
+            var scroller = ConversationScroller(harness);
+            var wheel = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, 120)
+            {
+                RoutedEvent = UIElement.PreviewMouseWheelEvent
+            };
+
+            scroller.RaiseEvent(wheel);
+
+            Assert.True(wheel.Handled);
+            Assert.False(view.ScrollAnchor.IsAttached);
+        });
+
+    [Fact]
+    public void QuickChatStreamingDetachedReturnOwnSendAndNewChatUseOneScrollState()
+        => WpfTestApplication.Run(() =>
+        {
+            var session = LongConversation();
+            using var harness = CreateDockHarness(DockSide.Right, ToolId.QuickChat, session);
+            var view = (QuickChatToolView)harness.Fixture.HostContent(ToolId.QuickChat)!;
+            var scroller = ConversationScroller(harness);
+            var chat = (QuickChatViewModel)view.DataContext;
+            Assert.True(view.ScrollAnchor.IsAttached);
+            session.AppendAssistant("A new message while attached.");
+            DrainDispatcher();
+            Assert.Equal(scroller.ScrollableHeight, scroller.VerticalOffset, 1);
+
+            view.ScrollAnchor.RecordWheel(120);
+            scroller.ScrollToVerticalOffset(120);
+            DrainDispatcher();
+            var before = TopVisibleMessage(view, scroller);
+            session.AppendAssistant("A new message while detached.");
+            DrainDispatcher();
+            var after = TopVisibleMessage(view, scroller);
+            Assert.Same(before.Item, after.Item);
+            Assert.True(view.ScrollAnchor.HasUnseenContent);
+            var returnButton = (Button)view.FindName("ScrollToLatestButton");
+            var unseenDot = (System.Windows.Shapes.Ellipse)view.FindName("UnseenContentDot");
+            Assert.Equal(Visibility.Visible, returnButton.Visibility);
+            Assert.Equal(Visibility.Visible, unseenDot.Visibility);
+            returnButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(view.ScrollAnchor.IsAttached);
+            Assert.False(view.ScrollAnchor.HasUnseenContent);
+            Assert.Equal(Visibility.Collapsed, returnButton.Visibility);
+
+            view.ScrollAnchor.RecordWheel(120);
+            scroller.ScrollToVerticalOffset(120);
+            DrainDispatcher();
+            chat.DraftText = "My new question";
+            chat.SendAsync().GetAwaiter().GetResult();
+            DrainDispatcher();
+            Assert.True(view.ScrollAnchor.IsAttached);
+            Assert.Equal(scroller.ScrollableHeight, scroller.VerticalOffset, 1);
+
+            view.ScrollAnchor.RecordWheel(120);
+            chat.NewChatAsync().GetAwaiter().GetResult();
+            DrainDispatcher();
+            Assert.True(view.ScrollAnchor.IsAttached);
+            Assert.False(view.ScrollAnchor.HasUnseenContent);
+            Assert.Empty(chat.Messages);
+        });
+
+    [Theory]
+    [InlineData(DockSide.Top)]
+    [InlineData(DockSide.Right)]
+    public void QuickChatPresetChangesKeepLatestOrTopVisibleMessage(DockSide dock)
+        => WpfTestApplication.Run(() =>
+        {
+            using var harness = CreateDockHarness(dock, ToolId.QuickChat, LongConversation());
+            var view = (QuickChatToolView)harness.Fixture.HostContent(ToolId.QuickChat)!;
+            var scroller = ConversationScroller(harness);
+            harness.ViewModel.SelectPanelSizeCommand.Execute(PanelSizePreset.Large);
+            DrainDispatcher();
+            Assert.True(view.ScrollAnchor.IsAttached);
+            Assert.Equal(scroller.ScrollableHeight, scroller.VerticalOffset, 1);
+            harness.ViewModel.SelectPanelSizeCommand.Execute(PanelSizePreset.Standard);
+            DrainDispatcher();
+            Assert.True(view.ScrollAnchor.IsAttached);
+            Assert.Equal(scroller.ScrollableHeight, scroller.VerticalOffset, 1);
+
+            view.ScrollAnchor.RecordWheel(120);
+            scroller.ScrollToVerticalOffset(120);
+            DrainDispatcher();
+            var before = TopVisibleMessage(view, scroller);
+            harness.ViewModel.SelectPanelSizeCommand.Execute(PanelSizePreset.Large);
+            DrainDispatcher();
+            var after = TopVisibleMessage(view, scroller);
+            Assert.Same(before.Item, after.Item);
+            Assert.InRange(Math.Abs(before.Top - after.Top), 0, 8);
+            Assert.False(view.ScrollAnchor.IsAttached);
         });
 
     [Theory]
@@ -353,6 +486,21 @@ public sealed partial class PanelVisibilityRuntimeTests
         return (ScrollViewer)view.FindName("ConversationScrollViewer");
     }
 
+    private static (object Item, double Top) TopVisibleMessage(
+        QuickChatToolView view, ScrollViewer scroller)
+    {
+        var items = (ItemsControl)view.FindName("MessageItemsControl");
+        for (var i = 0; i < items.Items.Count; i++)
+        {
+            if (items.ItemContainerGenerator.ContainerFromIndex(i) is not FrameworkElement container)
+                continue;
+            var top = container.TransformToAncestor(scroller).Transform(new Point()).Y;
+            if (top + container.ActualHeight > scroller.Padding.Top)
+                return (items.Items[i], top - scroller.Padding.Top);
+        }
+        throw new InvalidOperationException("No visible Quick Chat message.");
+    }
+
     private static int Pixels(double logical, double scale) =>
         (int)Math.Round(logical * scale, MidpointRounding.AwayFromZero);
 
@@ -430,11 +578,7 @@ public sealed partial class PanelVisibilityRuntimeTests
     private sealed class MessageQuickChatSession(QuickChatMessage[] messages)
         : IActiveQuickChatConversation
     {
-        public event EventHandler<QuickChatConversationChangedEventArgs>? Changed
-        {
-            add { }
-            remove { }
-        }
+        public event EventHandler<QuickChatConversationChangedEventArgs>? Changed;
 
         public QuickChatConversationState CurrentState { get; } = new() { Messages = [.. messages] };
 
@@ -453,14 +597,40 @@ public sealed partial class PanelVisibilityRuntimeTests
         }
 
         public Task SendAsync(string? text, IReadOnlyList<QuickChatAttachment>? attachments = null,
-            CancellationToken cancellationToken = default) => Task.CompletedTask;
+            CancellationToken cancellationToken = default)
+        {
+            var user = new QuickChatMessage { Id = Guid.NewGuid(), Role = QuickChatMessageRole.User,
+                Text = text, Attachments = [.. attachments ?? []],
+                Status = QuickChatMessageStatus.Completed, CreatedAt = DateTimeOffset.UtcNow };
+            CurrentState.Messages.Add(user);
+            Changed?.Invoke(this, new QuickChatConversationChangedEventArgs(
+                QuickChatConversationChangeKind.MessageAdded, user));
+            AppendAssistant("Answer to the new question.");
+            return Task.CompletedTask;
+        }
+
+        public void AppendAssistant(string text)
+        {
+            var assistant = new QuickChatMessage { Id = Guid.NewGuid(),
+                Role = QuickChatMessageRole.Assistant, Text = text,
+                Status = QuickChatMessageStatus.Completed, CreatedAt = DateTimeOffset.UtcNow };
+            CurrentState.Messages.Add(assistant);
+            Changed?.Invoke(this, new QuickChatConversationChangedEventArgs(
+                QuickChatConversationChangeKind.MessageAdded, assistant));
+        }
 
         public Task RetryAsync(Guid assistantMessageId,
             CancellationToken cancellationToken = default) => Task.CompletedTask;
 
         public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
-        public Task NewChatAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task NewChatAsync(CancellationToken cancellationToken = default)
+        {
+            CurrentState.Messages.Clear();
+            Changed?.Invoke(this, new QuickChatConversationChangedEventArgs(
+                QuickChatConversationChangeKind.Reset));
+            return Task.CompletedTask;
+        }
 
         public Task SetAdditionalInstructionsAsync(string? instructions,
             CancellationToken cancellationToken = default) => Task.CompletedTask;

@@ -1,12 +1,16 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 using System.Windows.Input;
 using System.Windows.Threading;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.IO;
+using FloatingTools.App.Controls;
 using FloatingTools.App.Platform.Windows;
 using FloatingTools.App.Services;
+using FloatingTools.App.SharedUi.Scrolling;
 using FloatingTools.App.ViewModels;
 using Microsoft.Win32;
 
@@ -27,159 +31,167 @@ public partial class QuickChatToolView : UserControl
         private set => SetValue(IsTopDockedProperty, value);
     }
 
-    public void SetTopDocked(bool isTopDocked)
-    {
-        if (IsTopDocked != isTopDocked)
-        {
-            IsTopDocked = isTopDocked;
-        }
-    }
+    public void SetTopDocked(bool isTopDocked) => IsTopDocked = isTopDocked;
 
     private QuickChatViewModel? _viewModel;
-    private bool _followOutput = true;
+    private ScrollAnchorController? _scrollAnchor;
     private Task? _initializationTask;
-    private DockTransitionScroll? _dockTransitionScroll;
+    private bool _dockTransitionCaptured;
 
-    private readonly record struct DockTransitionScroll(bool FollowsEnd, double VerticalOffset);
+    internal ScrollAnchorController ScrollAnchor => _scrollAnchor!;
 
     public QuickChatToolView()
     {
         InitializeComponent();
+        _scrollAnchor = new ScrollAnchorController(ConversationScrollViewer, MessageItemsControl);
+        _scrollAnchor.StateChanged += (_, _) => UpdateReturnButton();
+        ConversationScrollViewer.AddHandler(UIElement.PreviewMouseWheelEvent,
+            new MouseWheelEventHandler(OnConversationWheel), true);
+        ConversationScrollViewer.AddHandler(UIElement.PreviewKeyDownEvent,
+            new KeyEventHandler(OnConversationKeyDown), true);
+        ConversationScrollViewer.AddHandler(UIElement.PreviewMouseDownEvent,
+            new MouseButtonEventHandler(OnConversationMouseDown), true);
+        ConversationScrollViewer.AddHandler(UIElement.PreviewMouseUpEvent,
+            new MouseButtonEventHandler(OnConversationMouseUp), true);
         DataContextChanged += OnDataContextChanged;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         IsVisibleChanged += OnIsVisibleChanged;
+        UpdateReturnButton();
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         Subscribe(DataContext as QuickChatViewModel);
-        if (IsVisible)
-        {
-            await EnsureInitializedAsync();
-        }
-
-        FollowOutput();
+        if (IsVisible) await EnsureInitializedAsync();
+        _scrollAnchor?.RestoreAfterLayoutChange();
     }
 
-    private void OnUnloaded(object sender, RoutedEventArgs e) => Unsubscribe();
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        // The view is retained across panel hide and tool switching. Keep receiving
+        // content notifications so a detached, hidden conversation can mark unread.
+        SmoothWheelScrollBehavior.Cancel(ConversationScrollViewer);
+    }
 
     private async void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        if (e.NewValue is true)
+        if (e.NewValue is false)
         {
-            Subscribe(DataContext as QuickChatViewModel);
-            var restored = TryRestoreDockTransitionScroll();
-            await EnsureInitializedAsync();
-            if (!restored)
-            {
-                FollowOutput();
-            }
+            _scrollAnchor?.CaptureBeforeLayoutChange();
+            return;
         }
+
+        Subscribe(DataContext as QuickChatViewModel);
+        await EnsureInitializedAsync();
+        _scrollAnchor?.RestoreOnShow();
+        _dockTransitionCaptured = false;
     }
 
-    /// <summary>
-    /// Records whether the conversation follows its latest message, and its offset,
-    /// before a dock change hides the panel and reflows it.
-    /// </summary>
     internal void CaptureDockTransitionScroll()
     {
-        _dockTransitionScroll = IsVisible
-            ? new DockTransitionScroll(IsAtEnd(), ConversationScrollViewer.VerticalOffset)
-            : null;
+        _dockTransitionCaptured = true;
+        _scrollAnchor?.CaptureBeforeLayoutChange();
     }
 
-    internal void ClearDockTransitionScroll() => _dockTransitionScroll = null;
+    internal void ClearDockTransitionScroll() => _dockTransitionCaptured = false;
 
-    // Queued scroll commands run in the next layout pass, so the first frame of the
-    // new dock layout already shows the restored position.
-    private bool TryRestoreDockTransitionScroll()
+    internal void CaptureLayoutChange()
     {
-        if (_dockTransitionScroll is not { } snapshot)
-        {
-            return false;
-        }
+        if (!_dockTransitionCaptured && IsVisible)
+            _scrollAnchor?.CaptureBeforeLayoutChange();
+    }
 
-        _dockTransitionScroll = null;
-        if (snapshot.FollowsEnd)
-        {
-            _followOutput = true;
-            ConversationScrollViewer.ScrollToEnd();
-        }
-        else
-        {
-            ConversationScrollViewer.ScrollToVerticalOffset(snapshot.VerticalOffset);
-        }
-
-        return true;
+    internal void RestoreLayoutChange()
+    {
+        if (!_dockTransitionCaptured && IsVisible)
+            _scrollAnchor?.RestoreAfterLayoutChange();
     }
 
     private async Task EnsureInitializedAsync()
     {
-        if (_viewModel is null || _viewModel.IsInitialized)
-        {
-            return;
-        }
+        if (_viewModel is null || _viewModel.IsInitialized) return;
 
         _initializationTask ??= _viewModel.InitializeAsync();
-        try
-        {
-            await _initializationTask;
-        }
-        finally
-        {
-            _initializationTask = null;
-        }
+        try { await _initializationTask; }
+        finally { _initializationTask = null; }
     }
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         Unsubscribe();
-        if (IsLoaded)
-        {
-            Subscribe(e.NewValue as QuickChatViewModel);
-        }
+        if (IsLoaded) Subscribe(e.NewValue as QuickChatViewModel);
     }
 
     private void Subscribe(QuickChatViewModel? viewModel)
     {
-        if (viewModel is null || ReferenceEquals(_viewModel, viewModel))
-        {
-            return;
-        }
+        if (viewModel is null || ReferenceEquals(_viewModel, viewModel)) return;
 
         _viewModel = viewModel;
         _viewModel.ScrollFollowRequested += OnScrollFollowRequested;
+        _viewModel.OwnMessageAccepted += OnOwnMessageAccepted;
+        _viewModel.ScrollContextResetRequested += OnScrollContextResetRequested;
     }
 
     private void Unsubscribe()
     {
-        if (_viewModel is not null)
-        {
-            _viewModel.ScrollFollowRequested -= OnScrollFollowRequested;
-            _viewModel = null;
-        }
+        if (_viewModel is null) return;
+        _viewModel.ScrollFollowRequested -= OnScrollFollowRequested;
+        _viewModel.OwnMessageAccepted -= OnOwnMessageAccepted;
+        _viewModel.ScrollContextResetRequested -= OnScrollContextResetRequested;
+        _viewModel = null;
     }
 
-    private void OnScrollFollowRequested(object? sender, EventArgs e)
+    private void OnScrollFollowRequested(object? sender, EventArgs e) =>
+        _scrollAnchor?.NotifyContentAdded();
+
+    private void OnOwnMessageAccepted(object? sender, EventArgs e) =>
+        _scrollAnchor?.RevealNewContent();
+
+    private void OnScrollContextResetRequested(object? sender, EventArgs e) =>
+        _scrollAnchor?.ResetForNewContext();
+
+    private void ConversationScrollViewer_OnScrollChanged(object sender, ScrollChangedEventArgs e) =>
+        _scrollAnchor?.OnScrollChanged(e);
+
+    private void OnConversationWheel(object sender, MouseWheelEventArgs e) =>
+        _scrollAnchor?.RecordWheel(e.Delta);
+
+    private void OnConversationKeyDown(object sender, KeyEventArgs e)
     {
-        if (_followOutput)
-        {
-            FollowOutput();
-        }
+        if (FindAncestor<TextBoxBase>(e.OriginalSource as DependencyObject) is null)
+            _scrollAnchor?.RecordKeyboardScroll(e.Key);
     }
 
-    private void FollowOutput() => Dispatcher.BeginInvoke(
-        DispatcherPriority.Loaded,
-        () => ConversationScrollViewer.ScrollToEnd());
-
-    private void ConversationScrollViewer_OnScrollChanged(object sender, ScrollChangedEventArgs e)
+    private void OnConversationMouseDown(object sender, MouseButtonEventArgs e)
     {
-        _followOutput = IsAtEnd();
+        if (FindAncestor<ScrollBar>(e.OriginalSource as DependencyObject) is not null)
+            _scrollAnchor?.RecordScrollbarPointerDown();
     }
 
-    private bool IsAtEnd() => ConversationScrollViewer.ScrollableHeight
-        - ConversationScrollViewer.VerticalOffset <= 36;
+    private void OnConversationMouseUp(object sender, MouseButtonEventArgs e) =>
+        _scrollAnchor?.RecordScrollbarPointerUp();
+
+    private static T? FindAncestor<T>(DependencyObject? source) where T : DependencyObject
+    {
+        for (var current = source; current is not null;
+             current = current is FrameworkContentElement content
+                 ? content.Parent : VisualTreeHelper.GetParent(current))
+            if (current is T match) return match;
+        return null;
+    }
+
+    private void UpdateReturnButton()
+    {
+        if (_scrollAnchor is null) return;
+        ScrollToLatestButton.Visibility = _scrollAnchor.IsReturnAvailable
+            ? Visibility.Visible : Visibility.Collapsed;
+        UnseenContentDot.Visibility = _scrollAnchor.HasUnseenContent
+            ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ScrollToLatestButton_OnClick(object sender, RoutedEventArgs e) =>
+        _scrollAnchor?.ReturnToAnchor();
 
     private void ComposerTextBox_OnPreviewKeyDown(object sender, KeyEventArgs e)
     {

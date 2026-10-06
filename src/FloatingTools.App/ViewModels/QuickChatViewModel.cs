@@ -151,6 +151,8 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
     public IAsyncRelayCommand CommitAdditionalInstructionsCommand { get; }
 
     public event EventHandler? ScrollFollowRequested;
+    public event EventHandler? OwnMessageAccepted;
+    public event EventHandler? ScrollContextResetRequested;
 
     [RelayCommand]
     private void OpenSettings()
@@ -477,10 +479,14 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
             {
                 case QuickChatConversationChangeKind.Reset:
                     SynchronizeMessages();
+                    ScrollContextResetRequested?.Invoke(this, EventArgs.Empty);
                     break;
                 case QuickChatConversationChangeKind.MessageAdded:
                     if (args.Message is not null)
                     {
+                        if (args.Message.Role == QuickChatMessageRole.User
+                            && _pendingSendTransfer is not null)
+                            OwnMessageAccepted?.Invoke(this, EventArgs.Empty);
                         AddOrUpdateMessage(args.Message);
                         CompletePendingTransferIfAccepted(args.Message);
                         OnPropertyChanged(nameof(HasConversationContent));
