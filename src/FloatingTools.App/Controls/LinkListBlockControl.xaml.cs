@@ -93,6 +93,11 @@ public partial class LinkListBlockControl : UserControl
     public void FocusDraft() => Dispatcher.BeginInvoke(
         DispatcherPriority.Input, () => DraftToken.Focus());
 
+    private void AddLinkRow_OnPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        DraftToken.Focus();
+    }
+
     private void DraftToken_OnTextChanged(object sender, TextChangedEventArgs e) =>
         DraftToken.Width = Math.Clamp(24 + DraftToken.Text.Length * 7, 24, 240);
 

@@ -115,6 +115,7 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <ItemsControl x:Name="LinkItemsHost" Grid.Row="0"
                           HorizontalAlignment="Stretch"
@@ -141,17 +142,42 @@
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
-            <TextBox x:Name="DraftToken" Grid.Row="1"
-                     MinWidth="24" MaxWidth="240" Height="24"
-                     Margin="0,0,4,0" Padding="0,2"
-                     Background="White" Foreground="#FF202124" CaretBrush="#FF202124"
-                     FlowDirection="LeftToRight" TextAlignment="Left" HorizontalAlignment="Left"
-                     BorderThickness="0" FocusVisualStyle="{x:Null}"
-                     TextChanged="DraftToken_OnTextChanged"
-                     PreviewKeyDown="DraftToken_OnPreviewKeyDown" />
+            <Grid x:Name="AddLinkRow" Grid.Row="1" MinHeight="24" FlowDirection="LeftToRight"
+                  Background="Transparent"
+                  PreviewMouseLeftButtonDown="AddLinkRow_OnPreviewMouseLeftButtonDown">
+                <TextBox x:Name="DraftToken"
+                         MinWidth="24" MaxWidth="240" Height="24"
+                         Margin="0,0,4,0" Padding="0,2"
+                         Background="White" Foreground="#FF202124" CaretBrush="#FF202124"
+                         FlowDirection="LeftToRight" TextAlignment="Left" HorizontalAlignment="Left"
+                         BorderThickness="0" FocusVisualStyle="{x:Null}"
+                         TextChanged="DraftToken_OnTextChanged"
+                         PreviewKeyDown="DraftToken_OnPreviewKeyDown" />
+                <TextBlock x:Name="AddLinkHint" Text="Add link"
+                           Margin="4,0,0,0" VerticalAlignment="Center"
+                           HorizontalAlignment="Left" FlowDirection="LeftToRight"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                           FontSize="11" IsHitTestVisible="False">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding Text, ElementName=DraftToken}" Value="" />
+                                        <Condition Binding="{Binding IsFocused, ElementName=DraftToken}" Value="False" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+            <TextBlock x:Name="DraftError" Grid.Row="2" Margin="0,1,0,0"
+                       Foreground="{DynamicResource FloatingToolsBrushStatusError}"
+                       FontSize="11" Visibility="Collapsed" Text="Only HTTP/HTTPS links are supported." />
         </Grid>
-        <TextBlock x:Name="DraftError" Margin="16,30,16,0" Foreground="{DynamicResource FloatingToolsBrushStatusError}"
-                   FontSize="11" Visibility="Collapsed" Text="Only HTTP/HTTPS links are supported." />
 
     </Grid>
 </UserControl>

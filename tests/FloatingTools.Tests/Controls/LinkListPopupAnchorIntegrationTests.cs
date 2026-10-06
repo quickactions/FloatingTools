@@ -322,6 +322,167 @@ public sealed class LinkListPopupAnchorIntegrationTests
             Assert.Equal(HorizontalAlignment.Right, display.HorizontalAlignment);
         });
 
+    [Theory]
+    [InlineData(0, 300)]
+    [InlineData(1, 300)]
+    [InlineData(3, 300)]
+    [InlineData(1, 460)]
+    public void AddLinkRow_IsFullWidthAndFocusesTheExistingDraftOnFirstClick(
+        int linkCount, double surfaceWidth)
+        => RunSta(() =>
+        {
+            var fixture = CreateFixture();
+            SetLinkCount(fixture.Block, linkCount);
+            fixture.ClampSurface.Width = surfaceWidth;
+            using var view = new LinkView(fixture, surfaceWidth);
+            var row = FindDescendant<Grid>(fixture.Control, grid => grid.Name == "AddLinkRow")!;
+            var draft = FindDescendant<TextBox>(fixture.Control, box => box.Name == "DraftToken")!;
+            var hint = FindDescendant<TextBlock>(fixture.Control, text => text.Name == "AddLinkHint")!;
+            var items = FindDescendant<ItemsControl>(fixture.Control,
+                control => control.Name == "LinkItemsHost")!;
+
+            Assert.Equal(linkCount, fixture.Block.Items.Count);
+            Assert.Equal(items.ActualWidth, row.ActualWidth, 1);
+            Assert.True(row.ActualWidth > draft.ActualWidth * 4);
+            Assert.True(row.ActualHeight >= 24);
+            Assert.True(hint.IsVisible);
+            Assert.False(hint.IsHitTestVisible);
+            Assert.Equal(FlowDirection.LeftToRight, draft.FlowDirection);
+            Assert.Equal(FlowDirection.LeftToRight, hint.FlowDirection);
+            Assert.Equal(HorizontalAlignment.Left, draft.HorizontalAlignment);
+
+            // The original TextBox occupies the left edge. Its internal TextBoxView
+            // receives native mouse input, which RaiseEvent cannot reproduce here.
+            var leftHit = Assert.IsAssignableFrom<UIElement>(
+                row.InputHitTest(new Point(3, row.ActualHeight / 2)));
+            Assert.True(draft.IsAncestorOf(leftHit));
+
+            foreach (var x in new[] { row.ActualWidth / 2, row.ActualWidth - 3 })
+            {
+                Keyboard.ClearFocus();
+                view.ClearLogicalFocus();
+                view.Layout();
+                var target = Assert.IsAssignableFrom<UIElement>(
+                    row.InputHitTest(new Point(x, row.ActualHeight / 2)));
+                target.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,
+                    Environment.TickCount, MouseButton.Left)
+                {
+                    RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent
+                });
+                Assert.True(draft.IsFocused,
+                    $"x={x}, target={target.GetType().Name}, logical={view.FocusedElement?.GetType().Name ?? "null"}");
+                Assert.False(hint.IsVisible);
+            }
+
+            Keyboard.ClearFocus();
+            view.ClearLogicalFocus();
+            view.Layout();
+            Assert.True(hint.IsVisible);
+        });
+
+    [Fact]
+    public void AddLinkRow_TypingAndCommitKeepAnotherAddRowBelowSavedLink()
+        => RunSta(() =>
+        {
+            var fixture = CreateFixture();
+            fixture.Block.Items.Clear();
+            using var view = new LinkView(fixture);
+            var row = FindDescendant<Grid>(fixture.Control, grid => grid.Name == "AddLinkRow")!;
+            var draft = FindDescendant<TextBox>(fixture.Control, box => box.Name == "DraftToken")!;
+            var hint = FindDescendant<TextBlock>(fixture.Control, text => text.Name == "AddLinkHint")!;
+            row.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,
+                Environment.TickCount, MouseButton.Left)
+            {
+                RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent
+            });
+            Assert.True(draft.IsFocused);
+
+            draft.Text = "https://added.test";
+            Assert.False(hint.IsVisible);
+            draft.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+                PresentationSource.FromVisual(draft), Environment.TickCount, Key.Enter)
+            {
+                RoutedEvent = Keyboard.PreviewKeyDownEvent
+            });
+            view.Layout();
+
+            Assert.Equal("https://added.test", Assert.Single(fixture.Block.Items).Url);
+            Assert.Equal(string.Empty, draft.Text);
+            Assert.True(row.TranslatePoint(new Point(), fixture.Control).Y
+                > FindDescendant<TextBlock>(fixture.Control,
+                    text => ReferenceEquals(text.DataContext, fixture.Block.Items[0]))!
+                    .TranslatePoint(new Point(), fixture.Control).Y);
+            Keyboard.ClearFocus();
+            view.ClearLogicalFocus();
+            view.Layout();
+            Assert.True(hint.IsVisible);
+        });
+
+    [Fact]
+    public void ExistingHebrewLinkStillOpensActions_WhileAddRowStaysLtr()
+        => RunSta(() =>
+        {
+            var fixture = CreateFixture();
+            fixture.Block.Items[0].DisplayName = "מדריך WPF";
+            using var view = new LinkView(fixture);
+            var link = FindDescendant<TextBlock>(fixture.Control,
+                text => ReferenceEquals(text.DataContext, fixture.Block.Items[0]))!;
+            var row = FindDescendant<Grid>(fixture.Control, grid => grid.Name == "AddLinkRow")!;
+            var draft = FindDescendant<TextBox>(fixture.Control, box => box.Name == "DraftToken")!;
+            Assert.Equal(FlowDirection.RightToLeft, link.FlowDirection);
+            Assert.Equal(HorizontalAlignment.Right, link.HorizontalAlignment);
+            Assert.Equal(FlowDirection.LeftToRight, row.FlowDirection);
+
+            link.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,
+                Environment.TickCount, MouseButton.Left)
+            {
+                RoutedEvent = UIElement.MouseLeftButtonDownEvent
+            });
+            Assert.True(fixture.Control.PopupAnchorService.IsOpen);
+            fixture.Control.PopupAnchorService.Close();
+
+            row.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,
+                Environment.TickCount, MouseButton.Left)
+            {
+                RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent
+            });
+            Assert.True(draft.IsFocused);
+            Assert.False(fixture.Control.PopupAnchorService.IsOpen);
+        });
+
+    [Fact]
+    public void DraftError_DoesNotOverlapAddLinkHint()
+        => RunSta(() =>
+        {
+            var fixture = CreateFixture();
+            fixture.Block.Items.RemoveAt(1);
+            using var view = new LinkView(fixture);
+            var error = FindDescendant<TextBlock>(fixture.Control,
+                text => text.Name == "DraftError")!;
+            var hint = FindDescendant<TextBlock>(fixture.Control,
+                text => text.Name == "AddLinkHint")!;
+            error.Visibility = Visibility.Visible;
+            view.Layout();
+            var errorBounds = error.TransformToAncestor(fixture.Control)
+                .TransformBounds(new Rect(error.RenderSize));
+            var hintBounds = hint.TransformToAncestor(fixture.Control)
+                .TransformBounds(new Rect(hint.RenderSize));
+            Assert.False(errorBounds.IntersectsWith(hintBounds));
+        });
+
+    private static void SetLinkCount(LinkListNoteBlock block, int count)
+    {
+        while (block.Items.Count > count) block.Items.RemoveAt(block.Items.Count - 1);
+        while (block.Items.Count < count)
+        {
+            block.Items.Add(new NoteLinkItem
+            {
+                Url = $"https://extra-{block.Items.Count}.test",
+                DisplayName = $"Extra {block.Items.Count}"
+            });
+        }
+    }
+
     private static InkSide MeasureEditor(Fixture fixture, TextBox editor)
     {
         var content = fixture.HostFactory.Hosts[^1].Content!;
@@ -369,6 +530,10 @@ public sealed class LinkListPopupAnchorIntegrationTests
         }
 
         public void Layout() => _window.UpdateLayout();
+
+        public void ClearLogicalFocus() => FocusManager.SetFocusedElement(_window, _window);
+
+        public IInputElement? FocusedElement => FocusManager.GetFocusedElement(_window);
 
         public void Dispose() => _window.Close();
     }
