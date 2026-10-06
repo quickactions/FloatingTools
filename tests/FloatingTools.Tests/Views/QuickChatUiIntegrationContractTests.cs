@@ -383,9 +383,12 @@ public sealed class QuickChatUiIntegrationContractTests
             FindSourcePath("Views", "PanelWindow.xaml.cs"));
         var coordinatorCode = File.ReadAllText(
             FindSourcePath("Services", "WindowCoordinator.cs"));
+        var visibleSizeCode = File.ReadAllText(
+            FindSourcePath("Services", "PanelVisibleSizeCalculator.cs"));
 
         Assert.Contains("PanelWindow.PrepareVisibleLayout(", coordinatorCode);
-        Assert.Contains("PanelZoomCalculator.CalculateFixedHostLayout(", coordinatorCode);
+        Assert.Contains("PanelVisibleSizeCalculator.Calculate(", coordinatorCode);
+        Assert.Contains("PanelZoomCalculator.CalculateFixedHostLayout(", visibleSizeCode);
         Assert.DoesNotContain("QuickChatWindow", panelCode);
         Assert.DoesNotContain("ToolId.QuickChat", panelCode);
     }

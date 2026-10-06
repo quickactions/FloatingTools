@@ -13,6 +13,12 @@ public sealed class PanelZoomPlacementContractTests
         var panel = File.ReadAllText(FindSourcePath(
             "Views",
             "PanelWindow.xaml.cs"));
+        var visibleSize = File.ReadAllText(FindSourcePath(
+            "Services",
+            "PanelVisibleSizeCalculator.cs"));
+        var shortcut = File.ReadAllText(FindSourcePath(
+            "Services",
+            "DockShortcutPlacementCalculator.cs"));
         var placement = File.ReadAllText(FindSourcePath(
             "Platform",
             "Windows",
@@ -21,8 +27,11 @@ public sealed class PanelZoomPlacementContractTests
         Assert.Equal(
             1,
             CountOccurrences(
-                coordinator,
+                visibleSize,
                 "PanelZoomCalculator.CalculateFixedHostLayout("));
+        Assert.Equal(1, CountOccurrences(
+            coordinator, "PanelVisibleSizeCalculator.Calculate("));
+        Assert.Contains("PanelVisibleSizeCalculator.Calculate(", shortcut);
         Assert.Contains("PanelWindow.PrepareVisibleLayout(", coordinator);
         Assert.Contains("_placementService.PlaceConnectedWindows(", coordinator);
         Assert.DoesNotContain("PanelWindow.UpdateLayout();", coordinator);

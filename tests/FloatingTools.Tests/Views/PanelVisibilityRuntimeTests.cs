@@ -1531,6 +1531,128 @@ public sealed partial class PanelVisibilityRuntimeTests
             Assert.Equal("Keep this draft", harness.Translation.InputText);
         });
 
+    [Fact]
+    public void DockShortcut_PreservesOpenPanelAndClosedPanelOpensWithoutToolbarMove()
+        => WpfTestApplication.Run(() =>
+        {
+            using var harness = ShortcutHarness.Create(
+                ToolId.Translation, null, topDockLanguage: ApplicationLanguageMode.English);
+            harness.Translation.InputText = "Keep this draft";
+            var content = harness.Panel.FindName("TranslationTool");
+            var placementService = new WindowPlacementService(harness.Settings);
+            var handle = new WindowInteropHelper(harness.Toolbar).Handle;
+
+            harness.Toolbar.RequestDockShortcut(DockShortcutClick.Double);
+            DrainDispatcher();
+            Assert.Equal(DockSide.Left, harness.Settings.WindowPlacement!.DockSide);
+            Assert.True(harness.Panel.IsVisible);
+            Assert.Same(content, harness.Panel.FindName("TranslationTool"));
+            Assert.Equal("Keep this draft", harness.Translation.InputText);
+
+            harness.ClosePanel();
+            harness.Toolbar.RequestDockShortcut(DockShortcutClick.Double);
+            DrainDispatcher();
+            Assert.Equal(DockSide.Top, harness.Settings.WindowPlacement!.DockSide);
+            var closedBounds = placementService.GetWindowBounds(handle);
+            Assert.False(harness.Panel.IsVisible);
+
+            harness.ViewModel.SelectPanelSizeCommand.Execute(PanelSizePreset.Large);
+            DrainDispatcher();
+            var recenteredClosedBounds = placementService.GetWindowBounds(handle);
+            Assert.NotEqual(closedBounds.Left, recenteredClosedBounds.Left);
+
+            harness.ViewModel.SelectToolCommand.Execute(ToolId.Translation);
+            DrainDispatcher();
+            Assert.Equal(recenteredClosedBounds, placementService.GetWindowBounds(handle));
+            Assert.True(harness.Panel.IsVisible);
+            Assert.Equal("Keep this draft", harness.Translation.InputText);
+        });
+
+    [Fact]
+    public void DockShortcut_PresetRecentersButZoomAndManualPlacementDoNot()
+        => WpfTestApplication.Run(() =>
+        {
+            using var harness = ShortcutHarness.Create(
+                ToolId.Translation, null, topDockLanguage: ApplicationLanguageMode.English);
+            var service = new WindowPlacementService(harness.Settings);
+            var handle = new WindowInteropHelper(harness.Toolbar).Handle;
+            harness.Toolbar.RequestDockShortcut(DockShortcutClick.Double);
+            DrainDispatcher();
+            var standard = service.GetWindowBounds(handle);
+
+            harness.ViewModel.SelectPanelSizeCommand.Execute(PanelSizePreset.Large);
+            DrainDispatcher();
+            var large = service.GetWindowBounds(handle);
+            Assert.NotEqual(standard.Top, large.Top);
+
+            harness.ViewModel.ZoomOutCommand.Execute(null);
+            DrainDispatcher();
+            Assert.Equal(large.Top, service.GetWindowBounds(handle).Top);
+
+            var monitor = WindowPlacementCalculator.SelectMonitor(
+                large, service.GetMonitors());
+            service.MoveWindow(handle, monitor.WorkArea.Left,
+                monitor.WorkArea.Top + 180);
+            var manual = service.GetWindowBounds(handle);
+            harness.ViewModel.SelectPanelSizeCommand.Execute(PanelSizePreset.Standard);
+            DrainDispatcher();
+            Assert.Equal(manual.Top, service.GetWindowBounds(handle).Top);
+        });
+
+    [Fact]
+    public void DockShortcut_TopLanguageChangeRecentersAndToolMenuRestores()
+        => WpfTestApplication.Run(() =>
+        {
+            using var harness = ShortcutHarness.Create(
+                ToolId.Translation, null, topDockLanguage: ApplicationLanguageMode.English);
+            var service = new WindowPlacementService(harness.Settings);
+            var handle = new WindowInteropHelper(harness.Toolbar).Handle;
+            harness.Toolbar.RequestDockShortcut(DockShortcutClick.Triple);
+            DrainDispatcher();
+            Assert.Equal(DockSide.Right, harness.Settings.WindowPlacement!.DockSide);
+            harness.Toolbar.RequestDockShortcut(DockShortcutClick.Double);
+            DrainDispatcher();
+            Assert.Equal(DockSide.Top, harness.Settings.WindowPlacement!.DockSide);
+            var english = service.GetWindowBounds(handle);
+
+            harness.Settings.ApplicationLanguage = ApplicationLanguageMode.Hebrew;
+            harness.Coordinator.RefreshTopOpeningDirection();
+            DrainDispatcher();
+            Assert.Equal(TopOpeningDirection.Left,
+                harness.Settings.WindowPlacement!.TopOpeningDirection);
+            Assert.NotEqual(english.Left, service.GetWindowBounds(handle).Left);
+
+            harness.ViewModel.ToggleToolMenuCommand.Execute(null);
+            DrainDispatcher();
+            Assert.True(harness.Toolbar.IsToolStripExpanded);
+            harness.Toolbar.RequestDockShortcut(DockShortcutClick.Double);
+            DrainDispatcher();
+            Assert.Equal(DockSide.Right, harness.Settings.WindowPlacement!.DockSide);
+            Assert.Equal(PanelState.ToolMenu, harness.ViewModel.PanelState);
+            Assert.True(harness.Toolbar.IsToolStripExpanded);
+        });
+
+    [Fact]
+    public void ManualTopPlacement_IsNotRecenteredByLanguageChange()
+        => WpfTestApplication.Run(() =>
+        {
+            using var harness = ShortcutHarness.Create(
+                ToolId.Translation, null, topDockLanguage: ApplicationLanguageMode.English);
+            var service = new WindowPlacementService(harness.Settings);
+            var handle = new WindowInteropHelper(harness.Toolbar).Handle;
+            var monitor = service.GetMonitors().First(candidate => candidate.IsPrimary);
+            service.MoveWindow(handle, monitor.WorkArea.Left + 800, monitor.WorkArea.Top);
+            var manual = service.GetWindowBounds(handle);
+
+            harness.Settings.ApplicationLanguage = ApplicationLanguageMode.Hebrew;
+            harness.Coordinator.RefreshTopOpeningDirection();
+            DrainDispatcher();
+
+            Assert.Equal(manual.Left, service.GetWindowBounds(handle).Left);
+            Assert.Equal(TopOpeningDirection.Left,
+                harness.Settings.WindowPlacement!.TopOpeningDirection);
+        });
+
     private sealed class ShortcutHarness : IDisposable
     {
         private readonly string _settingsPath;

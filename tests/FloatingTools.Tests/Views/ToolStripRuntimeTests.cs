@@ -239,7 +239,7 @@ public sealed partial class ToolStripRuntimeTests
     [InlineData(ApplicationLanguageMode.English, "he-IL", DockSide.Left)]
     [InlineData(ApplicationLanguageMode.System, "he-IL", DockSide.Right)]
     [InlineData(ApplicationLanguageMode.System, "en-US", DockSide.Left)]
-    public void MainDoubleClick_ResetsDockWithoutDispatchingPendingSingleClick(
+    public void MainDoubleClick_DefersOneDockRequestWithoutDispatchingPendingSingleClick(
         ApplicationLanguageMode language, string culture, DockSide expectedSide)
         => WpfTestApplication.Run(() =>
         {
@@ -253,37 +253,71 @@ public sealed partial class ToolStripRuntimeTests
             var panelState = viewModel.PanelState;
             var requests = 0;
             toolbar.TranslationRequested += (_, _) => requests++;
+            var dockRequests = new List<DockShortcutClick>();
+            toolbar.DockShortcutRequested += dockRequests.Add;
 
             Click((Button)toolbar.FindName("MainTileButton"));
             Assert.Equal(0, requests);
             DoubleClick((Button)toolbar.FindName("MainTileButton"));
+            Click((Button)toolbar.FindName("MainTileButton")); // ButtonBase release of press #2.
+            Assert.Empty(dockRequests);
             toolbar.CompletePendingMainClick();
 
-            var result = fixture.Settings.WindowPlacement!;
-            var bounds = fixture.Placement.GetWindowBounds(
-                new WindowInteropHelper(toolbar).Handle);
-            var monitor = WindowPlacementCalculator.SelectMonitor(bounds,
-                fixture.Placement.GetMonitors());
-            Assert.Equal(expectedSide, result.DockSide);
-            Assert.Equal(monitor.MonitorId, result.MonitorId);
-            Assert.Equal(expectedSide == DockSide.Right
-                    ? monitor.WorkArea.Right : monitor.WorkArea.Left,
-                expectedSide == DockSide.Right ? bounds.Right : bounds.Left);
-            Assert.InRange(Math.Abs((bounds.Top + bounds.Bottom) / 2.0
-                - (monitor.WorkArea.Top + monitor.WorkArea.Bottom) / 2.0), 0, 1);
-            Assert.Equal((80d, 48d), (toolbar.Width, toolbar.Height));
-            Assert.Equal(result, fixture.SettingsStore.Load().WindowPlacement);
+            Assert.Equal([DockShortcutClick.Double], dockRequests);
+            Assert.Equal(expectedSide, DockShortcutPlacementCalculator.Destination(
+                DockSide.Top, DockShortcutClick.Double,
+                fixture.Placement.ResolveTopOpeningDirection()));
+            Assert.Equal(DockSide.Top, fixture.Settings.WindowPlacement!.DockSide);
             Assert.Equal(selectedTool, viewModel.ActiveTool);
             Assert.Equal(panelState, viewModel.PanelState);
             Assert.Equal(0, requests);
 
-            var resetCount = 0;
-            toolbar.DefaultPlacementReset += (_, _) => resetCount++;
             DoubleClick((Button)toolbar.FindName("NotesTileButton"));
             toolbar.CompletePendingMainClick();
             Assert.Equal(0, requests);
-            Assert.Equal(0, resetCount);
-            Assert.Equal(expectedSide, fixture.Settings.WindowPlacement!.DockSide);
+            Assert.Single(dockRequests);
+        });
+
+    [Fact]
+    public void MainTripleClick_DispatchesOnceWithoutIntermediateDoubleOrFourthAction()
+        => WpfTestApplication.Run(() =>
+        {
+            using var fixture = new Fixture(DockSide.Left);
+            var toolbar = fixture.Toolbar;
+            toolbar.Show();
+            var main = (Button)toolbar.FindName("MainTileButton");
+            var dockRequests = new List<DockShortcutClick>();
+            var singleRequests = 0;
+            toolbar.DockShortcutRequested += dockRequests.Add;
+            toolbar.TranslationRequested += (_, _) => singleRequests++;
+
+            Click(main);
+            DoubleClick(main);
+            Click(main); // ButtonBase release of press #2.
+            Assert.Empty(dockRequests);
+            MultiClick(main, 3);
+            Assert.Equal([DockShortcutClick.Triple], dockRequests);
+            toolbar.CompletePendingMainClick();
+            MultiClick(main, 4);
+            Assert.Single(dockRequests);
+            Assert.Equal(0, singleRequests);
+        });
+
+    [Fact]
+    public void MinimizingForCapture_CancelsPendingMainClick()
+        => WpfTestApplication.Run(() =>
+        {
+            using var fixture = new Fixture(DockSide.Left);
+            var toolbar = fixture.Toolbar;
+            toolbar.Show();
+            var requests = 0;
+            toolbar.TranslationRequested += (_, _) => requests++;
+            Click((Button)toolbar.FindName("MainTileButton"));
+
+            toolbar.MinimizeUi();
+            toolbar.CompletePendingMainClick();
+
+            Assert.Equal(0, requests);
         });
 
     [Theory]
@@ -561,6 +595,9 @@ public sealed partial class ToolStripRuntimeTests
         button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
 
     private static void DoubleClick(Button button)
+        => MultiClick(button, 2);
+
+    private static void MultiClick(Button button, int clickCount)
     {
         var args = new MouseButtonEventArgs(Mouse.PrimaryDevice,
             Environment.TickCount, MouseButton.Left)
@@ -568,7 +605,7 @@ public sealed partial class ToolStripRuntimeTests
             RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent
         };
         typeof(MouseButtonEventArgs).GetProperty(nameof(MouseButtonEventArgs.ClickCount))!
-            .SetValue(args, 2);
+            .SetValue(args, clickCount);
         button.RaiseEvent(args);
     }
 

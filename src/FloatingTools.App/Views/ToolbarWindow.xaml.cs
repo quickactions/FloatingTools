@@ -32,13 +32,14 @@ public partial class ToolbarWindow : Window
     private readonly ToolTip _transientStatusToolTip;
     private readonly TextBlock _transientStatusText;
     private DispatcherTimer? _transientStatusTimer;
-    private DispatcherTimer? _mainClickTimer;
+    private readonly MainClickSequence _mainClickSequence;
     private long _transientStatusGeneration;
 
     private IntPtr _windowHandle;
     private PixelPoint _pointerAtDragStart;
     private PixelRect _windowAtDragStart;
     private bool _pointerIsDown;
+    private bool _suppressNextMainClick;
     private bool _isDragging;
     private bool _sourceInitialized;
     private BlockEdge? _panelConnectedEdge;
@@ -114,6 +115,7 @@ public partial class ToolbarWindow : Window
     public void MinimizeUi()
     {
         if (_closed || WindowState == WindowState.Minimized) return;
+        CancelPendingMainClick();
         DismissTransientStatus();
         CompletePendingDrag();
         _visibilityTransition = true;
@@ -197,6 +199,8 @@ public partial class ToolbarWindow : Window
 
     public event EventHandler? DefaultPlacementReset;
 
+    internal event Action<DockShortcutClick>? DockShortcutRequested;
+
     internal void RefreshTopOpeningDirection(TopOpeningDirection previousOpening)
     {
         if (_settings.WindowPlacement?.DockSide != DockSide.Top) return;
@@ -239,6 +243,18 @@ public partial class ToolbarWindow : Window
             ?? throw new ArgumentNullException(nameof(settingsService));
         _settings = settings
             ?? throw new ArgumentNullException(nameof(settings));
+        _mainClickSequence = new MainClickSequence(
+            new DispatcherMainClickTimer(Dispatcher),
+            TimeSpan.FromMilliseconds(GetDoubleClickTime()),
+            action =>
+            {
+                if (_closed || _shutdownStarted) return;
+                if (action == MainClickAction.Single)
+                    TranslationRequested?.Invoke(this, EventArgs.Empty);
+                else if (CanUseNormalPlacement && !_isDragging)
+                    RequestDockShortcut(action == MainClickAction.Double
+                        ? DockShortcutClick.Double : DockShortcutClick.Triple);
+            });
         DataContextChanged += OnToolbarDataContextChanged;
         ObserveConnectorState();
 
@@ -360,7 +376,25 @@ public partial class ToolbarWindow : Window
     {
         if (e.ClickCount >= 2 && e.ChangedButton == MouseButton.Left && !_isDragging)
         {
-            HandleMainDoubleClick();
+            if (e.ClickCount == 2)
+            {
+                HandleMainDoubleClick();
+                _suppressNextMainClick = true;
+                if (CanUseNormalPlacement)
+                {
+                    _pointerIsDown = true;
+                    _pointerAtDragStart = _placementService.GetCursorPosition();
+                    _windowAtDragStart = _placementService.GetWindowBounds(_windowHandle);
+                }
+                // Let ButtonBase capture the mouse so a drag begun on press #2
+                // continues after the pointer leaves the tile.
+                return;
+            }
+            else if (e.ClickCount == 3)
+            {
+                _pointerIsDown = false;
+                _mainClickSequence.ThirdPress();
+            }
             e.Handled = true;
             return;
         }
@@ -424,6 +458,7 @@ public partial class ToolbarWindow : Window
     private void BeginToolbarDrag()
     {
         CancelPendingMainClick();
+        _suppressNextMainClick = false;
         SetToolStripExpanded(false, notifyPlacement: false);
         _windowAtDragStart = _placementService.GetWindowBounds(_windowHandle);
         _isDragging = true;
@@ -512,6 +547,16 @@ public partial class ToolbarWindow : Window
         return _settings.WindowPlacement!;
     }
 
+    internal void PlanDockShortcut(DockShortcutPlacement shortcut)
+    {
+        _settings.WindowPlacement = shortcut.Placement;
+        _pendingDockTarget = new ToolbarDockTarget(
+            shortcut.Placement, shortcut.Placement, shortcut.ToolbarBounds);
+    }
+
+    internal void RequestDockShortcut(DockShortcutClick click) =>
+        DockShortcutRequested?.Invoke(click);
+
     /// <summary>
     /// Resolves the nearest dock and its final native bounds for the destination dock
     /// size, without moving or resizing the window.
@@ -594,35 +639,48 @@ public partial class ToolbarWindow : Window
 
     private void MainTileButton_OnClick(object sender, RoutedEventArgs e)
     {
-        CancelPendingMainClick();
-        var timer = new DispatcherTimer(DispatcherPriority.Background)
+        if (_suppressNextMainClick)
         {
-            Interval = TimeSpan.FromMilliseconds(GetDoubleClickTime())
-        };
-        timer.Tick += (_, _) => CompletePendingMainClick();
-        _mainClickTimer = timer;
-        timer.Start();
+            _suppressNextMainClick = false;
+            return;
+        }
+        _mainClickSequence.FirstClick();
     }
 
-    internal void CompletePendingMainClick()
-    {
-        if (_mainClickTimer is null) return;
-        CancelPendingMainClick();
-        TranslationRequested?.Invoke(this, EventArgs.Empty);
-    }
+    internal void CompletePendingMainClick() => _mainClickSequence.Expire();
 
     internal void HandleMainDoubleClick()
     {
-        CancelPendingMainClick();
-        _pointerIsDown = false;
-        if (CanUseNormalPlacement && !_isDragging)
-            ResetToLanguageDefaultDock();
+        _mainClickSequence.SecondPress();
     }
 
     private void CancelPendingMainClick()
     {
-        _mainClickTimer?.Stop();
-        _mainClickTimer = null;
+        _mainClickSequence.Cancel();
+        _suppressNextMainClick = false;
+    }
+
+    private sealed class DispatcherMainClickTimer(Dispatcher dispatcher) : IMainClickTimer
+    {
+        private DispatcherTimer? _timer;
+
+        public void Start(TimeSpan interval, Action onElapsed)
+        {
+            Cancel();
+            var timer = new DispatcherTimer(DispatcherPriority.Background, dispatcher)
+            {
+                Interval = interval
+            };
+            timer.Tick += (_, _) => onElapsed();
+            _timer = timer;
+            timer.Start();
+        }
+
+        public void Cancel()
+        {
+            _timer?.Stop();
+            _timer = null;
+        }
     }
 
     internal WindowPlacement? ResetToLanguageDefaultDock()

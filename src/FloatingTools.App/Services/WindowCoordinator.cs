@@ -45,6 +45,7 @@ public sealed class WindowCoordinator
     private string? _pendingCaptureStatus;
     private bool _openTranslationAfterHiddenCapture;
     private DispatcherOperation? _pendingSettingsSave;
+    private bool _skipPresetZoomLayoutRefresh;
     private bool IsStopping => _isClosing || _exitRequested;
 
     public WindowCoordinator(
@@ -130,6 +131,7 @@ public sealed class WindowCoordinator
         ToolbarWindow.DragStarted += OnToolbarDragStarted;
         ToolbarWindow.DragCompleted += OnToolbarDragCompleted;
         ToolbarWindow.DefaultPlacementReset += OnToolbarDefaultPlacementReset;
+        ToolbarWindow.DockShortcutRequested += OnDockShortcutRequested;
         ToolbarWindow.Closing += OnToolbarWindowClosing;
         ToolbarWindow.Closed += OnToolbarWindowClosed;
         ToolbarWindow.NormalPlacementReady += OnToolbarNormalPlacementReady;
@@ -145,13 +147,22 @@ public sealed class WindowCoordinator
         var opening = _placementService.ResolveTopOpeningDirection();
         if (placement.TopOpeningDirection == opening) return;
 
+        var recenter = placement.DockSide == DockSide.Top
+            && IsAtShortcutPosition(placement.TopOpeningDirection,
+                _viewModel.ActiveToolPanelSize, _viewModel.PanelZoomPercentage);
         _settings.WindowPlacement = placement with { TopOpeningDirection = opening };
-        _settingsService.Save(_settings);
+        ScheduleSettingsSave();
         if (placement.DockSide != DockSide.Top || _panelDragSession.IsDragActive
             || _captureSuspended || _visibilitySession.IsHidden
             || !ToolbarWindow.CanUseNormalPlacement)
             return;
 
+        if (recenter)
+        {
+            ApplyShortcutPlacement(DockSide.Top, opening,
+                _viewModel.ActiveToolPanelSize, _viewModel.PanelZoomPercentage);
+            return;
+        }
         ToolbarWindow.RefreshTopOpeningDirection(placement.TopOpeningDirection);
         if (_viewModel.PanelState != PanelState.Closed) ShowPanel();
     }
@@ -271,23 +282,18 @@ public sealed class WindowCoordinator
             ?? WindowPlacementCalculator.ChooseNearestDockSide(
                 toolbarBounds,
                 monitor.WorkArea);
-        var scale = double.IsFinite(monitor.DpiScale) && monitor.DpiScale > 0
-            ? monitor.DpiScale
-            : 1;
-
-        var maximumPanelWidthPixels = Math.Max(1,
-            monitor.WorkArea.Width - (dockSide == DockSide.Top ? toolbarBounds.Width : 0));
-        var availableWidthDip = maximumPanelWidthPixels / scale;
-        var maximumPanelHeightPixels = Math.Max(
-            1,
-            monitor.WorkArea.Height - (dockSide == DockSide.Top ? 0 : toolbarBounds.Height));
-        var maximumPanelHeightDip = maximumPanelHeightPixels / scale;
-        var fixedHostLayout = PanelZoomCalculator.CalculateFixedHostLayout(
+        var size = PanelVisibleSizeCalculator.Calculate(
             _viewModel.ActiveToolPanelSize,
             _viewModel.PanelZoomPercentage,
-            availableWidthDip,
-            maximumPanelHeightDip,
-            dockSide);
+            monitor,
+            dockSide,
+            toolbarBounds.Width,
+            toolbarBounds.Height);
+        var scale = double.IsFinite(monitor.DpiScale) && monitor.DpiScale > 0
+            ? monitor.DpiScale : 1;
+        var availableWidthDip = size.AvailableWidthDip;
+        var maximumPanelHeightDip = size.AvailableHeightDip;
+        var fixedHostLayout = size.FixedHostLayout;
         var zoomLayout = fixedHostLayout.VisibleLayout;
 
         _viewModel.UpdateZoomContext(
@@ -326,18 +332,22 @@ public sealed class WindowCoordinator
         var hostSize = _viewModel.PanelState == PanelState.ToolMenu
             ? toolMenuSize
             : fixedHostLayout.HostLayout.WindowSize;
-        var visiblePanelWidthPixels = Math.Min(
-            maximumPanelWidthPixels,
-            PanelZoomCalculator.ToPhysicalPixels(visiblePanelSize.Width, scale));
-        var visiblePanelHeightPixels = Math.Min(
-            maximumPanelHeightPixels,
-            PanelZoomCalculator.ToPhysicalPixels(visiblePanelSize.Height, scale));
-        var hostWidthPixels = Math.Min(
-            maximumPanelWidthPixels,
-            PanelZoomCalculator.ToPhysicalPixels(hostSize.Width, scale));
-        var hostHeightPixels = Math.Min(
-            maximumPanelHeightPixels,
-            PanelZoomCalculator.ToPhysicalPixels(hostSize.Height, scale));
+        var visiblePanelWidthPixels = _viewModel.PanelState == PanelState.ToolMenu
+            ? Math.Min(size.MaximumWidthPixels,
+                PanelZoomCalculator.ToPhysicalPixels(visiblePanelSize.Width, scale))
+            : size.VisibleWidthPixels;
+        var visiblePanelHeightPixels = _viewModel.PanelState == PanelState.ToolMenu
+            ? Math.Min(size.MaximumHeightPixels,
+                PanelZoomCalculator.ToPhysicalPixels(visiblePanelSize.Height, scale))
+            : size.VisibleHeightPixels;
+        var hostWidthPixels = _viewModel.PanelState == PanelState.ToolMenu
+            ? Math.Min(size.MaximumWidthPixels,
+                PanelZoomCalculator.ToPhysicalPixels(hostSize.Width, scale))
+            : size.HostWidthPixels;
+        var hostHeightPixels = _viewModel.PanelState == PanelState.ToolMenu
+            ? Math.Min(size.MaximumHeightPixels,
+                PanelZoomCalculator.ToPhysicalPixels(hostSize.Height, scale))
+            : size.HostHeightPixels;
 
         var topOpeningDirection = _settings.WindowPlacement?.TopOpeningDirection
             ?? TopOpeningDirection.Right;
@@ -880,6 +890,64 @@ public sealed class WindowCoordinator
             ShowPanel();
     }
 
+    private void OnDockShortcutRequested(DockShortcutClick click)
+    {
+        if (IsStopping || _panelDragSession.IsDragActive || _captureSuspended
+            || _visibilitySession.IsHidden || !ToolbarWindow.CanUseNormalPlacement)
+            return;
+        var current = _settings.WindowPlacement?.DockSide ?? DockSide.Right;
+        var opening = _placementService.ResolveTopOpeningDirection();
+        var destination = DockShortcutPlacementCalculator.Destination(
+            current, click, opening);
+        ApplyShortcutPlacement(destination, opening,
+            _viewModel.ActiveToolPanelSize, _viewModel.PanelZoomPercentage);
+    }
+
+    private void ApplyShortcutPlacement(
+        DockSide destination,
+        TopOpeningDirection opening,
+        PanelSizePreset preset,
+        double zoomPercentage)
+    {
+        var toolbarHandle = new WindowInteropHelper(ToolbarWindow).Handle;
+        var before = _placementService.GetWindowBounds(toolbarHandle);
+        var monitor = WindowPlacementCalculator.SelectMonitor(
+            before, _placementService.GetMonitors());
+        OnToolbarDragStarted(this, EventArgs.Empty);
+        try
+        {
+            ToolbarWindow.SetToolPanelVisible(false);
+            var shortcut = DockShortcutPlacementCalculator.Calculate(
+                destination, opening, monitor, preset, zoomPercentage);
+            ToolbarWindow.PlanDockShortcut(shortcut);
+            if (_viewModel.PanelState == PanelState.Closed)
+                ToolbarWindow.ApplyPendingDockTarget();
+        }
+        finally
+        {
+            OnToolbarDragCompleted(this, EventArgs.Empty);
+        }
+    }
+
+    private bool IsAtShortcutPosition(
+        TopOpeningDirection opening,
+        PanelSizePreset preset,
+        double zoomPercentage)
+    {
+        if (!ToolbarWindow.CanUseNormalPlacement || ToolbarWindow.IsToolStripExpanded
+            || _settings.WindowPlacement is not { } placement)
+            return false;
+        var toolbarHandle = new WindowInteropHelper(ToolbarWindow).Handle;
+        var bounds = _placementService.GetWindowBounds(toolbarHandle);
+        var monitor = WindowPlacementCalculator.SelectMonitor(
+            bounds, _placementService.GetMonitors());
+        return string.Equals(placement.MonitorId, monitor.MonitorId,
+                   StringComparison.OrdinalIgnoreCase)
+               && DockShortcutPlacementCalculator.Matches(
+                   bounds, placement.DockSide, opening, monitor,
+                   preset, zoomPercentage);
+    }
+
     private async void OnViewModelPropertyChanged(
         object? sender,
         PropertyChangedEventArgs e)
@@ -907,11 +975,27 @@ public sealed class WindowCoordinator
 
         if (e.PropertyName == nameof(FloatingToolbarViewModel.ActiveToolPanelSize))
         {
+            var oldPreset = _settings.ActiveToolPanelSize;
+            var oldZoom = oldPreset == PanelSizePreset.Large
+                ? _viewModel.LargePanelZoomPercentage
+                : _viewModel.StandardPanelZoomPercentage;
+            var recenter = IsAtShortcutPosition(
+                _settings.WindowPlacement?.TopOpeningDirection ?? TopOpeningDirection.Right,
+                oldPreset, oldZoom);
             _settings.ActiveToolPanelSize = _viewModel.ActiveToolPanelSize;
-
-            if (_viewModel.PanelState is
-                    PanelState.ActiveTool or PanelState.ApplicationSettings
-                && !_panelDragSession.IsDragActive)
+            _skipPresetZoomLayoutRefresh = true;
+            if (recenter && _settings.WindowPlacement is { } placement
+                && !_panelDragSession.IsDragActive && !_captureSuspended
+                && !_visibilitySession.IsHidden && !IsStopping)
+            {
+                ApplyShortcutPlacement(placement.DockSide,
+                    placement.TopOpeningDirection,
+                    _viewModel.ActiveToolPanelSize,
+                    _viewModel.PanelZoomPercentage);
+            }
+            else if (_viewModel.PanelState is
+                         PanelState.ActiveTool or PanelState.ApplicationSettings
+                     && !_panelDragSession.IsDragActive)
             {
                 ShowPanel();
             }
@@ -927,7 +1011,9 @@ public sealed class WindowCoordinator
             _settings.LargePanelZoomPercentage =
                 _viewModel.LargePanelZoomPercentage;
 
-            if (_viewModel.PanelState is
+            var skipRefresh = _skipPresetZoomLayoutRefresh;
+            _skipPresetZoomLayoutRefresh = false;
+            if (!skipRefresh && _viewModel.PanelState is
                     PanelState.ActiveTool or PanelState.ApplicationSettings
                 && !_panelDragSession.IsDragActive)
             {
@@ -1005,6 +1091,7 @@ public sealed class WindowCoordinator
         ToolbarWindow.DragStarted -= OnToolbarDragStarted;
         ToolbarWindow.DragCompleted -= OnToolbarDragCompleted;
         ToolbarWindow.DefaultPlacementReset -= OnToolbarDefaultPlacementReset;
+        ToolbarWindow.DockShortcutRequested -= OnDockShortcutRequested;
         ToolbarWindow.Closing -= OnToolbarWindowClosing;
         ToolbarWindow.Closed -= OnToolbarWindowClosed;
         ToolbarWindow.NormalPlacementReady -= OnToolbarNormalPlacementReady;
