@@ -134,7 +134,7 @@ public sealed class ActiveNoteEditorTests
         Assert.Same(target, result.FocusTarget);
         Assert.Equal("image.png", result.ImageBlock.AssetFileName);
         Assert.Equal("C:\\assets\\image.png", result.ImageBlock.AssetPath);
-        Assert.Equal(300, result.ImageBlock.DisplayWidth);
+        Assert.Equal(640, result.ImageBlock.DisplayWidth);
         Assert.Equal(2, result.ImageBlock.AspectRatio);
         Assert.Empty(target.Text);
         Assert.Empty(result.FocusTarget.Text);
@@ -162,7 +162,7 @@ public sealed class ActiveNoteEditorTests
             note,
             links,
             new ImageBlockData("inserted.png", "C:\\assets\\inserted.png", 200, 100),
-            400,
+            100,
             30);
 
         Assert.NotNull(result);
@@ -170,6 +170,7 @@ public sealed class ActiveNoteEditorTests
             [first, links, result.ImageBlock, selected, last],
             note.Blocks);
         Assert.Same(last, result.FocusTarget);
+        Assert.Equal(200, result.ImageBlock.DisplayWidth);
         Assert.Same(selected, _editor.SelectedImageBlock);
         Assert.True(selected.IsSelected);
         Assert.True(_editor.TryPopUndoSnapshot(note, out var snapshot));

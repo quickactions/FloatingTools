@@ -23,7 +23,8 @@ public sealed class RichNotesViewModelTests
         var image = Assert.IsType<ImageNoteBlock>(viewModel.ActiveBlocks[1]);
         Assert.Equal("after", Assert.IsType<TextNoteBlock>(viewModel.ActiveBlocks[2]).Text);
         Assert.Same(next, viewModel.ActiveBlocks[2]);
-        Assert.Equal(300, image.DisplayWidth);
+        Assert.Equal(640, image.DisplayWidth);
+        Assert.Equal(640, Assert.Single(store.State.Notes).Blocks.OfType<ImageNoteBlock>().Single().DisplayWidth);
         Assert.Collection(Assert.Single(store.State.Notes).Blocks,
             block => Assert.IsType<TextNoteBlock>(block),
             block => Assert.IsType<ImageNoteBlock>(block),
@@ -73,13 +74,13 @@ public sealed class RichNotesViewModelTests
     }
 
     [Fact]
-    public async Task OversizedImage_IsFittedWithoutUpscalingSmallImages()
+    public async Task NewImages_RetainNaturalWidthWithoutUpscalingSmallImages()
     {
         var largeStore = new FakeImageStore(800, 400);
         var (largeVm, _, _) = await CreateAsync(largeStore);
         await largeVm.InsertClipboardImageAsync(
             Assert.IsType<TextNoteBlock>(largeVm.ActiveBlocks[0]), 0, 0, [1], 280);
-        Assert.Equal(280, largeVm.ActiveBlocks.OfType<ImageNoteBlock>().Single().DisplayWidth);
+        Assert.Equal(800, largeVm.ActiveBlocks.OfType<ImageNoteBlock>().Single().DisplayWidth);
 
         var smallStore = new FakeImageStore(120, 60);
         var (smallVm, _, _) = await CreateAsync(smallStore);
@@ -122,7 +123,7 @@ public sealed class RichNotesViewModelTests
 
         await viewModel.UndoDocumentOperationAsync();
 
-        Assert.Equal(350,
+        Assert.Equal(400,
             viewModel.ActiveBlocks.OfType<ImageNoteBlock>().Single().DisplayWidth);
     }
 

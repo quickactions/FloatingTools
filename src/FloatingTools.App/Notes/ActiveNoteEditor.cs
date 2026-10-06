@@ -26,7 +26,6 @@ public sealed class ActiveNoteEditor
     }
 
     private const double MinimumImageWidth = 60;
-    private const double DefaultAvailableImageWidth = 560;
     private readonly TimeSpan _debounceDelay;
     private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync;
     private readonly HashSet<NoteDocument> _subscribedNotes = [];
@@ -288,7 +287,7 @@ public sealed class ActiveNoteEditor
                 consumedSplitBoundary = true;
             }
         }
-        var imageBlock = CreateImageBlock(image, availableWidth);
+        var imageBlock = CreateImageBlock(image);
         var focusTarget = target;
         var index = note.Blocks.IndexOf(target);
         var evictedAssets = PushUndoSnapshot(note, maximumUndoOperations);
@@ -330,7 +329,7 @@ public sealed class ActiveNoteEditor
     {
         if (!TryGetOwner(target, out var owner) || !ReferenceEquals(owner, note)) return null;
 
-        var imageBlock = CreateImageBlock(image, availableWidth);
+        var imageBlock = CreateImageBlock(image);
         var index = note.Blocks.IndexOf(target);
         var evictedAssets = PushUndoSnapshot(note, maximumUndoOperations);
         using (SuppressChangeTracking())
@@ -606,18 +605,15 @@ public sealed class ActiveNoteEditor
         return Math.Clamp(requestedWidth, MinimumImageWidth, maximum);
     }
 
-    private static ImageNoteBlock CreateImageBlock(ImageBlockData image, double availableWidth)
+    private static ImageNoteBlock CreateImageBlock(ImageBlockData image)
     {
-        var safeAvailableWidth = double.IsFinite(availableWidth) && availableWidth > 0
-            ? availableWidth
-            : DefaultAvailableImageWidth;
         return new ImageNoteBlock
         {
             AssetFileName = image.AssetFileName,
             AssetPath = image.AssetPath,
             NaturalWidth = image.NaturalWidth,
             NaturalHeight = image.NaturalHeight,
-            DisplayWidth = Math.Min(image.NaturalWidth, safeAvailableWidth)
+            DisplayWidth = image.NaturalWidth
         };
     }
 
