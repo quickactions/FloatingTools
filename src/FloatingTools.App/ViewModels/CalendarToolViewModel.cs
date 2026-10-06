@@ -34,7 +34,7 @@ public partial class CalendarToolViewModel : ObservableObject
     private bool _isHeaderExpanded;
 
     [ObservableProperty]
-    private bool _isDayPanelExpanded = true;
+    private bool _isDayPanelExpanded;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsCalendarPage))]

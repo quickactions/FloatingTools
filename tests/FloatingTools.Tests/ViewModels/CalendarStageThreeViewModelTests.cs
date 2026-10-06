@@ -260,6 +260,7 @@ public sealed class CalendarStageThreeViewModelTests
 
         Assert.Equal(input, fixture.ViewModel.SearchText);
         Assert.Equal(new DateOnly(2026, 3, 1), fixture.ViewModel.SelectedDate);
+        Assert.True(fixture.ViewModel.IsDayPanelExpanded);
         Assert.False(fixture.ViewModel.IsHeaderExpanded);
     }
 
@@ -292,6 +293,7 @@ public sealed class CalendarStageThreeViewModelTests
         fixture.ViewModel.SelectSearchResultCommand.Execute(result);
 
         Assert.Equal(matching.Date, fixture.ViewModel.SelectedDate);
+        Assert.True(fixture.ViewModel.IsDayPanelExpanded);
         Assert.True(Assert.Single(fixture.ViewModel.DayPanel.Entries).IsSearchTarget);
         Assert.Equal(matching.Id, visibilityRequest);
 

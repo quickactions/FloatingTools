@@ -8,6 +8,29 @@ namespace FloatingTools.Tests.ViewModels;
 public sealed class CalendarToolViewModelTests
 {
     [Fact]
+    public void DayPanelOpenStateIsNotStoredAcrossViewModelCreation()
+    {
+        var today = new DateOnly(2026, 9, 17);
+        var settings = new CalendarSettings { Language = CalendarLanguageMode.English };
+        CalendarToolViewModel NewViewModel() => new(
+            settings,
+            new CalendarLanguageResolver(() => new CultureInfo("en-US")),
+            new TestHolidayProvider(null),
+            () => today);
+
+        var first = NewViewModel();
+        Assert.False(first.IsDayPanelExpanded);
+        first.ToggleDayPanelCommand.Execute(null);
+        Assert.True(first.IsDayPanelExpanded);
+
+        var restarted = NewViewModel();
+        Assert.False(restarted.IsDayPanelExpanded);
+        Assert.False(restarted.IsCompactPanelExpanded);
+        Assert.DoesNotContain(typeof(CalendarSettings).GetProperties(),
+            property => property.Name == nameof(first.IsDayPanelExpanded));
+    }
+
+    [Fact]
     public void MonthGrid_UsesFiveRowsWhenCurrentMonthFitsAndCompletesBoundaryWeeks()
     {
         var viewModel = Create(new DateOnly(2026, 9, 17));

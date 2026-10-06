@@ -10,6 +10,28 @@ public sealed class CalendarFocusedCorrectionViewModelTests
     private static readonly DateOnly Date = new(2026, 9, 17);
 
     [Fact]
+    public async Task DayPanelStartsClosedAndManualTogglePreservesItsState()
+    {
+        var fixture = await CreateAsync();
+        var vm = fixture.ViewModel;
+
+        Assert.False(vm.IsDayPanelExpanded);
+        Assert.False(vm.IsCompactPanelExpanded);
+        vm.ToggleDayPanelCommand.Execute(null);
+        Assert.True(vm.IsDayPanelExpanded);
+        Assert.True(vm.IsCompactPanelExpanded);
+        vm.ToggleDayPanelCommand.Execute(null);
+        Assert.False(vm.IsDayPanelExpanded);
+        Assert.False(vm.IsCompactPanelExpanded);
+
+        vm.SelectDateCommand.Execute(Date);
+        Assert.True(vm.IsDayPanelExpanded);
+        vm.ToggleDayPanelCommand.Execute(null);
+        vm.GoToTodayCommand.Execute(null);
+        Assert.True(vm.IsDayPanelExpanded);
+    }
+
+    [Fact]
     public async Task FifthEntryPersistsAndBothAddActionsRejectSixth()
     {
         var fixture = await CreateAsync();
@@ -144,7 +166,7 @@ public sealed class CalendarFocusedCorrectionViewModelTests
     public async Task GlobalQuickAddExpandsPanelWhileViewSwitchAloneDoesNot()
     {
         var fixture = await CreateAsync();
-        fixture.ViewModel.ToggleDayPanelCommand.Execute(null);
+        Assert.False(fixture.ViewModel.IsDayPanelExpanded);
 
         fixture.ViewModel.ShowWeekCommand.Execute(null);
         fixture.ViewModel.ShowMonthCommand.Execute(null);

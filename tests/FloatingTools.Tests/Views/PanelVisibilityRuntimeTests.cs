@@ -200,6 +200,38 @@ public sealed partial class PanelVisibilityRuntimeTests
         });
 
     [Fact]
+    public void CalendarDayPanelStartsClosedAndRetainsManualStateAcrossPanelReopen()
+        => WpfTestApplication.Run(() =>
+        {
+            using var harness = ShortcutHarness.Create(ToolId.Calendar, null);
+            var host = (ContentControl)harness.Panel.FindName("CalendarTool");
+            var view = (CalendarToolView)host.Content;
+            var calendar = (CalendarToolViewModel)view.DataContext;
+            var dayContent = (Border)view.FindName("DayPanelExpandedContent");
+
+            Assert.False(calendar.IsDayPanelExpanded);
+            Assert.False(calendar.IsCompactPanelExpanded);
+            Assert.Equal(Visibility.Collapsed, dayContent.Visibility);
+
+            calendar.ToggleDayPanelCommand.Execute(null);
+            DrainDispatcher();
+            Assert.True(calendar.IsDayPanelExpanded);
+            harness.ClosePanel();
+            harness.ViewModel.SelectToolCommand.Execute(ToolId.Calendar);
+            DrainDispatcher();
+            Assert.Same(view, host.Content);
+            Assert.True(calendar.IsDayPanelExpanded);
+
+            calendar.ToggleDayPanelCommand.Execute(null);
+            harness.ClosePanel();
+            harness.ViewModel.SelectToolCommand.Execute(ToolId.Calendar);
+            DrainDispatcher();
+            Assert.Same(view, host.Content);
+            Assert.False(calendar.IsDayPanelExpanded);
+            Assert.Equal(Visibility.Collapsed, dayContent.Visibility);
+        });
+
+    [Fact]
     public void Escape_CalendarEventEditorCancelsEditingWithoutClosingPanel()
         => WpfTestApplication.Run(() =>
         {
