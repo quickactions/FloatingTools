@@ -58,38 +58,80 @@ public sealed class WindowChromeSharedStyleContractTests
     }
 
     [Fact]
-    public void PanelButtonsAndSizeMenu_UseTheSharedChromeStyles()
+    public void PanelButtonsAndSizeToggle_UseSharedChromeAndOneHitTarget()
     {
         var document = LoadView("PanelWindow.xaml");
         var buttons = document.Descendants(Presentation + "Button").ToArray();
-        var sizeMenu = document.Descendants(Presentation + "ContextMenu").Single();
-        var sizeMenuItemStyle = FindStyle(document, "PanelSizeMenuItemStyle");
+        var sizeButton = buttons.Single(button =>
+            (string?)button.Attribute(X + "Name") == "PanelSizeButton");
+        var toggleStyle = FindStyle(document, "PanelSizeToggleButtonStyle");
 
         Assert.Equal(Enum.GetValues<ToolId>().Length + 3, buttons.Length);
+        Assert.Empty(document.Descendants(Presentation + "ContextMenu"));
+        Assert.Empty(sizeButton.Descendants(Presentation + "Button"));
+        Assert.Empty(sizeButton.Descendants(Presentation + "ToggleButton"));
+        Assert.DoesNotContain("▣", sizeButton.ToString());
+        Assert.Equal("32", (string?)sizeButton.Attribute("Width"));
+        Assert.Equal("32", (string?)sizeButton.Attribute("Height"));
+        Assert.Equal("PanelSizeButton_OnClick", (string?)sizeButton.Attribute("Click"));
+        Assert.Equal("{StaticResource PanelSizeToggleButtonStyle}",
+            (string?)sizeButton.Attribute("Style"));
+        Assert.Equal("{StaticResource FloatingToolsSharedChromeButtonStyle}",
+            (string?)toggleStyle.Attribute("BasedOn"));
+        Assert.DoesNotContain(toggleStyle.Descendants(Presentation + "Setter"),
+            setter => (string?)setter.Attribute("Property") == "controls:InteractionState.IsSelected");
 
         var tileButtons = buttons
             .Where(button => (string?)button.Attribute("Command") == "{Binding SelectToolCommand}")
             .ToArray();
-        var chromeButtons = buttons.Except(tileButtons).ToArray();
-
         Assert.Equal(Enum.GetValues<ToolId>().Length, tileButtons.Length);
-        Assert.Equal(3, chromeButtons.Length);
-        Assert.All(
-            tileButtons,
-            button => Assert.Equal(
-                "{StaticResource FloatingToolsSharedToolTileButtonStyle}",
+        Assert.All(tileButtons, button => Assert.Equal(
+            "{StaticResource FloatingToolsSharedToolTileButtonStyle}",
+            (string?)button.Attribute("Style")));
+        Assert.All(buttons.Except(tileButtons).Except([sizeButton]), button =>
+            Assert.Equal("{StaticResource FloatingToolsSharedChromeButtonStyle}",
                 (string?)button.Attribute("Style")));
-        Assert.All(
-            chromeButtons,
-            button => Assert.Equal(
-                "{StaticResource FloatingToolsSharedChromeButtonStyle}",
-                (string?)button.Attribute("Style")));
-        Assert.Equal(
-            "{StaticResource FloatingToolsSharedContextMenuStyle}",
-            (string?)sizeMenu.Attribute("Style"));
-        Assert.Equal(
-            "{StaticResource FloatingToolsSharedMenuItemStyle}",
-            (string?)sizeMenuItemStyle.Attribute("BasedOn"));
+    }
+
+    [Fact]
+    public void PanelChromeButtons_UseTheExistingRoundedSurfaceForHoverAndPress()
+    {
+        var panel = LoadView("PanelWindow.xaml");
+        var buttons = panel.Descendants(Presentation + "Button").ToArray();
+        var size = buttons.Single(button =>
+            (string?)button.Attribute(X + "Name") == "PanelSizeButton");
+        var closeButtons = buttons.Where(button =>
+            (string?)button.Attribute("Click") == "CloseButton_OnClick").ToArray();
+        Assert.Equal(2, closeButtons.Length);
+        Assert.Equal("{StaticResource PanelSizeToggleButtonStyle}",
+            (string?)size.Attribute("Style"));
+        Assert.All(closeButtons, button => Assert.Equal(
+            "{StaticResource FloatingToolsSharedChromeButtonStyle}",
+            (string?)button.Attribute("Style")));
+
+        var shared = XDocument.Load(Path.Combine(FindSolutionRoot(),
+            "src", "FloatingTools.App", "SharedUi", "Styles", "Buttons.xaml"));
+        var chrome = FindStyle(shared, "FloatingToolsSharedChromeButtonStyle");
+        var surface = chrome.Descendants(Presentation + "Border")
+            .Single(border => (string?)border.Attribute(X + "Name") == "ButtonSurface");
+        Assert.Equal("{StaticResource FloatingToolsRadiusControl}",
+            (string?)surface.Attribute("CornerRadius"));
+        foreach (var (state, brush) in new[]
+        {
+            ("IsMouseOver", "FloatingToolsBrushSurfaceHover"),
+            ("IsPressed", "FloatingToolsBrushSurfacePressed")
+        })
+        {
+            var trigger = chrome.Descendants(Presentation + "Trigger")
+                .Single(item => (string?)item.Attribute("Property") == state);
+            var setter = trigger.Elements(Presentation + "Setter").Single();
+            Assert.Equal("ButtonSurface", (string?)setter.Attribute("TargetName"));
+            Assert.Equal("Background", (string?)setter.Attribute("Property"));
+            Assert.Equal("{DynamicResource " + brush + "}",
+                (string?)setter.Attribute("Value"));
+        }
+        Assert.Equal("{StaticResource FloatingToolsSharedButtonBaseStyle}",
+            (string?)chrome.Attribute("BasedOn"));
     }
 
     [Fact]
@@ -145,27 +187,41 @@ public sealed class WindowChromeSharedStyleContractTests
     }
 
     [Fact]
-    public void PanelSizeMenu_PreservesItsCheckmarkAndWideRows()
+    public void PanelSizeToggle_UsesActionTemplatesAndAccessibleLabels()
     {
-        var document = LoadView("PanelWindow.xaml");
-        var style = FindStyle(document, "PanelSizeMenuItemStyle");
+        var panel = LoadView("PanelWindow.xaml");
+        var style = FindStyle(panel, "PanelSizeToggleButtonStyle");
+        var trigger = style.Descendants(Presentation + "DataTrigger").Single();
+        Assert.Equal("{Binding ActiveToolPanelSize}",
+            (string?)trigger.Attribute("Binding"));
+        Assert.Equal("{x:Static models:PanelSizePreset.Large}",
+            (string?)trigger.Attribute("Value"));
+        Assert.Equal("{StaticResource PanelSizeExpandIconTemplate}",
+            GetSetterValue(style, "ContentTemplate"));
+        Assert.Equal("Use large panel", GetSetterValue(style, "ToolTip"));
+        Assert.Equal("Use large panel", GetSetterValue(style, "AutomationProperties.Name"));
+        Assert.Equal("{StaticResource PanelSizeShrinkIconTemplate}",
+            GetSetterValue(trigger, "ContentTemplate"));
+        Assert.Equal("Use standard panel", GetSetterValue(trigger, "ToolTip"));
+        Assert.Equal("Use standard panel",
+            GetSetterValue(trigger, "AutomationProperties.Name"));
 
-        Assert.Equal("126", GetSetterValue(style, "MinWidth"));
-        Assert.Equal("8,0", GetSetterValue(style, "Padding"));
-        Assert.Contains(
-            style.Descendants(Presentation + "TextBlock"),
-            element => (string?)element.Attribute(X + "Name") == "CheckMark"
-                && (string?)element.Attribute("Text") == "✓");
-        Assert.Contains(
-            style.Descendants(Presentation + "Trigger"),
-            trigger => (string?)trigger.Attribute("Property") == "IsChecked"
-                && (string?)trigger.Attribute("Value") == "True");
-        var checkedTrigger = style.Descendants(Presentation + "Trigger")
-            .Single(trigger => (string?)trigger.Attribute("Property") == "IsChecked");
-        Assert.Contains(checkedTrigger.Elements(Presentation + "Setter"), setter =>
-            (string?)setter.Attribute("Property") == "Background" &&
-            (string?)setter.Attribute("Value") ==
-            "{DynamicResource FloatingToolsBrushSurfaceSelected}");
+        var icons = XDocument.Load(Path.Combine(FindSolutionRoot(),
+            "src", "FloatingTools.App", "Resources", "SharedWindowStyles.xaml"));
+        foreach (var key in new[] { "PanelSizeExpandIconTemplate", "PanelSizeShrinkIconTemplate" })
+        {
+            var icon = icons.Descendants(Presentation + "DataTemplate")
+                .Single(template => (string?)template.Attribute(X + "Key") == key);
+            var viewbox = Assert.Single(icon.Elements(Presentation + "Viewbox"));
+            var path = Assert.Single(viewbox.Descendants(Presentation + "Path"));
+            Assert.Equal("18", (string?)viewbox.Attribute("Width"));
+            Assert.Equal("18", (string?)viewbox.Attribute("Height"));
+            Assert.Equal("24", (string?)path.Attribute("Width"));
+            Assert.Equal("24", (string?)path.Attribute("Height"));
+            Assert.Null(path.Attribute("Fill"));
+            Assert.Equal("{DynamicResource FloatingToolsBrushForegroundPrimary}",
+                (string?)path.Attribute("Stroke"));
+        }
     }
 
     [Fact]

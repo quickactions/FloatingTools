@@ -407,35 +407,10 @@ public partial class PanelWindow : Window
 
     private void PanelSizeButton_OnClick(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { ContextMenu: { } menu } button)
-        {
-            menu.PlacementTarget = button;
-            menu.IsOpen = true;
-        }
-    }
-
-    private void PanelSizeContextMenu_OnOpened(object sender, RoutedEventArgs e)
-    {
-        if (sender is not ContextMenu menu
-            || DataContext is not FloatingToolbarViewModel viewModel)
-        {
-            return;
-        }
-
-        foreach (var item in menu.Items.OfType<MenuItem>())
-        {
-            item.IsChecked = item.Tag is PanelSizePreset preset
-                && preset == viewModel.ActiveToolPanelSize;
-        }
-    }
-
-    private void PanelSizeMenuItem_OnClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is MenuItem { Tag: PanelSizePreset preset }
-            && DataContext is FloatingToolbarViewModel viewModel)
-        {
-            viewModel.SelectPanelSizeCommand.Execute(preset);
-        }
+        if (DataContext is not FloatingToolbarViewModel viewModel) return;
+        var next = viewModel.ActiveToolPanelSize == PanelSizePreset.Standard
+            ? PanelSizePreset.Large : PanelSizePreset.Standard;
+        viewModel.SelectPanelSizeCommand.Execute(next);
     }
 
     private void ApplyCornerRadii(DockSide dockSide, TopOpeningDirection opening, ToolSize visibleSize)

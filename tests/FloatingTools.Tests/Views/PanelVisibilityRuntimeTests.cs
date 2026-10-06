@@ -1580,7 +1580,9 @@ public sealed partial class PanelVisibilityRuntimeTests
             DrainDispatcher();
             var standard = service.GetWindowBounds(handle);
 
-            harness.ViewModel.SelectPanelSizeCommand.Execute(PanelSizePreset.Large);
+            ((Button)harness.Panel.FindName("PanelSizeButton")).RaiseEvent(
+                new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Assert.Equal(PanelSizePreset.Large, harness.Settings.ActiveToolPanelSize);
             DrainDispatcher();
             var large = service.GetWindowBounds(handle);
             Assert.NotEqual(standard.Top, large.Top);
@@ -1594,7 +1596,9 @@ public sealed partial class PanelVisibilityRuntimeTests
             service.MoveWindow(handle, monitor.WorkArea.Left,
                 monitor.WorkArea.Top + 180);
             var manual = service.GetWindowBounds(handle);
-            harness.ViewModel.SelectPanelSizeCommand.Execute(PanelSizePreset.Standard);
+            ((Button)harness.Panel.FindName("PanelSizeButton")).RaiseEvent(
+                new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Assert.Equal(PanelSizePreset.Standard, harness.Settings.ActiveToolPanelSize);
             DrainDispatcher();
             Assert.Equal(manual.Top, service.GetWindowBounds(handle).Top);
         });
@@ -1651,6 +1655,56 @@ public sealed partial class PanelVisibilityRuntimeTests
             Assert.Equal(manual.Left, service.GetWindowBounds(handle).Left);
             Assert.Equal(TopOpeningDirection.Left,
                 harness.Settings.WindowPlacement!.TopOpeningDirection);
+        });
+
+    [Theory]
+    [InlineData("Dark")]
+    [InlineData("Light")]
+    public void PanelSizeButton_OneClickTogglesActionIconLabelAndKeepsPresetZooms(string theme)
+        => WpfTestApplication.RunInTheme(theme, () =>
+        {
+            var viewModel = new FloatingToolbarViewModel(
+                ToolId.Translation, PanelSizePreset.Standard,
+                panelZoomPercentage: 90, largePanelZoomPercentage: 80);
+            viewModel.SelectToolCommand.Execute(ToolId.Translation);
+            using var fixture = PanelFixture.Create(viewModel);
+            var button = (Button)fixture.Window.FindName("PanelSizeButton");
+            var header = (Border)fixture.Window.FindName("ActiveToolHeader");
+            var close = ((Grid)header.Child).Children.OfType<Button>()
+                .Single(child => Grid.GetColumn(child) == 2);
+            button.ApplyTemplate();
+            close.ApplyTemplate();
+            var expectedRadius = (CornerRadius)button.FindResource("FloatingToolsRadiusControl");
+            Assert.Equal(expectedRadius,
+                ((Border)button.Template.FindName("ButtonSurface", button)).CornerRadius);
+            Assert.Equal(expectedRadius,
+                ((Border)close.Template.FindName("ButtonSurface", close)).CornerRadius);
+            Assert.Null(button.ContextMenu);
+            Assert.Equal("Use large panel", button.ToolTip);
+            Assert.Equal("Use large panel", System.Windows.Automation.AutomationProperties.GetName(button));
+            Assert.Same(button.TryFindResource("PanelSizeExpandIconTemplate"),
+                button.ContentTemplate);
+
+            button.RaiseEvent(new RoutedEventArgs(
+                System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            DrainDispatcher();
+            Assert.Equal(PanelSizePreset.Large, viewModel.ActiveToolPanelSize);
+            Assert.Equal(80, viewModel.PanelZoomPercentage);
+            Assert.Equal("Use standard panel", button.ToolTip);
+            Assert.Equal("Use standard panel",
+                System.Windows.Automation.AutomationProperties.GetName(button));
+            Assert.Same(button.TryFindResource("PanelSizeShrinkIconTemplate"),
+                button.ContentTemplate);
+
+            button.RaiseEvent(new RoutedEventArgs(
+                System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            DrainDispatcher();
+            Assert.Equal(PanelSizePreset.Standard, viewModel.ActiveToolPanelSize);
+            Assert.Equal(90, viewModel.PanelZoomPercentage);
+            Assert.Equal(80, viewModel.LargePanelZoomPercentage);
+            Assert.Equal("Use large panel", button.ToolTip);
+            Assert.Same(button.TryFindResource("PanelSizeExpandIconTemplate"),
+                button.ContentTemplate);
         });
 
     private sealed class ShortcutHarness : IDisposable

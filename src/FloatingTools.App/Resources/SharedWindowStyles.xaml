@@ -130,6 +130,30 @@
         </Setter>
     </Style>
 
+    <DataTemplate x:Key="PanelSizeExpandIconTemplate">
+        <Viewbox Width="18" Height="18">
+            <Path Width="24" Height="24"
+                  Data="M10,10 L3,3 M3,8 L3,3 L8,3 M14,14 L21,21 M16,21 L21,21 L21,16"
+                  Stroke="{DynamicResource FloatingToolsBrushForegroundPrimary}"
+                  StrokeThickness="1.7"
+                  StrokeStartLineCap="Round"
+                  StrokeEndLineCap="Round"
+                  StrokeLineJoin="Round" />
+        </Viewbox>
+    </DataTemplate>
+
+    <DataTemplate x:Key="PanelSizeShrinkIconTemplate">
+        <Viewbox Width="18" Height="18">
+            <Path Width="24" Height="24"
+                  Data="M3,3 L10,10 M5,10 L10,10 L10,5 M21,21 L14,14 M14,19 L14,14 L19,14"
+                  Stroke="{DynamicResource FloatingToolsBrushForegroundPrimary}"
+                  StrokeThickness="1.7"
+                  StrokeStartLineCap="Round"
+                  StrokeEndLineCap="Round"
+                  StrokeLineJoin="Round" />
+        </Viewbox>
+    </DataTemplate>
+
     <DataTemplate x:Key="TranslationIconTemplate">
         <Viewbox Width="22" Height="22">
             <Grid Width="24" Height="24">

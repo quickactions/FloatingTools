@@ -63,56 +63,20 @@
         <Style TargetType="{x:Type ToolTip}"
                BasedOn="{StaticResource FloatingToolsSharedToolTipStyle}" />
 
-        <Style x:Key="PanelSizeMenuItemStyle"
-               TargetType="{x:Type MenuItem}"
-               BasedOn="{StaticResource FloatingToolsSharedMenuItemStyle}">
-            <Setter Property="FocusVisualStyle" Value="{StaticResource FloatingToolsSharedButtonFocusVisualStyle}" />
-            <Setter Property="MinWidth" Value="126" />
-            <Setter Property="Padding" Value="8,0" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="{x:Type MenuItem}">
-                        <Border x:Name="ItemBorder"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{DynamicResource FloatingToolsBrushTransparent}"
-                                BorderThickness="{StaticResource FloatingToolsStrokeThin}"
-                                CornerRadius="{StaticResource FloatingToolsRadiusControl}"
-                                Padding="{TemplateBinding Padding}">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="20" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="CheckMark"
-                                           Text="&#x2713;"
-                                           Visibility="Collapsed"
-                                           VerticalAlignment="Center" />
-                                <ContentPresenter Grid.Column="1"
-                                                  ContentSource="Header"
-                                                  VerticalAlignment="Center" />
-                            </Grid>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="ItemBorder"
-                                        Property="Background"
-                                        Value="{DynamicResource FloatingToolsBrushSurfaceHover}" />
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="CheckMark"
-                                        Property="Visibility"
-                                        Value="Visible" />
-                                <Setter TargetName="ItemBorder" Property="Background"
-                                        Value="{DynamicResource FloatingToolsBrushSurfaceSelected}" />
-                            </Trigger>
-                            <Trigger Property="IsMouseCaptureWithin" Value="True">
-                                <Setter TargetName="ItemBorder" Property="Background"
-                                        Value="{DynamicResource FloatingToolsBrushSurfacePressed}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
+        <Style x:Key="PanelSizeToggleButtonStyle"
+               TargetType="{x:Type Button}"
+               BasedOn="{StaticResource FloatingToolsSharedChromeButtonStyle}">
+            <Setter Property="ContentTemplate" Value="{StaticResource PanelSizeExpandIconTemplate}" />
+            <Setter Property="ToolTip" Value="Use large panel" />
+            <Setter Property="AutomationProperties.Name" Value="Use large panel" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding ActiveToolPanelSize}"
+                             Value="{x:Static models:PanelSizePreset.Large}">
+                    <Setter Property="ContentTemplate" Value="{StaticResource PanelSizeShrinkIconTemplate}" />
+                    <Setter Property="ToolTip" Value="Use standard panel" />
+                    <Setter Property="AutomationProperties.Name" Value="Use standard panel" />
+                </DataTrigger>
+            </Style.Triggers>
         </Style>
     </Window.Resources>
 
@@ -275,31 +239,13 @@
                                    VerticalAlignment="Center"
                                    ToolTip="{Binding ActivePanelTitle}" />
 
-                        <Button Grid.Column="1"
+                        <Button x:Name="PanelSizeButton"
+                                Grid.Column="1"
                                 Width="32"
                                 Height="32"
-                                Style="{StaticResource FloatingToolsSharedChromeButtonStyle}"
-                                Click="PanelSizeButton_OnClick"
-                                ToolTip="Panel size"
-                                AutomationProperties.Name="Panel size">
-                            <Button.ContextMenu>
-                                <ContextMenu Style="{StaticResource FloatingToolsSharedContextMenuStyle}"
-                                             Opened="PanelSizeContextMenu_OnOpened">
-                                    <MenuItem Header="Standard"
-                                              Tag="{x:Static models:PanelSizePreset.Standard}"
-                                              IsCheckable="True"
-                                              Style="{StaticResource PanelSizeMenuItemStyle}"
-                                              Click="PanelSizeMenuItem_OnClick" />
-                                    <MenuItem Header="Large"
-                                              Tag="{x:Static models:PanelSizePreset.Large}"
-                                              IsCheckable="True"
-                                              Style="{StaticResource PanelSizeMenuItemStyle}"
-                                              Click="PanelSizeMenuItem_OnClick" />
-                                </ContextMenu>
-                            </Button.ContextMenu>
-                            <TextBlock Text="&#x25A3;"
-                                       FontSize="14" />
-                        </Button>
+                                Style="{StaticResource PanelSizeToggleButtonStyle}"
+                                Content="{Binding ActiveToolPanelSize}"
+                                Click="PanelSizeButton_OnClick" />
 
                         <Button Grid.Column="2"
                                 Width="32"
