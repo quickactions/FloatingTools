@@ -186,8 +186,7 @@ public partial class QuickChatToolView : UserControl
         if (_scrollAnchor is null) return;
         ScrollToLatestButton.Visibility = _scrollAnchor.IsReturnAvailable
             ? Visibility.Visible : Visibility.Collapsed;
-        UnseenContentDot.Visibility = _scrollAnchor.HasUnseenContent
-            ? Visibility.Visible : Visibility.Collapsed;
+        ScrollToAnchor.SetHasUnseenContent(ScrollToLatestButton, _scrollAnchor.HasUnseenContent);
     }
 
     private void ScrollToLatestButton_OnClick(object sender, RoutedEventArgs e) =>

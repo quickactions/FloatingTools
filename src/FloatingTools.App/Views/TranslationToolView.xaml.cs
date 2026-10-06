@@ -1,10 +1,14 @@
 using System.Collections.Specialized;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
+using FloatingTools.App.Controls;
 using FloatingTools.App.Services;
+using FloatingTools.App.SharedUi.Scrolling;
 using FloatingTools.App.ViewModels;
 
 namespace FloatingTools.App.Views;
@@ -47,18 +51,35 @@ public partial class TranslationToolView : UserControl
     }
 
     private TranslationToolViewModel? _viewModel;
+    private readonly ScrollAnchorController _scrollAnchor;
+    private bool _dockTransitionCaptured;
+
+    internal ScrollAnchorController ScrollAnchor => _scrollAnchor;
 
     public TranslationToolView()
     {
         InitializeComponent();
+        _scrollAnchor = new ScrollAnchorController(FeedScrollViewer, FeedItemsControl);
+        _scrollAnchor.StateChanged += (_, _) => UpdateReturnButton();
+        FeedScrollViewer.AddHandler(UIElement.PreviewMouseWheelEvent,
+            new MouseWheelEventHandler(OnFeedWheel), true);
+        FeedScrollViewer.AddHandler(UIElement.PreviewKeyDownEvent,
+            new KeyEventHandler(OnFeedKeyDown), true);
+        FeedScrollViewer.AddHandler(UIElement.PreviewMouseDownEvent,
+            new MouseButtonEventHandler(OnFeedMouseDown), true);
+        FeedScrollViewer.AddHandler(UIElement.PreviewMouseUpEvent,
+            new MouseButtonEventHandler(OnFeedMouseUp), true);
         DataContextChanged += OnDataContextChanged;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
+        IsVisibleChanged += OnIsVisibleChanged;
+        UpdateReturnButton();
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         SubscribeToItems(DataContext as TranslationToolViewModel);
+        _scrollAnchor.RestoreAfterLayoutChange();
     }
 
     private void OnDataContextChanged(
@@ -71,18 +92,87 @@ public partial class TranslationToolView : UserControl
 
     private void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        if (e.Action != NotifyCollectionChangedAction.Add)
+        if (e.Action == NotifyCollectionChangedAction.Reset)
         {
+            _scrollAnchor.ResetForNewContext();
             return;
         }
+        if (e.Action == NotifyCollectionChangedAction.Add)
+            _scrollAnchor.NotifyContentAdded();
+    }
 
-        Dispatcher.BeginInvoke(
-            DispatcherPriority.Loaded,
-            () =>
-            {
-                FeedScrollViewer.ScrollToEnd();
-                ComposerTextBox.Focus();
-            });
+    private void OnUserResultAdded(object? sender, EventArgs e) =>
+        _scrollAnchor.RevealNewContent();
+
+    private void FeedScrollViewer_OnScrollChanged(object sender, ScrollChangedEventArgs e) =>
+        _scrollAnchor?.OnScrollChanged(e);
+
+    private void OnFeedWheel(object sender, MouseWheelEventArgs e) =>
+        _scrollAnchor.RecordWheel(e.Delta);
+
+    private void OnFeedKeyDown(object sender, KeyEventArgs e)
+    {
+        if (FindAncestor<TextBoxBase>(e.OriginalSource as DependencyObject) is null)
+            _scrollAnchor.RecordKeyboardScroll(e.Key);
+    }
+
+    private void OnFeedMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (FindAncestor<ScrollBar>(e.OriginalSource as DependencyObject) is not null)
+            _scrollAnchor.RecordScrollbarPointerDown();
+    }
+
+    private void OnFeedMouseUp(object sender, MouseButtonEventArgs e) =>
+        _scrollAnchor.RecordScrollbarPointerUp();
+
+    private static T? FindAncestor<T>(DependencyObject? source) where T : DependencyObject
+    {
+        for (var current = source; current is not null;
+             current = current is FrameworkContentElement content
+                 ? content.Parent : VisualTreeHelper.GetParent(current))
+            if (current is T match) return match;
+        return null;
+    }
+
+    private void UpdateReturnButton()
+    {
+        ScrollToLatestButton.Visibility = _scrollAnchor.IsReturnAvailable
+            ? Visibility.Visible : Visibility.Collapsed;
+        ScrollToAnchor.SetHasUnseenContent(ScrollToLatestButton, _scrollAnchor.HasUnseenContent);
+    }
+
+    private void ScrollToLatestButton_OnClick(object sender, RoutedEventArgs e) =>
+        _scrollAnchor.ReturnToAnchor();
+
+    private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is false)
+        {
+            _scrollAnchor?.CaptureBeforeLayoutChange();
+            return;
+        }
+        _scrollAnchor?.RestoreOnShow();
+        _dockTransitionCaptured = false;
+    }
+
+    internal void CaptureDockTransitionScroll()
+    {
+        _dockTransitionCaptured = true;
+        _scrollAnchor.CaptureBeforeLayoutChange();
+    }
+
+    internal void ClearDockTransitionScroll() => _dockTransitionCaptured = false;
+
+    internal void CaptureLayoutChange()
+    {
+        if (!_dockTransitionCaptured && IsVisible)
+            _scrollAnchor.CaptureBeforeLayoutChange();
+    }
+
+    internal void RestoreLayoutChange()
+    {
+        if (!_dockTransitionCaptured && IsVisible)
+            _scrollAnchor.RestoreAfterLayoutChange();
     }
 
     private void EntryTextBox_OnPreviewMouseDoubleClick(
@@ -173,7 +263,8 @@ public partial class TranslationToolView : UserControl
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
-        UnsubscribeFromItems();
+        // The retained view must keep tracking results while the panel is hidden.
+        SmoothWheelScrollBehavior.Cancel(FeedScrollViewer);
     }
 
     private void SaveApiKey_OnClick(object sender, RoutedEventArgs e)
@@ -207,6 +298,7 @@ public partial class TranslationToolView : UserControl
         {
             _viewModel.Items.CollectionChanged -= OnItemsChanged;
             _viewModel.ComposerFocusRequested -= OnComposerFocusRequested;
+            _viewModel.UserResultAdded -= OnUserResultAdded;
             _viewModel = null;
         }
     }
@@ -221,6 +313,7 @@ public partial class TranslationToolView : UserControl
         _viewModel = viewModel;
         _viewModel.Items.CollectionChanged += OnItemsChanged;
         _viewModel.ComposerFocusRequested += OnComposerFocusRequested;
+        _viewModel.UserResultAdded += OnUserResultAdded;
     }
 
     private void OnComposerFocusRequested(object? sender, EventArgs e)

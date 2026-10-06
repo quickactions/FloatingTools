@@ -227,7 +227,7 @@ public sealed class QuickChatUiIntegrationContractTests
     }
 
     [Fact]
-    public void ReturnToLatest_UsesQuietSharedButtonAndOverlayUnseenDot()
+    public void ReturnToLatest_UsesComposerOwnedSharedTab()
     {
         var view = XDocument.Load(FindSourcePath("Views", "QuickChatToolView.xaml"));
         var buttons = XDocument.Load(FindSourcePath("SharedUi", "Styles", "Buttons.xaml"));
@@ -236,14 +236,12 @@ public sealed class QuickChatUiIntegrationContractTests
         var style = buttons.Descendants(Presentation + "Style")
             .Single(element => (string?)element.Attribute(Xaml + "Key")
                 == "FloatingToolsScrollToAnchorButtonStyle");
-        var glyphStyle = buttons.Descendants(Presentation + "Style")
-            .Single(element => (string?)element.Attribute(Xaml + "Key")
-                == "FloatingToolsScrollToAnchorGlyphStyle");
         var focusStyle = buttons.Descendants(Presentation + "Style")
             .Single(element => (string?)element.Attribute(Xaml + "Key")
                 == "FloatingToolsScrollToAnchorFocusVisualStyle");
-        var glyph = Assert.Single(returnButton.Descendants(Presentation + "Path"));
-        var dot = returnButton.Descendants(Presentation + "Ellipse")
+        var glyph = style.Descendants(Presentation + "Path")
+            .Single(element => AttributeValue(element, "Name") == "Chevron");
+        var dot = style.Descendants(Presentation + "Ellipse")
             .Single(element => AttributeValue(element, "Name") == "UnseenContentDot");
 
         Assert.Equal("{StaticResource FloatingToolsScrollToAnchorButtonStyle}",
@@ -252,20 +250,23 @@ public sealed class QuickChatUiIntegrationContractTests
         Assert.Equal("Scroll to latest",
             (string?)returnButton.Attribute("AutomationProperties.Name"));
         Assert.Equal("Collapsed", (string?)returnButton.Attribute("Visibility"));
-        Assert.Equal("0,0,8,8", (string?)returnButton.Attribute("Margin"));
+        Assert.Equal("ComposerTabHost", AttributeValue(returnButton.Parent!, "Name"));
+        Assert.Equal("Center", (string?)returnButton.Attribute("HorizontalAlignment"));
+        Assert.Equal("Top", (string?)returnButton.Attribute("VerticalAlignment"));
         Assert.Equal("Collapsed", (string?)dot.Attribute("Visibility"));
         Assert.Equal("5", (string?)dot.Attribute("Width"));
         Assert.Equal("5", (string?)dot.Attribute("Height"));
         Assert.Equal("0.7", (string?)dot.Attribute("Opacity"));
         Assert.Equal("{DynamicResource FloatingToolsBrushAccent}", (string?)dot.Attribute("Fill"));
-        Assert.Equal("{StaticResource FloatingToolsScrollToAnchorGlyphStyle}",
-            (string?)glyph.Attribute("Style"));
+        Assert.Equal("0", (string?)glyph.Attribute("Opacity"));
+        Assert.Equal("18", (string?)glyph.Attribute("Width"));
+        Assert.Equal("6", (string?)glyph.Attribute("Height"));
         Assert.Contains(style.Elements(Presentation + "Setter"), element =>
             (string?)element.Attribute("Property") == "Width"
-            && (string?)element.Attribute("Value") == "28");
+            && (string?)element.Attribute("Value") == "56");
         Assert.Contains(style.Elements(Presentation + "Setter"), element =>
             (string?)element.Attribute("Property") == "Height"
-            && (string?)element.Attribute("Value") == "28");
+            && (string?)element.Attribute("Value") == "20");
         Assert.Contains(style.Elements(Presentation + "Setter"), element =>
             (string?)element.Attribute("Property") == "Background"
             && (string?)element.Attribute("Value") == "{DynamicResource FloatingToolsBrushTransparent}");
@@ -276,25 +277,23 @@ public sealed class QuickChatUiIntegrationContractTests
             .Single(element => AttributeValue(element, "Name") == "ButtonSurface");
         Assert.Equal("{TemplateBinding Background}", (string?)surface.Attribute("Background"));
         Assert.Equal("{DynamicResource FloatingToolsBrushTransparent}", (string?)surface.Attribute("BorderBrush"));
-        Assert.Equal("14", (string?)surface.Attribute("CornerRadius"));
+        Assert.Equal("5,5,0,0", (string?)surface.Attribute("CornerRadius"));
+        Assert.Equal("0", (string?)surface.Attribute("BorderThickness"));
         Assert.Contains(style.Descendants(Presentation + "Trigger"), element =>
             (string?)element.Attribute("Property") == "IsMouseOver"
             && element.ToString().Contains("FloatingToolsBrushSurfaceHover", StringComparison.Ordinal)
-            && element.ToString().Contains("FloatingToolsBrushBorderInput", StringComparison.Ordinal));
+            && element.ToString().Contains("TargetName=\"Chevron\" Property=\"Opacity\" Value=\"1\"", StringComparison.Ordinal));
         Assert.Contains(style.Descendants(Presentation + "Trigger"), element =>
             (string?)element.Attribute("Property") == "IsPressed"
             && element.ToString().Contains("FloatingToolsBrushSurfacePressed", StringComparison.Ordinal));
         Assert.Contains(style.Descendants(Presentation + "Trigger"), element =>
             (string?)element.Attribute("Property") == "IsKeyboardFocused"
-            && element.ToString().Contains("FloatingToolsBrushBorderFocus", StringComparison.Ordinal));
-        Assert.Contains(glyphStyle.Elements(Presentation + "Setter"), element =>
-            (string?)element.Attribute("Property") == "Opacity"
-            && (string?)element.Attribute("Value") == "0");
+            && element.ToString().Contains("TargetName=\"Chevron\" Property=\"Opacity\" Value=\"1\"", StringComparison.Ordinal));
         foreach (var state in new[] { "IsMouseOver", "IsPressed", "IsKeyboardFocused" })
-            Assert.Contains(glyphStyle.Descendants(Presentation + "DataTrigger"), element =>
-                ((string?)element.Attribute("Binding"))?.Contains(state, StringComparison.Ordinal) == true
-                && element.ToString().Contains("Property=\"Opacity\" Value=\"1\"", StringComparison.Ordinal));
-        Assert.Equal("14", (string?)Assert.Single(focusStyle.Descendants(Presentation + "Border"))
+            Assert.Contains(style.Descendants(Presentation + "Trigger"), element =>
+                (string?)element.Attribute("Property") == state
+                && element.ToString().Contains("TargetName=\"Chevron\" Property=\"Opacity\" Value=\"1\"", StringComparison.Ordinal));
+        Assert.Equal("5,5,0,0", (string?)Assert.Single(focusStyle.Descendants(Presentation + "Border"))
             .Attribute("CornerRadius"));
         Assert.DoesNotContain(style.Descendants(), element =>
             element.Name.LocalName is "Storyboard" or "DoubleAnimation");

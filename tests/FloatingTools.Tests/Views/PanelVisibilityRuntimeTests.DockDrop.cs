@@ -319,7 +319,8 @@ public sealed partial class PanelVisibilityRuntimeTests
             Assert.Same(before.Item, after.Item);
             Assert.True(view.ScrollAnchor.HasUnseenContent);
             var returnButton = (Button)view.FindName("ScrollToLatestButton");
-            var unseenDot = (System.Windows.Shapes.Ellipse)view.FindName("UnseenContentDot");
+            returnButton.ApplyTemplate();
+            var unseenDot = (System.Windows.Shapes.Ellipse)returnButton.Template.FindName("UnseenContentDot", returnButton);
             Assert.Equal(Visibility.Visible, returnButton.Visibility);
             Assert.Equal(Visibility.Visible, unseenDot.Visibility);
             returnButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

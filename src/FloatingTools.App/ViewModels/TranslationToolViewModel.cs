@@ -190,6 +190,7 @@ public partial class TranslationToolViewModel : ObservableObject
     public IRelayCommand ClearHistoryCommand { get; }
 
     public event EventHandler? ComposerFocusRequested;
+    public event EventHandler? UserResultAdded;
 
     /// <summary>
     /// Outcome of the most recent capture for existing status consumers.
@@ -387,9 +388,11 @@ public partial class TranslationToolViewModel : ObservableObject
 
             Items.Add(CreateEntryViewModel(entry));
             ApplyHistoryLimit(_appSettings.HistoryLimit);
+            UserResultAdded?.Invoke(this, EventArgs.Empty);
             if (clearComposerOnSuccess)
             {
                 InputText = string.Empty;
+                ComposerFocusRequested?.Invoke(this, EventArgs.Empty);
             }
             timing.Mark("ui_updated");
 

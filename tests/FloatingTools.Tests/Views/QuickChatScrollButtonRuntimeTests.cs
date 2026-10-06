@@ -2,7 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Shapes;
-using FloatingTools.App.Views;
+using FloatingTools.App.SharedUi.Scrolling;
 
 namespace FloatingTools.Tests.Views;
 
@@ -12,43 +12,42 @@ public sealed class QuickChatScrollButtonRuntimeTests
     [Theory]
     [InlineData("Dark")]
     [InlineData("Light")]
-    public void DetachedRest_HasTransparentFullHitTargetAndOnlyUnseenDot(string theme)
+    public void SharedTab_RestAndUnseenStatesUseTransparentHitSurface(string theme)
         => WpfTestApplication.RunInTheme(theme, () =>
         {
-            var view = new QuickChatToolView();
+            var button = new Button
+            {
+                Style = (Style)Application.Current.FindResource("FloatingToolsScrollToAnchorButtonStyle")
+            };
             var window = new Window
             {
-                Content = view, Width = 360, Height = 420, Left = -10000, Top = -10000,
+                Content = button, Width = 100, Height = 60, Left = -10000, Top = -10000,
                 ShowInTaskbar = false, ShowActivated = false, WindowStyle = WindowStyle.None
             };
             try
             {
                 window.Show();
-                var button = (Button)view.FindName("ScrollToLatestButton");
-                var dot = (Ellipse)view.FindName("UnseenContentDot");
-                Assert.Equal(Visibility.Collapsed, button.Visibility);
-                Assert.Equal(Visibility.Collapsed, dot.Visibility);
-
-                button.Visibility = Visibility.Visible;
-                window.UpdateLayout();
                 button.ApplyTemplate();
                 var surface = (Border)button.Template.FindName("ButtonSurface", button);
-                var glyph = Descendants(button).OfType<System.Windows.Shapes.Path>().Single();
-                Assert.Equal(28, button.ActualWidth);
-                Assert.Equal(28, button.ActualHeight);
-                Assert.True(button.IsHitTestVisible);
-                Assert.NotNull(VisualTreeHelper.HitTest(button, new Point(2, 14)));
-                Assert.NotNull(VisualTreeHelper.HitTest(button, new Point(26, 14)));
+                var glyph = (System.Windows.Shapes.Path)button.Template.FindName("Chevron", button);
+                var dot = (Ellipse)button.Template.FindName("UnseenContentDot", button);
+                Assert.Equal(56, button.ActualWidth);
+                Assert.Equal(20, button.ActualHeight);
+                Assert.Equal(new CornerRadius(5, 5, 0, 0), surface.CornerRadius);
+                Assert.Equal(new Thickness(0), surface.BorderThickness);
                 Assert.Equal(0, ((SolidColorBrush)surface.Background).Color.A);
                 Assert.Equal(0, ((SolidColorBrush)surface.BorderBrush).Color.A);
                 Assert.Equal(0, glyph.Opacity);
+                Assert.Equal(Visibility.Collapsed, dot.Visibility);
+                Assert.NotNull(VisualTreeHelper.HitTest(button, new Point(3, 10)));
+                Assert.NotNull(VisualTreeHelper.HitTest(button, new Point(53, 10)));
 
-                dot.Visibility = Visibility.Visible;
-                Assert.Equal(5, dot.Width);
-                Assert.Equal(5, dot.Height);
+                ScrollToAnchor.SetHasUnseenContent(button, true);
+                window.UpdateLayout();
+                Assert.Equal(Visibility.Visible, dot.Visibility);
+                Assert.Equal(5, dot.ActualWidth);
+                Assert.Equal(5, dot.ActualHeight);
                 Assert.Equal(0.7, dot.Opacity);
-                Assert.Equal(((SolidColorBrush)Application.Current.FindResource(
-                    "FloatingToolsBrushAccent")).Color, ((SolidColorBrush)dot.Fill).Color);
                 Assert.Equal(0, glyph.Opacity);
                 Assert.Equal(0, ((SolidColorBrush)surface.Background).Color.A);
 
@@ -56,19 +55,8 @@ public sealed class QuickChatScrollButtonRuntimeTests
                 var template = Assert.IsType<ControlTemplate>(focus.Setters
                     .OfType<Setter>().Single(setter => setter.Property == Control.TemplateProperty).Value);
                 var ring = Assert.IsType<Border>(template.LoadContent());
-                Assert.Equal(new CornerRadius(14), ring.CornerRadius);
+                Assert.Equal(new CornerRadius(5, 5, 0, 0), ring.CornerRadius);
             }
             finally { window.Close(); }
         });
-
-    private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
-    {
-        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
-        {
-            var child = VisualTreeHelper.GetChild(root, i);
-            yield return child;
-            foreach (var descendant in Descendants(child))
-                yield return descendant;
-        }
-    }
 }

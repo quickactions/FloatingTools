@@ -18,6 +18,7 @@ public partial class PanelWindow : Window
     private static readonly IntPtr HtTransparent = new(-1);
 
     internal NotesToolView? ExistingNotesView => NotesTool.Content as NotesToolView;
+    internal TranslationToolView? ExistingTranslationView => TranslationTool.Content as TranslationToolView;
     internal QuickChatToolView? ExistingQuickChatView => QuickChatTool.Content as QuickChatToolView;
     private readonly TranslationToolViewModel _translationToolViewModel;
     private readonly NotesToolViewModel _notesToolViewModel;
@@ -93,6 +94,7 @@ public partial class PanelWindow : Window
         // A new transition supersedes any reveal still running.
         _reveal.Cancel();
         _dockRevealPending = true;
+        ExistingTranslationView?.CaptureDockTransitionScroll();
         ExistingQuickChatView?.CaptureDockTransitionScroll();
     }
 
@@ -100,6 +102,7 @@ public partial class PanelWindow : Window
     internal void EndDockTransition()
     {
         _dockRevealPending = false;
+        ExistingTranslationView?.ClearDockTransitionScroll();
         ExistingQuickChatView?.ClearDockTransitionScroll();
     }
 
@@ -343,6 +346,8 @@ public partial class PanelWindow : Window
         TopOpeningDirection topOpeningDirection = TopOpeningDirection.Right,
         ToolSize? toolMenuSize = null)
     {
+        var translationView = ExistingTranslationView;
+        translationView?.CaptureLayoutChange();
         var quickChatView = ExistingQuickChatView;
         quickChatView?.CaptureLayoutChange();
         _currentDockSide = dockSide;
@@ -368,10 +373,7 @@ public partial class PanelWindow : Window
             notesView.SetTopDocked(dockSide == DockSide.Top);
         }
 
-        if (TranslationTool.Content is TranslationToolView translationView)
-        {
-            translationView.SetTopDocked(dockSide == DockSide.Top);
-        }
+        translationView?.SetTopDocked(dockSide == DockSide.Top);
 
         quickChatView?.SetTopDocked(dockSide == DockSide.Top);
 
@@ -394,6 +396,7 @@ public partial class PanelWindow : Window
             0,
             0);
         ApplyCornerRadii(dockSide, topOpeningDirection, visibleSize);
+        translationView?.RestoreLayoutChange();
         quickChatView?.RestoreLayoutChange();
         return visibleSize;
     }
