@@ -284,6 +284,7 @@
                         Tag="{Binding}" />
                 <controls:NoteDirectionalTextBox
                     x:Name="TextBlockEditor"
+                    IsGroupedTextHistoryEnabled="True"
                     Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"
                     Tag="{Binding Id}"
                     Margin="0"

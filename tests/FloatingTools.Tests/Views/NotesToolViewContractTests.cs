@@ -116,6 +116,18 @@ public sealed class NotesToolViewContractTests
     }
 
     [Fact]
+    public void GroupedTextHistory_IsEnabledOnlyOnTheNoteBodyEditor()
+    {
+        var document = XDocument.Load(FindPath("NotesToolView.xaml"));
+        XNamespace controls = "clr-namespace:FloatingTools.App.Controls";
+        var groupedEditors = document.Descendants(controls + "NoteDirectionalTextBox")
+            .Where(element => (string?)element.Attribute("IsGroupedTextHistoryEnabled") == "True")
+            .ToArray();
+        Assert.Equal("TextBlockEditor", (string?)Assert.Single(groupedEditors)
+            .Attribute(XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml") + "Name"));
+    }
+
+    [Fact]
     public void UrlPaste_UsesNativeTextPasteWithoutLinkInterception()
     {
         var code = File.ReadAllText(FindPath("NotesToolView.xaml.cs"));
