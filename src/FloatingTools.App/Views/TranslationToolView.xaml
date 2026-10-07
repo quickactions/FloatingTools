@@ -107,6 +107,29 @@
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="IsTabStop" Value="False" />
             <Setter Property="sharedControls:TripleClickSelectAllBehavior.IsEnabled" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type TextBox}">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <Canvas x:Name="PART_WordHoverLayer"
+                                        FlowDirection="LeftToRight"
+                                        ClipToBounds="True"
+                                        IsHitTestVisible="False" />
+                                <ScrollViewer x:Name="PART_ContentHost"
+                                              Background="{x:Null}"
+                                              BorderThickness="0"
+                                              Focusable="False"
+                                              HorizontalScrollBarVisibility="Disabled"
+                                              VerticalScrollBarVisibility="Disabled" />
+                            </Grid>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
 
         <!-- Alias only, so the saved-words search joins the shared search
@@ -387,6 +410,8 @@
                                              Text="{Binding SourceText, Mode=OneWay}"
                                              Tag="Source"
                                              PreviewMouseDoubleClick="EntryTextBox_OnPreviewMouseDoubleClick"
+                                             sharedControls:EnglishWordHoverBehavior.IsEnabled="True"
+                                             sharedControls:EnglishWordHoverBehavior.IsSuppressed="{Binding DataContext.IsTranslating, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"
                                              FlowDirection="{Binding SourceFlowDirection}"
                                              TextAlignment="{Binding SourceTextAlignment}"
                                              Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
@@ -411,6 +436,8 @@
                                              Text="{Binding MainTranslation, Mode=OneWay}"
                                              Tag="Translation"
                                              PreviewMouseDoubleClick="EntryTextBox_OnPreviewMouseDoubleClick"
+                                             sharedControls:EnglishWordHoverBehavior.IsEnabled="True"
+                                             sharedControls:EnglishWordHoverBehavior.IsSuppressed="{Binding DataContext.IsTranslating, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"
                                              FlowDirection="{Binding ResultFlowDirection}"
                                              TextAlignment="{Binding ResultTextAlignment}"
                                              Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"

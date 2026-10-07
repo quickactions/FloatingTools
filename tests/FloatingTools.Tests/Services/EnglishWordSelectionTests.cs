@@ -14,6 +14,13 @@ public sealed class EnglishWordSelectionTests
     [InlineData("don't", 3, "don't")]
     [InlineData("I’m", 2, "I’m")]
     [InlineData("part-time", 7, "part-time")]
+    [InlineData("apply,", 2, "apply")]
+    [InlineData("apply  next", 8, "next")]
+    [InlineData("apply\nnext", 7, "next")]
+    [InlineData("In terms of", 1, "In")]
+    [InlineData("In terms of", 5, "terms")]
+    [InlineData("In terms of", 10, "of")]
+    [InlineData("well-known", 7, "well-known")]
     public void EligibleEnglishWord_IsExtractedWithOriginalSpelling(
         string text,
         int characterIndex,

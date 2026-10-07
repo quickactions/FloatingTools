@@ -8,6 +8,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using FloatingTools.App.Controls;
 using FloatingTools.App.Services;
+using FloatingTools.App.SharedUi.Controls;
 using FloatingTools.App.SharedUi.Scrolling;
 using FloatingTools.App.ViewModels;
 
@@ -104,8 +105,12 @@ public partial class TranslationToolView : UserControl
     private void OnUserResultAdded(object? sender, EventArgs e) =>
         _scrollAnchor.RevealNewContent();
 
-    private void FeedScrollViewer_OnScrollChanged(object sender, ScrollChangedEventArgs e) =>
+    private void FeedScrollViewer_OnScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
         _scrollAnchor?.OnScrollChanged(e);
+        if (e.VerticalChange != 0)
+            EnglishWordHoverBehavior.ClearIn(FeedItemsControl);
+    }
 
     private void OnFeedWheel(object sender, MouseWheelEventArgs e) =>
         _scrollAnchor.RecordWheel(e.Delta);
@@ -212,13 +217,7 @@ public partial class TranslationToolView : UserControl
             return false;
         }
 
-        var characterIndex = textBox.GetCharacterIndexFromPoint(
-            pointerPosition,
-            snapToText: false);
-        if (!EnglishWordSelectionHelper.TryExtract(
-                textBox.Text,
-                characterIndex,
-                out var selection))
+        if (!EnglishWordHitTest.TryResolve(textBox, pointerPosition, out var selection))
         {
             return false;
         }

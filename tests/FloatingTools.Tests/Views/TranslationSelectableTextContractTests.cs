@@ -127,6 +127,16 @@ public sealed class TranslationSelectableTextContractTests
             .ToArray();
 
         Assert.Equal(2, handled.Length);
+        var hoverEnabled = feed.Descendants(Presentation + "TextBox")
+            .Where(element => (string?)element.Attribute(
+                XNamespace.Get("clr-namespace:FloatingTools.App.SharedUi.Controls")
+                    + "EnglishWordHoverBehavior.IsEnabled") == "True")
+            .ToArray();
+        Assert.Equal(handled, hoverEnabled);
+        Assert.All(hoverEnabled, element => Assert.Contains("IsTranslating",
+            (string?)element.Attribute(
+                XNamespace.Get("clr-namespace:FloatingTools.App.SharedUi.Controls")
+                    + "EnglishWordHoverBehavior.IsSuppressed")));
         Assert.Contains(handled, element =>
             (string?)element.Attribute("Text") == "{Binding SourceText, Mode=OneWay}"
             && (string?)element.Attribute("Tag") == "Source");
@@ -143,8 +153,29 @@ public sealed class TranslationSelectableTextContractTests
 
         var codeBehind = File.ReadAllText(
             FindSourcePath("Views", "TranslationToolView.xaml.cs"));
-        Assert.Contains("GetCharacterIndexFromPoint", codeBehind);
+        Assert.Contains("EnglishWordHitTest.TryResolve", codeBehind);
         Assert.DoesNotContain("SelectedText", codeBehind);
+    }
+
+    [Fact]
+    public void SelectableTemplateHasPassiveHoverLayerBehindNativeTextContent()
+    {
+        var view = XDocument.Load(FindSourcePath("Views", "TranslationToolView.xaml"));
+        var style = view.Descendants(Presentation + "Style")
+            .Single(element => (string?)element.Attribute(Xaml + "Key")
+                == "SelectableEntryTextStyle");
+        var template = Assert.Single(style.Descendants(Presentation + "ControlTemplate"));
+        var grid = Assert.Single(template.Descendants(Presentation + "Grid"));
+        var children = grid.Elements().ToArray();
+        Assert.Equal(Presentation + "Canvas", children[0].Name);
+        Assert.Equal("PART_WordHoverLayer", (string?)children[0].Attribute(Xaml + "Name"));
+        Assert.Equal("False", (string?)children[0].Attribute("IsHitTestVisible"));
+        Assert.Equal(Presentation + "ScrollViewer", children[1].Name);
+        Assert.Equal("PART_ContentHost", (string?)children[1].Attribute(Xaml + "Name"));
+        var border = Assert.Single(template.Descendants(Presentation + "Border"));
+        Assert.Equal("{TemplateBinding Background}", (string?)border.Attribute("Background"));
+        Assert.Equal("{TemplateBinding BorderBrush}", (string?)border.Attribute("BorderBrush"));
+        Assert.Equal("{TemplateBinding BorderThickness}", (string?)border.Attribute("BorderThickness"));
     }
 
     private static string FindSourcePath(params string[] parts)
