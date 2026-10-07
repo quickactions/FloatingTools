@@ -31,7 +31,10 @@ public partial class NotesToolView : UserControl
     public void SetTopDocked(bool isTopDocked) => IsTopDocked = isTopDocked;
 
     private ImageResizeSession? _imageResizeSession;
-    private bool _suppressEntryFocus;
+    private readonly NotesScrollPositionKeeper _scrollPosition;
+    private bool _hasShownOnce;
+    internal bool IsDockTransitionCaptured { get; private set; }
+    internal bool HasPendingScrollRestore => _scrollPosition.IsPending;
 
     public FrameworkElement NotesContentSurfaceElement => NotesContentSurface;
 
@@ -40,20 +43,29 @@ public partial class NotesToolView : UserControl
     public NotesToolView()
     {
         InitializeComponent();
+        _scrollPosition = new NotesScrollPositionKeeper(this,
+            NotePageScrollViewer, NotePageContentGrid, NoteBlocksItemsControl);
         IsVisibleChanged += OnIsVisibleChanged;
     }
 
+    internal void CaptureDockTransitionScroll()
+    {
+        IsDockTransitionCaptured = true;
+        _scrollPosition.Capture();
+    }
+
+    internal void ClearDockTransitionScroll() => IsDockTransitionCaptured = false;
+
+    internal void CaptureLayoutChange()
+    {
+        if (!IsDockTransitionCaptured && IsVisible) _scrollPosition.Capture();
+    }
+
+    internal void RestoreLayoutChange() => _scrollPosition.Restore();
+
     internal void RestoreAfterToolbarDrag(Action restorePanel)
     {
-        _suppressEntryFocus = true;
-        try
-        {
-            restorePanel();
-        }
-        finally
-        {
-            _suppressEntryFocus = false;
-        }
+        restorePanel();
     }
 
     public void FocusSearch()
@@ -792,20 +804,20 @@ public partial class NotesToolView : UserControl
         return stream.ToArray();
     }
 
-    private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
-    {
-        if (e.NewValue is true && !_suppressEntryFocus)
-        {
-            FocusTextBlock((DataContext as NotesToolViewModel)?.ActiveBlocks
-                .OfType<TextNoteBlock>()
-                .LastOrDefault());
-        }
-    }
-
     private double GetAvailableImageWidth() =>
         Math.Max(
             NotesToolViewModel.MinimumImageWidth,
             NoteBlocksItemsControl.ActualWidth - 32);
+
+    private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is not true || _hasShownOnce) return;
+        _hasShownOnce = true;
+        // Preserve the existing fresh-view editing default. Subsequent shows of
+        // this same live view must leave its caret and reading position alone.
+        FocusTextBlock((DataContext as NotesToolViewModel)?.ActiveBlocks
+            .OfType<TextNoteBlock>().LastOrDefault());
+    }
 
     private void FocusTextBlock(TextNoteBlock? block)
     {
@@ -814,6 +826,7 @@ public partial class NotesToolView : UserControl
             return;
         }
 
+        _scrollPosition.Cancel();
         Dispatcher.BeginInvoke(
             DispatcherPriority.Input,
             () =>
@@ -832,6 +845,7 @@ public partial class NotesToolView : UserControl
 
     private void FocusLinkListBlock(LinkListNoteBlock block)
     {
+        _scrollPosition.Cancel();
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
             var control = FindDescendants<FrameworkElement>(NoteBlocksItemsControl)

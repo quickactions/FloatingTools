@@ -49,7 +49,7 @@ public sealed class NotesToolbarDragCaretRuntimeTests
         });
 
     [Fact]
-    public void OrdinaryReentry_StillFocusesEnd() =>
+    public void OrdinaryReentry_PreservesCaretAndDoesNotFocusEnd() =>
         RunWithNote("Alpha beta gamma", (_, window, editor) =>
         {
             editor.Focus();
@@ -57,7 +57,7 @@ public sealed class NotesToolbarDragCaretRuntimeTests
             window.Hide();
             window.Show();
             Drain();
-            Assert.Equal(editor.Text.Length, editor.CaretIndex);
+            Assert.Equal(6, editor.CaretIndex);
         });
 
     [Fact]

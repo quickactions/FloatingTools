@@ -228,6 +228,45 @@ public sealed partial class PanelVisibilityRuntimeTests
             Assert.True(scroller.ScrollableHeight - scroller.VerticalOffset > 12);
         });
 
+    [Theory]
+    [InlineData(DockSide.Top, DockSide.Right)]
+    [InlineData(DockSide.Right, DockSide.Top)]
+    public void NotesTopVisibleLineSurvivesDockDropBeforeAndAfterReveal(
+        DockSide initial, DockSide destination)
+        => WpfTestApplication.Run(() =>
+        {
+            using var harness = CreateDockHarness(initial, ToolId.Notes);
+            var view = (NotesToolView)harness.Fixture.HostContent(ToolId.Notes)!;
+            var notes = (NotesToolViewModel)view.DataContext;
+            notes.Content = string.Join(" ", Enumerable.Range(0, 130)
+                .Select(i => $"Line {i} keeps a stable logical reading place through a dock change."));
+            DrainDispatcher();
+            var viewer = EscapeDescendants(view).OfType<ScrollViewer>()
+                .Single(item => item.Name == "NotePageScrollViewer");
+            viewer.ScrollToVerticalOffset(1250);
+            DrainDispatcher();
+            var editor = EscapeDescendants(view)
+                .OfType<FloatingTools.App.Controls.NoteDirectionalTextBox>()
+                .Single(item => item.Name == "TextBlockEditor");
+            var point = viewer.TranslatePoint(new Point(18, 1), editor);
+            var index = editor.GetCharacterIndexFromPoint(point, true);
+            index = editor.GetCharacterIndexFromLineIndex(
+                editor.GetLineIndexFromCharacterIndex(index));
+            var before = editor.TranslatePoint(new Point(0,
+                editor.GetRectFromCharacterIndex(index, true).Top), viewer).Y;
+
+            PrepareDrop(harness, destination);
+            harness.Toolbar.CompletePendingDrag();
+            harness.Panel.UpdateLayout();
+            var firstFrame = editor.TranslatePoint(new Point(0,
+                editor.GetRectFromCharacterIndex(index, true).Top), viewer).Y;
+            Assert.InRange(Math.Abs(firstFrame - before), 0, 2);
+            DrainDispatcher();
+            var settled = editor.TranslatePoint(new Point(0,
+                editor.GetRectFromCharacterIndex(index, true).Top), viewer).Y;
+            Assert.InRange(Math.Abs(settled - before), 0, 2);
+        });
+
     [Fact]
     public void QuickChatOrdinaryReshowPreservesDetachedReadingPosition()
         => WpfTestApplication.Run(() =>

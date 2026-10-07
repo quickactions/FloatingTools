@@ -1,0 +1,276 @@
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using FloatingTools.App.Controls;
+using FloatingTools.App.Models;
+using FloatingTools.App.ViewModels;
+
+namespace FloatingTools.App.Views;
+
+/// <summary>Keeps the visible Notes line (or position within a non-text block)
+/// in place while the panel changes width. It never follows the end of a note.</summary>
+internal sealed class NotesScrollPositionKeeper
+{
+    internal sealed record Anchor(Guid NoteId, Guid BlockId, int? CharacterIndex,
+        double ViewportY, double BlockFraction, Guid? CaretBlockId,
+        int CaretIndex, bool CaretWasVisible);
+
+    private readonly NotesToolView _view;
+    private readonly ScrollViewer _viewer;
+    private readonly Grid _content;
+    private readonly ItemsControl _blocks;
+    private NotesToolViewModel? _viewModel;
+    private INotifyCollectionChanged? _observedBlocks;
+    private Guid? _activeNoteId;
+    private Anchor? _pending;
+    private long _generation;
+    private bool _restoring;
+
+    internal NotesScrollPositionKeeper(NotesToolView view, ScrollViewer viewer,
+        Grid content, ItemsControl blocks)
+    {
+        _view = view;
+        _viewer = viewer;
+        _content = content;
+        _blocks = blocks;
+        view.DataContextChanged += (_, _) => ObserveViewModel();
+        view.Unloaded += (_, _) =>
+        {
+            if (!view.IsDockTransitionCaptured) Cancel();
+        };
+        viewer.AddHandler(UIElement.PreviewMouseWheelEvent,
+            new MouseWheelEventHandler((_, _) => Cancel()), true);
+        viewer.AddHandler(UIElement.PreviewMouseDownEvent,
+            new MouseButtonEventHandler((_, e) =>
+        {
+            // A click into text or an image is just as explicit as dragging the
+            // scrollbar; neither should be undone by a delayed layout pass.
+            Cancel();
+        }), true);
+        viewer.AddHandler(UIElement.PreviewKeyDownEvent,
+            new KeyEventHandler((_, e) =>
+        {
+            if (e.Key is Key.PageUp or Key.PageDown or Key.Home or Key.End
+                or Key.Up or Key.Down or Key.Space)
+                Cancel();
+        }), true);
+        // Text changes and block edits are explicit user/document actions, not
+        // width changes. They must never begin or finish an old restore.
+        blocks.AddHandler(TextBoxBase.TextChangedEvent,
+            new TextChangedEventHandler((_, _) => Cancel()), true);
+        ObserveViewModel();
+    }
+
+    internal bool IsPending => _pending is not null;
+
+    internal void Capture()
+    {
+        ObserveViewModel();
+        Cancel();
+        if (!_view.IsVisible || _viewModel?.ActiveNote is not { } note
+            || _viewer.ViewportHeight <= 0)
+            return;
+
+        _pending = CaptureAnchor(note);
+        if (_pending is not null)
+            CaretScrollMarginBehavior.SetIsSuspended(_content, true);
+    }
+
+    internal void Restore()
+    {
+        if (_pending is null) return;
+        var generation = _generation;
+        _viewer.LayoutUpdated -= OnLayoutUpdated;
+        _viewer.LayoutUpdated += OnLayoutUpdated;
+        // The immediate pass runs before a hidden docked panel is revealed.
+        _viewer.UpdateLayout();
+        Apply(generation);
+        _viewer.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (generation != _generation || _pending is null) return;
+            _viewer.UpdateLayout();
+            Apply(generation);
+            Finish();
+        });
+    }
+
+    internal void Cancel()
+    {
+        _generation++;
+        Finish();
+    }
+
+    private void Finish()
+    {
+        _pending = null;
+        _viewer.LayoutUpdated -= OnLayoutUpdated;
+        CaretScrollMarginBehavior.SetIsSuspended(_content, false);
+    }
+
+    private void OnLayoutUpdated(object? sender, EventArgs e) => Apply(_generation);
+
+    private void Apply(long generation)
+    {
+        if (_restoring || generation != _generation || _pending is not { } anchor)
+            return;
+        if (_viewModel?.ActiveNote?.Id != anchor.NoteId)
+        {
+            Cancel();
+            return;
+        }
+
+        var container = FindBlock(anchor.BlockId);
+        if (container is null) return;
+        double documentY;
+        if (anchor.CharacterIndex is { } index)
+        {
+            var editor = Descendants(container).OfType<NoteDirectionalTextBox>().FirstOrDefault();
+            if (editor is null) return;
+            var rect = editor.GetRectFromCharacterIndex(Math.Clamp(index, 0, editor.Text.Length), true);
+            if (rect.IsEmpty) return;
+            documentY = editor.TranslatePoint(new Point(0, rect.Top), _content).Y;
+        }
+        else
+        {
+            var top = container.TranslatePoint(new Point(), _content).Y;
+            documentY = top + Math.Clamp(anchor.BlockFraction, 0, 1) * container.ActualHeight;
+        }
+
+        var offset = Math.Clamp(documentY - anchor.ViewportY, 0, _viewer.ScrollableHeight);
+        if (anchor.CaretWasVisible && anchor.CaretBlockId is { } caretBlockId
+            && FindBlock(caretBlockId) is { } caretContainer
+            && Descendants(caretContainer).OfType<NoteDirectionalTextBox>().FirstOrDefault() is { } focused
+            && focused.IsKeyboardFocusWithin)
+        {
+            var caret = focused.GetRectFromCharacterIndex(
+                Math.Clamp(anchor.CaretIndex, 0, focused.Text.Length), true);
+            if (!caret.IsEmpty)
+            {
+                var top = focused.TranslatePoint(new Point(0, caret.Top), _content).Y;
+                var bottom = top + caret.Height;
+                if (bottom < offset || top > offset + _viewer.ViewportHeight)
+                {
+                    offset = CaretScrollMarginBehavior.CalculateOffset(top, bottom,
+                        offset, _viewer.ViewportHeight, _viewer.ScrollableHeight,
+                        CaretScrollMarginBehavior.DefaultTopMargin,
+                        CaretScrollMarginBehavior.DefaultBottomMargin) ?? offset;
+                }
+            }
+        }
+
+        if (Math.Abs(offset - _viewer.VerticalOffset) < 0.1) return;
+        _restoring = true;
+        try { _viewer.ScrollToVerticalOffset(offset); }
+        finally { _restoring = false; }
+    }
+
+    private Anchor? CaptureAnchor(NoteDocument note)
+    {
+        var viewportTop = _viewer.VerticalOffset;
+        foreach (var block in note.Blocks)
+        {
+            var container = _blocks.ItemContainerGenerator.ContainerFromItem(block) as FrameworkElement;
+            if (container is null || container.ActualHeight <= 0) continue;
+            var top = container.TranslatePoint(new Point(), _content).Y;
+            if (top + container.ActualHeight <= viewportTop) continue;
+            if (top >= viewportTop + _viewer.ViewportHeight) break;
+
+            Guid? caretBlockId = null;
+            var caretIndex = 0;
+            var caretVisible = false;
+            foreach (var textBlock in note.Blocks.OfType<TextNoteBlock>())
+            {
+                if (FindBlock(textBlock.Id) is not { } textContainer) continue;
+                var textEditor = Descendants(textContainer).OfType<NoteDirectionalTextBox>()
+                    .FirstOrDefault();
+                if (textEditor is null || !textEditor.IsKeyboardFocusWithin) continue;
+                caretBlockId = textBlock.Id;
+                caretIndex = textEditor.CaretIndex;
+                var caretRect = textEditor.GetRectFromCharacterIndex(caretIndex, true);
+                if (!caretRect.IsEmpty)
+                {
+                    var caretY = textEditor.TranslatePoint(new Point(0, caretRect.Top), _content).Y;
+                    caretVisible = caretY + caretRect.Height > viewportTop
+                        && caretY < viewportTop + _viewer.ViewportHeight;
+                }
+                break;
+            }
+
+            if (block is TextNoteBlock
+                && Descendants(container).OfType<NoteDirectionalTextBox>().FirstOrDefault() is { } editor)
+            {
+                var editorPoint = _content.TranslatePoint(
+                    new Point(0, Math.Max(viewportTop, top) + 0.5), editor);
+                var index = editor.GetCharacterIndexFromPoint(
+                    new Point(Math.Max(editor.Padding.Left + 1, 1), editorPoint.Y), true);
+                if (index < 0) index = 0;
+                var line = editor.GetLineIndexFromCharacterIndex(index);
+                if (line >= 0) index = editor.GetCharacterIndexFromLineIndex(line);
+                var rect = editor.GetRectFromCharacterIndex(index, true);
+                var lineY = rect.IsEmpty ? top : editor.TranslatePoint(new Point(0, rect.Top), _content).Y;
+                return new Anchor(note.Id, block.Id, index, lineY - viewportTop, 0,
+                    caretBlockId, caretIndex, caretVisible);
+            }
+
+            return new Anchor(note.Id, block.Id, null, 0,
+                (viewportTop - top) / container.ActualHeight,
+                caretBlockId, caretIndex, caretVisible);
+        }
+        return null;
+    }
+
+    private FrameworkElement? FindBlock(Guid id)
+    {
+        if (_viewModel?.ActiveNote?.Blocks.FirstOrDefault(block => block.Id == id) is not { } block)
+            return null;
+        return _blocks.ItemContainerGenerator.ContainerFromItem(block) as FrameworkElement;
+    }
+
+    private void ObserveViewModel()
+    {
+        if (ReferenceEquals(_viewModel, _view.DataContext)) return;
+        if (_viewModel is not null) _viewModel.PropertyChanged -= OnViewModelChanged;
+        if (_observedBlocks is not null) _observedBlocks.CollectionChanged -= OnBlocksChanged;
+        _viewModel = _view.DataContext as NotesToolViewModel;
+        if (_viewModel is not null) _viewModel.PropertyChanged += OnViewModelChanged;
+        _activeNoteId = _viewModel?.ActiveNote?.Id;
+        _observedBlocks = _viewModel?.ActiveNote?.Blocks;
+        if (_observedBlocks is not null) _observedBlocks.CollectionChanged += OnBlocksChanged;
+        Cancel();
+    }
+
+    private void OnViewModelChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(NotesToolViewModel.ActiveNote)) return;
+        var id = _viewModel?.ActiveNote?.Id;
+        if (id == _activeNoteId) return;
+        _activeNoteId = id;
+        Cancel();
+        if (_observedBlocks is not null) _observedBlocks.CollectionChanged -= OnBlocksChanged;
+        _observedBlocks = _viewModel?.ActiveNote?.Blocks;
+        if (_observedBlocks is not null) _observedBlocks.CollectionChanged += OnBlocksChanged;
+        _viewer.ScrollToTop();
+        var generation = _generation;
+        _viewer.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (generation == _generation) _viewer.ScrollToTop();
+        });
+    }
+
+    private void OnBlocksChanged(object? sender, NotifyCollectionChangedEventArgs e) => Cancel();
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            yield return child;
+            foreach (var descendant in Descendants(child)) yield return descendant;
+        }
+    }
+}

@@ -9,6 +9,16 @@ public static class CaretScrollMarginBehavior
     public const double DefaultTopMargin = 8;
     public const double DefaultBottomMargin = 24;
 
+    public static readonly DependencyProperty IsSuspendedProperty =
+        DependencyProperty.RegisterAttached("IsSuspended", typeof(bool),
+            typeof(CaretScrollMarginBehavior), new PropertyMetadata(false));
+
+    public static void SetIsSuspended(DependencyObject element, bool value) =>
+        element.SetValue(IsSuspendedProperty, value);
+
+    public static bool GetIsSuspended(DependencyObject element) =>
+        (bool)element.GetValue(IsSuspendedProperty);
+
     public static readonly DependencyProperty IsEnabledProperty =
         DependencyProperty.RegisterAttached(
             "IsEnabled",
@@ -113,6 +123,12 @@ public static class CaretScrollMarginBehavior
         object sender,
         RequestBringIntoViewEventArgs e)
     {
+        if (sender is DependencyObject element && GetIsSuspended(element))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (sender is not FrameworkElement content
             || e.Handled
             || e.TargetObject is not Visual target

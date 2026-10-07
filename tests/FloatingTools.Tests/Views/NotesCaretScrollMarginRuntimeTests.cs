@@ -61,6 +61,30 @@ public sealed class NotesCaretScrollMarginRuntimeTests
             Assert.Equal(before, viewer.VerticalOffset, 3);
         });
 
+    [Fact]
+    public void SuspendedDuringLogicalRestore_CaretRequestDoesNotMoveViewport() =>
+        RunWithLongNote(false, (_, content, viewer, editor) =>
+        {
+            viewer.ScrollToVerticalOffset(100);
+            DrainLayout();
+            editor.CaretIndex = editor.Text.Length;
+            var before = viewer.VerticalOffset;
+            CaretScrollMarginBehavior.SetIsSuspended(content, true);
+            try
+            {
+                RequestCaret(editor);
+                DrainLayout();
+                Assert.Equal(before, viewer.VerticalOffset, 2);
+            }
+            finally
+            {
+                CaretScrollMarginBehavior.SetIsSuspended(content, false);
+            }
+            RequestCaret(editor);
+            DrainLayout();
+            Assert.True(viewer.VerticalOffset > before);
+        });
+
     private static void RunWithLongNote(
         bool hebrew,
         Action<NotesToolView, Grid, ScrollViewer, NoteDirectionalTextBox> assertion)

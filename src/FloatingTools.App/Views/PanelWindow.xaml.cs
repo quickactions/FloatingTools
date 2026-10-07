@@ -94,6 +94,7 @@ public partial class PanelWindow : Window
         // A new transition supersedes any reveal still running.
         _reveal.Cancel();
         _dockRevealPending = true;
+        ExistingNotesView?.CaptureDockTransitionScroll();
         ExistingTranslationView?.CaptureDockTransitionScroll();
         ExistingQuickChatView?.CaptureDockTransitionScroll();
     }
@@ -102,6 +103,7 @@ public partial class PanelWindow : Window
     internal void EndDockTransition()
     {
         _dockRevealPending = false;
+        ExistingNotesView?.ClearDockTransitionScroll();
         ExistingTranslationView?.ClearDockTransitionScroll();
         ExistingQuickChatView?.ClearDockTransitionScroll();
     }
@@ -346,6 +348,13 @@ public partial class PanelWindow : Window
         TopOpeningDirection topOpeningDirection = TopOpeningDirection.Right,
         ToolSize? toolMenuSize = null)
     {
+        var notesView = ExistingNotesView;
+        if (notesView is not null && panelState == PanelState.ActiveTool
+            && (Math.Abs(VisiblePanelHost.Width - activeToolLayout.WindowSize.Width) > 0.1
+                || Math.Abs(VisiblePanelHost.Height - activeToolLayout.WindowSize.Height) > 0.1
+                || Math.Abs(EffectiveZoomPercentage - activeToolLayout.EffectivePercentage) > 0.1
+                || notesView.IsTopDocked != (dockSide == DockSide.Top)))
+            notesView.CaptureLayoutChange();
         var translationView = ExistingTranslationView;
         translationView?.CaptureLayoutChange();
         var quickChatView = ExistingQuickChatView;
@@ -368,7 +377,7 @@ public partial class PanelWindow : Window
             ActiveToolScaleTransform.ScaleY = scale;
         }
 
-        if (NotesTool.Content is NotesToolView notesView)
+        if (notesView is not null)
         {
             notesView.SetTopDocked(dockSide == DockSide.Top);
         }
@@ -396,6 +405,7 @@ public partial class PanelWindow : Window
             0,
             0);
         ApplyCornerRadii(dockSide, topOpeningDirection, visibleSize);
+        notesView?.RestoreLayoutChange();
         translationView?.RestoreLayoutChange();
         quickChatView?.RestoreLayoutChange();
         return visibleSize;
