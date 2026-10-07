@@ -9,6 +9,41 @@ namespace FloatingTools.Tests.ViewModels;
 public sealed class RichNotesViewModelTests
 {
     [Fact]
+    public async Task ImageThenNewParagraph_BlocksDocumentUndoAndKeepsLiveEditor()
+    {
+        var (viewModel, _, _) = await CreateAsync();
+        var text = Assert.Single(viewModel.ActiveBlocks.OfType<TextNoteBlock>());
+        await viewModel.InsertClipboardImageAsync(text, 0, 0, [1], 300);
+        text.Text = new string('x', 500);
+        var blocks = viewModel.ActiveBlocks.ToArray();
+
+        Assert.False(viewModel.CanUndoDocumentOperation);
+        await viewModel.UndoDocumentOperationAsync();
+
+        Assert.Equal(blocks, viewModel.ActiveBlocks);
+        Assert.Equal(new string('x', 500), text.Text);
+        Assert.Single(viewModel.ActiveBlocks.OfType<ImageNoteBlock>());
+    }
+
+    [Fact]
+    public async Task ImageUndoRedo_RetainsAssetAndRestoresTheImage()
+    {
+        var images = new FakeImageStore();
+        var (viewModel, _, _) = await CreateAsync(images);
+        var text = Assert.Single(viewModel.ActiveBlocks.OfType<TextNoteBlock>());
+        await viewModel.InsertClipboardImageAsync(text, 0, 0, [1], 300);
+        var asset = Assert.Single(viewModel.ActiveBlocks.OfType<ImageNoteBlock>()).AssetFileName;
+
+        await viewModel.UndoDocumentOperationAsync();
+        Assert.True(viewModel.CanRedoDocumentOperation);
+        Assert.DoesNotContain(asset, images.Deleted);
+
+        await viewModel.RedoDocumentOperationAsync();
+        Assert.Equal(asset, Assert.Single(viewModel.ActiveBlocks.OfType<ImageNoteBlock>()).AssetFileName);
+        Assert.False(viewModel.CanRedoDocumentOperation);
+    }
+
+    [Fact]
     public async Task ImageInsertedInsideText_SplitsTextAndPersistsStructuredBlocks()
     {
         var (viewModel, store, _) = await CreateAsync();
@@ -322,7 +357,7 @@ public sealed class RichNotesViewModelTests
 
         Assert.Equal("before after",
             Assert.IsType<TextNoteBlock>(Assert.Single(viewModel.ActiveBlocks)).Text);
-        Assert.Contains(asset, images.Deleted);
+        Assert.DoesNotContain(asset, images.Deleted); // Redo still owns the image.
     }
 
     [Fact]
@@ -343,7 +378,7 @@ public sealed class RichNotesViewModelTests
         await viewModel.UndoDocumentOperationAsync();
 
         Assert.Single(viewModel.ActiveBlocks.OfType<ImageNoteBlock>());
-        Assert.Contains(inserted.AssetFileName, images.Deleted);
+        Assert.DoesNotContain(inserted.AssetFileName, images.Deleted);
     }
 
     [Fact]

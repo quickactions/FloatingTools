@@ -48,7 +48,11 @@ public partial class NotesToolViewModel : ObservableObject
         _exportService = exportService ?? new NullNoteExportService();
         _activeNoteEditor.NoteMutated += note => MarkNoteChanged(note);
         _activeNoteEditor.NotePropertyChanged += OnTrackedNoteChanged;
-        _activeNoteEditor.UndoHistoryChanged += (_, _) => OnPropertyChanged(nameof(CanUndoDocumentOperation));
+        _activeNoteEditor.UndoHistoryChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(CanUndoDocumentOperation));
+            OnPropertyChanged(nameof(CanRedoDocumentOperation));
+        };
         _activeNoteEditor.SelectedImageChanged += (_, _) => OnPropertyChanged(nameof(SelectedImageBlock));
         _collection = new NoteCollectionViewModel(
             _now, () => ActiveNote, _ => ResolveCurrentForLeavingAsync(), SetActive,
@@ -85,7 +89,8 @@ public partial class NotesToolViewModel : ObservableObject
         set => _activeNoteEditor.SelectImage(value);
     }
 
-    public bool CanUndoDocumentOperation => ActiveNote is { } note && _activeNoteEditor.HasUndoHistory(note);
+    public bool CanUndoDocumentOperation => ActiveNote is { } note && _activeNoteEditor.CanUndoDocumentOperation(note);
+    public bool CanRedoDocumentOperation => ActiveNote is { } note && _activeNoteEditor.CanRedoDocumentOperation(note);
 
     // Compatibility surface for the existing plain-text ViewModel tests and callers.
     // Rich Notes UI binds directly to individual TextNoteBlock instances.
@@ -488,17 +493,16 @@ public partial class NotesToolViewModel : ObservableObject
         CancellationToken cancellationToken = default)
     {
         if (ActiveNote is not { } note
-            || !_activeNoteEditor.TryPopUndoSnapshot(note, out var record))
+            || !_activeNoteEditor.CanUndoDocumentOperation(note))
         {
             return;
         }
 
         CancelDebounce();
         var currentAssets = _activeNoteEditor.GetImageAssetNames(note).ToArray();
-        _activeNoteEditor.RestoreBlocks(
-            note,
-            record.Blocks,
-            image => image.AssetPath = _imageStore.GetAbsolutePath(image.AssetFileName));
+        if (!_activeNoteEditor.TryUndoDocumentOperation(
+            note, image => image.AssetPath = _imageStore.GetAbsolutePath(image.AssetFileName)))
+            return;
         OnPropertyChanged(nameof(ActiveBlocks));
         OnPropertyChanged(nameof(Content));
         SelectImage(null);
@@ -506,6 +510,24 @@ public partial class NotesToolViewModel : ObservableObject
         await SaveSnapshotAsync(cancellationToken);
         await DeleteUnreferencedAssetsAsync(currentAssets, cancellationToken);
         OnPropertyChanged(nameof(CanUndoDocumentOperation));
+    }
+
+    public async Task RedoDocumentOperationAsync(CancellationToken cancellationToken = default)
+    {
+        if (ActiveNote is not { } note || !_activeNoteEditor.CanRedoDocumentOperation(note))
+            return;
+
+        CancelDebounce();
+        var currentAssets = _activeNoteEditor.GetImageAssetNames(note).ToArray();
+        if (!_activeNoteEditor.TryRedoDocumentOperation(
+            note, image => image.AssetPath = _imageStore.GetAbsolutePath(image.AssetFileName)))
+            return;
+        OnPropertyChanged(nameof(ActiveBlocks));
+        OnPropertyChanged(nameof(Content));
+        SelectImage(null);
+        MarkNoteChanged(note, scheduleSave: false);
+        await SaveSnapshotAsync(cancellationToken);
+        await DeleteUnreferencedAssetsAsync(currentAssets, cancellationToken);
     }
 
     public async Task DeleteSelectedImageAsync(CancellationToken cancellationToken = default)
@@ -668,6 +690,7 @@ public partial class NotesToolViewModel : ObservableObject
         OnPropertyChanged(nameof(IsTemporary));
         OnPropertyChanged(nameof(FilteredNotes));
         OnPropertyChanged(nameof(CanUndoDocumentOperation));
+        OnPropertyChanged(nameof(CanRedoDocumentOperation));
 
         if (previous is not null
             && !ReferenceEquals(previous, note)

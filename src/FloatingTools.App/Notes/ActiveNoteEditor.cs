@@ -31,6 +31,9 @@ public sealed class ActiveNoteEditor
     private readonly HashSet<NoteDocument> _subscribedNotes = [];
     private readonly Dictionary<NoteBlock, NoteDocument> _blockOwners = [];
     private readonly Dictionary<Guid, List<NoteUndoRecord>> _undoHistories = [];
+    private readonly Dictionary<Guid, List<NoteUndoRecord>> _redoHistories = [];
+    private readonly Dictionary<Guid, long> _textRevisions = [];
+    private long _nextTextRevision;
     private int _changeTrackingSuppressionDepth;
     private CancellationTokenSource? _saveDebounce;
     private ImageNoteBlock? _selectedImageBlock;
@@ -160,10 +163,19 @@ public sealed class ActiveNoteEditor
             $"Unsupported note block type: {block.GetType().Name}")
     };
 
-    public sealed record NoteUndoRecord(List<NoteBlock> Blocks);
+    public sealed record NoteUndoRecord(List<NoteBlock> Blocks, long TextRevision)
+    {
+        public long ExpectedTextRevision { get; set; } = TextRevision;
+    }
 
     public bool HasUndoHistory(NoteDocument note) =>
         _undoHistories.TryGetValue(note.Id, out var history) && history.Count > 0;
+
+    public bool CanUndoDocumentOperation(NoteDocument note) =>
+        TryPeekValidHistory(_undoHistories, note, out _);
+
+    public bool CanRedoDocumentOperation(NoteDocument note) =>
+        TryPeekValidHistory(_redoHistories, note, out _);
 
     public TextBlockInsertionResult? InsertTextBlock(
         NoteDocument note,
@@ -214,6 +226,7 @@ public sealed class ActiveNoteEditor
             note.Blocks.RemoveAt(index);
             NormalizeTextBlocksCore(note);
         }
+        SealStructuralSnapshot(note);
 
         var focusTarget = note.Blocks
             .Take(Math.Min(index + 1, note.Blocks.Count))
@@ -242,6 +255,7 @@ public sealed class ActiveNoteEditor
             note.Blocks.RemoveAt(index);
             NormalizeTextBlocksCore(note);
         }
+        SealStructuralSnapshot(note);
 
         return new TextBlockMutationResult(
             previous ?? note.Blocks.OfType<TextNoteBlock>().FirstOrDefault(),
@@ -316,6 +330,7 @@ public sealed class ActiveNoteEditor
             }
             EnsureTextBlock(note);
         }
+        SealStructuralSnapshot(note);
 
         return new ImageInsertionResult(note, imageBlock, focusTarget, evictedAssets);
     }
@@ -358,6 +373,7 @@ public sealed class ActiveNoteEditor
         }
 
         NormalizeActiveTextBlocks(note);
+        SealStructuralSnapshot(note);
         SelectImage(null);
         return new ImageDeletionResult(assetFileName, evictedAssets);
     }
@@ -488,26 +504,81 @@ public sealed class ActiveNoteEditor
 
     public string[] PushUndoSnapshot(NoteDocument note, int maximumUndoOperations)
     {
+        // Return assets from the abandoned branch to the existing cleanup path.
+        _redoHistories.Remove(note.Id, out var abandonedRedo);
         if (!_undoHistories.TryGetValue(note.Id, out var history))
         {
             history = [];
             _undoHistories[note.Id] = history;
         }
 
-        history.Add(new NoteUndoRecord(CloneBlocks(note.Blocks)));
-        string[] evictedAssets = [];
+        history.Add(new NoteUndoRecord(CloneBlocks(note.Blocks), GetTextRevision(note)));
+        string[] evictedAssets = abandonedRedo is null
+            ? []
+            : GetImageAssetNames(abandonedRedo.SelectMany(record => record.Blocks));
         if (history.Count > maximumUndoOperations)
         {
-            evictedAssets = history[0].Blocks
+            evictedAssets = evictedAssets.Concat(history[0].Blocks
                 .OfType<ImageNoteBlock>()
                 .Select(image => image.AssetFileName)
                 .Where(name => !string.IsNullOrWhiteSpace(name))
-                .ToArray();
+                .ToArray()).ToArray();
             history.RemoveAt(0);
         }
 
         UndoHistoryChanged?.Invoke(this, EventArgs.Empty);
         return evictedAssets;
+    }
+
+    private long GetTextRevision(NoteDocument note) =>
+        _textRevisions.GetValueOrDefault(note.Id);
+
+    private void SealStructuralSnapshot(NoteDocument note)
+    {
+        if (_undoHistories.TryGetValue(note.Id, out var history) && history.Count > 0)
+        {
+            history[^1].ExpectedTextRevision = GetTextRevision(note);
+            UndoHistoryChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private bool TryPeekValidHistory(
+        Dictionary<Guid, List<NoteUndoRecord>> histories,
+        NoteDocument note,
+        out NoteUndoRecord record)
+    {
+        record = null!;
+        if (!histories.TryGetValue(note.Id, out var history) || history.Count == 0)
+            return false;
+        record = history[^1];
+        return record.ExpectedTextRevision == GetTextRevision(note);
+    }
+
+    public bool TryUndoDocumentOperation(NoteDocument note, Action<ImageNoteBlock> initializeImage) =>
+        TryNavigateDocumentHistory(note, _undoHistories, _redoHistories, initializeImage);
+
+    public bool TryRedoDocumentOperation(NoteDocument note, Action<ImageNoteBlock> initializeImage) =>
+        TryNavigateDocumentHistory(note, _redoHistories, _undoHistories, initializeImage);
+
+    private bool TryNavigateDocumentHistory(
+        NoteDocument note,
+        Dictionary<Guid, List<NoteUndoRecord>> source,
+        Dictionary<Guid, List<NoteUndoRecord>> destination,
+        Action<ImageNoteBlock> initializeImage)
+    {
+        if (!TryPeekValidHistory(source, note, out var target)) return false;
+
+        var current = new NoteUndoRecord(CloneBlocks(note.Blocks), GetTextRevision(note));
+        source[note.Id].RemoveAt(source[note.Id].Count - 1);
+        if (source[note.Id].Count == 0) source.Remove(note.Id);
+        RestoreBlocks(note, target.Blocks, initializeImage);
+        _textRevisions[note.Id] = target.TextRevision;
+        current.ExpectedTextRevision = target.TextRevision;
+        if (!destination.TryGetValue(note.Id, out var history))
+            destination[note.Id] = history = [];
+        history.Add(current);
+        UndoHistoryChanged?.Invoke(this, EventArgs.Empty);
+        return true;
     }
 
     public bool TryPopUndoSnapshot(NoteDocument note, out NoteUndoRecord record)
@@ -527,24 +598,30 @@ public sealed class ActiveNoteEditor
 
     public string[] DiscardUndoHistory(Guid noteId)
     {
-        if (!_undoHistories.Remove(noteId, out var history)) return [];
+        _undoHistories.Remove(noteId, out var history);
+        _redoHistories.Remove(noteId, out var redo);
+        _textRevisions.Remove(noteId);
+        if (history is null && redo is null) return [];
 
         UndoHistoryChanged?.Invoke(this, EventArgs.Empty);
-        return GetImageAssetNames(history.SelectMany(record => record.Blocks));
+        return GetImageAssetNames((history ?? []).Concat(redo ?? []).SelectMany(record => record.Blocks));
     }
 
     public string[] DiscardAllUndoHistory()
     {
         var assets = GetImageAssetNames(_undoHistories.Values
             .SelectMany(history => history)
+            .Concat(_redoHistories.Values.SelectMany(history => history))
             .SelectMany(record => record.Blocks));
         _undoHistories.Clear();
+        _redoHistories.Clear();
+        _textRevisions.Clear();
         UndoHistoryChanged?.Invoke(this, EventArgs.Empty);
         return assets;
     }
 
     public IEnumerable<string> GetReferencedUndoAssetNames() =>
-        _undoHistories.Values
+        _undoHistories.Values.Concat(_redoHistories.Values)
             .SelectMany(history => history)
             .SelectMany(record => record.Blocks)
             .OfType<ImageNoteBlock>()
@@ -625,6 +702,7 @@ public sealed class ActiveNoteEditor
         var evictedAssets = PushUndoSnapshot(note, maximumUndoOperations);
         using (SuppressChangeTracking()) note.Blocks.Remove(block);
         NormalizeActiveTextBlocks(note);
+        SealStructuralSnapshot(note);
         return new LinkListMutationResult(note, evictedAssets);
     }
 
@@ -707,9 +785,16 @@ public sealed class ActiveNoteEditor
             && e.PropertyName == nameof(TextNoteBlock.Text))
             AutomaticPlaceholders.Remove(text);
 
-        if (IsChangeTrackingSuppressed
-            || sender is not NoteBlock block
+        if (sender is not NoteBlock block
             || !TryGetOwner(block, out var note)) return;
+
+        if (block is TextNoteBlock && e.PropertyName == nameof(TextNoteBlock.Text))
+        {
+            _textRevisions[note.Id] = ++_nextTextRevision;
+            UndoHistoryChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        if (IsChangeTrackingSuppressed) return;
 
         if (block is ImageNoteBlock
             && e.PropertyName is nameof(ImageNoteBlock.IsSelected)

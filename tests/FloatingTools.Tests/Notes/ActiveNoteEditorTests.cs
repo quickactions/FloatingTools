@@ -8,6 +8,90 @@ public sealed class ActiveNoteEditorTests
     private readonly ActiveNoteEditor _editor = new();
 
     [Fact]
+    public void StructuralUndoRedo_IsPerNoteAndKeepsRedoImageReferenced()
+    {
+        var note = new NoteDocument { Blocks = [new TextNoteBlock { Text = "before" }] };
+        _editor.Subscribe(note);
+        var text = Assert.IsType<TextNoteBlock>(note.Blocks[0]);
+        _editor.InsertImageAfterBlock(note, text,
+            new ImageBlockData("redo.png", "assets/redo.png", 100, 50), 300, 30);
+        Assert.True(_editor.CanUndoDocumentOperation(note));
+
+        Assert.True(_editor.TryUndoDocumentOperation(note, _ => { }));
+        Assert.Empty(note.Blocks.OfType<ImageNoteBlock>());
+        Assert.True(_editor.CanRedoDocumentOperation(note));
+        Assert.Contains("redo.png", _editor.GetReferencedUndoAssetNames());
+
+        Assert.True(_editor.TryRedoDocumentOperation(note, _ => { }));
+        Assert.Equal("redo.png", Assert.Single(note.Blocks.OfType<ImageNoteBlock>()).AssetFileName);
+        Assert.False(_editor.CanRedoDocumentOperation(note));
+    }
+
+    [Fact]
+    public void NewStructuralBranch_InvalidatesRedoAndOffersItsAssetForCleanup()
+    {
+        var note = new NoteDocument { Blocks = [new TextNoteBlock()] };
+        _editor.Subscribe(note);
+        var text = Assert.IsType<TextNoteBlock>(note.Blocks[0]);
+        _editor.InsertImageAfterBlock(note, text,
+            new ImageBlockData("abandoned.png", "assets/abandoned.png", 100, 50), 300, 30);
+        Assert.True(_editor.TryUndoDocumentOperation(note, _ => { }));
+
+        var insertion = _editor.InsertTextBlock(note, note.Blocks[0], 30);
+
+        Assert.NotNull(insertion);
+        Assert.False(_editor.CanRedoDocumentOperation(note));
+        Assert.Contains("abandoned.png", insertion.EvictedAssets);
+        Assert.DoesNotContain("abandoned.png", _editor.GetReferencedUndoAssetNames());
+    }
+
+    [Fact]
+    public void TextEditAfterImageInsertion_BlocksStructuralUndoWithoutPoppingOrReplacingBlocks()
+    {
+        var note = new NoteDocument { Blocks = [new TextNoteBlock()] };
+        _editor.Subscribe(note);
+        var text = Assert.IsType<TextNoteBlock>(note.Blocks[0]);
+        _editor.InsertImageAfterBlock(note, text,
+            new ImageBlockData("image.png", "assets/image.png", 100, 50), 300, 30);
+        text.Text = new string('x', 500);
+        var originalBlocks = note.Blocks.ToArray();
+
+        Assert.False(_editor.CanUndoDocumentOperation(note));
+        Assert.False(_editor.TryUndoDocumentOperation(note, _ => { }));
+        Assert.Equal(originalBlocks, note.Blocks);
+        Assert.Equal(new string('x', 500), text.Text);
+        Assert.True(_editor.HasUndoHistory(note));
+    }
+
+    [Fact]
+    public void OrdinaryFocusLossWithoutMerge_DoesNotInvalidateDocumentRevision()
+    {
+        var note = new NoteDocument { Blocks = [new TextNoteBlock { Text = "first" }] };
+        _editor.Subscribe(note);
+        _editor.InsertImageAfterBlock(note, note.Blocks[0],
+            new ImageBlockData("image.png", "assets/image.png", 100, 50), 300, 30);
+
+        Assert.False(_editor.NormalizeActiveTextBlocks(note));
+        Assert.True(_editor.CanUndoDocumentOperation(note));
+    }
+
+    [Fact]
+    public void TextEditAfterUndo_BlocksRedoAndDoesNotReplaceTheEditor()
+    {
+        var note = new NoteDocument { Blocks = [new TextNoteBlock()] };
+        _editor.Subscribe(note);
+        _editor.InsertTextBlock(note, note.Blocks[0], 30);
+        Assert.True(_editor.TryUndoDocumentOperation(note, _ => { }));
+        var currentText = Assert.Single(note.Blocks.OfType<TextNoteBlock>());
+        currentText.Text = "new text";
+
+        Assert.False(_editor.CanRedoDocumentOperation(note));
+        Assert.False(_editor.TryRedoDocumentOperation(note, _ => { }));
+        Assert.Same(currentText, Assert.Single(note.Blocks.OfType<TextNoteBlock>()));
+        Assert.Equal("new text", currentText.Text);
+    }
+
+    [Fact]
     public void CloneBlocks_PreservesOrderAndCreatesIndependentBlocks()
     {
         var text = new TextNoteBlock { Text = "one" };

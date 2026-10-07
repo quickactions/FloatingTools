@@ -8,6 +8,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using FloatingTools.App.Controls;
 using FloatingTools.App.Models;
+using FloatingTools.App.Notes;
 using FloatingTools.App.Platform.Windows;
 using FloatingTools.App.Services;
 using FloatingTools.App.SharedUi.Controls;
@@ -91,20 +92,44 @@ public partial class NotesToolView : UserControl
             return;
         }
 
-        if (e.Key == Key.Z
-            && Keyboard.Modifiers == ModifierKeys.Control
-            && viewModel.CanUndoDocumentOperation)
+        var focusedTextBox = FindAncestor<TextBoxBase>(Keyboard.FocusedElement as DependencyObject);
+        var isNoteEditor = focusedTextBox is NoteDirectionalTextBox { Name: "TextBlockEditor" };
+        var historyAction = NotesHistoryShortcutRouter.Route(
+            e.Key, Keyboard.Modifiers, focusedTextBox is not null,
+            isNoteEditor,
+            viewModel.CanUndoDocumentOperation, viewModel.CanRedoDocumentOperation);
+        if (historyAction == NotesHistoryAction.NativeRedo
+            && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift)
+            && isNoteEditor
+            && focusedTextBox is NoteDirectionalTextBox noteTextBox)
         {
-            if (Keyboard.FocusedElement is TextBox { CanUndo: true })
-            {
-                return;
-            }
-
-            await viewModel.UndoDocumentOperationAsync();
-            FocusTextBlock(viewModel.ActiveBlocks.OfType<TextNoteBlock>().LastOrDefault());
+            if (ApplicationCommands.Redo.CanExecute(null, noteTextBox))
+                ApplicationCommands.Redo.Execute(null, noteTextBox);
             e.Handled = true;
             return;
         }
+        if (historyAction is NotesHistoryAction.NativeUndo or NotesHistoryAction.NativeRedo)
+            return; // WPF owns text history and restores its own caret and selection.
+        if (historyAction == NotesHistoryAction.DocumentUndo)
+        {
+            await viewModel.UndoDocumentOperationAsync();
+            Focusable = true;
+            Keyboard.Focus(this);
+            e.Handled = true;
+            return;
+        }
+        if (historyAction == NotesHistoryAction.DocumentRedo)
+        {
+            await viewModel.RedoDocumentOperationAsync();
+            Focusable = true;
+            Keyboard.Focus(this);
+            e.Handled = true;
+            return;
+        }
+        if (e.Key is Key.Z or Key.Y
+            && Keyboard.Modifiers is ModifierKeys.Control
+                or (ModifierKeys.Control | ModifierKeys.Shift))
+            return;
 
         if (e.Key == Key.C
             && Keyboard.Modifiers == ModifierKeys.Control

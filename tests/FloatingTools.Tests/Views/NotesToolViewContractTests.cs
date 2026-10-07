@@ -110,8 +110,9 @@ public sealed class NotesToolViewContractTests
         Assert.Contains("ModifierKeys.Control | ModifierKeys.Shift", codeBehind);
         Assert.Contains("NewNoteCommand", codeBehind);
         Assert.Contains("NewTemporaryNoteCommand", codeBehind);
-        Assert.Contains("CanUndo: true", codeBehind);
+        Assert.Contains("NotesHistoryShortcutRouter.Route", codeBehind);
         Assert.Contains("UndoDocumentOperationAsync", codeBehind);
+        Assert.Contains("RedoDocumentOperationAsync", codeBehind);
     }
 
     [Fact]
