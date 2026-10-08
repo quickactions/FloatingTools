@@ -2,31 +2,33 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
-using FloatingTools.App.Notes;
+namespace FloatingTools.App.SharedUi.Text;
 
-namespace FloatingTools.App.Controls;
-
-/// <summary>Connects one note-body TextBox to its grouped text history.</summary>
-internal sealed class NoteTextUndoController
+/// <summary>Connects one editable TextBox to its grouped text history.</summary>
+internal sealed class GroupedTextUndoController
 {
-    private readonly NoteDirectionalTextBox _editor;
-    private readonly NoteTextUndoHistory _history;
+    private readonly TextBox _editor;
+    private readonly GroupedTextUndoHistory _history;
     private readonly DispatcherTimer _pauseTimer;
     private readonly CommandBinding _undoBinding;
     private readonly CommandBinding _redoBinding;
-    private NoteTextEditKind? _pendingEdit;
+    private GroupedTextEditKind? _pendingEdit;
     private bool _pendingEditRecorded;
-    private NoteTextSelection _beforeEdit;
+    private GroupedTextSelection _beforeEdit;
     private bool _applying;
     private long _inputGeneration;
+    private bool? _externalIntent;
+    private GroupedTextSelection _externalBefore;
+    private readonly bool _previousNativeUndoSetting;
 
-    internal NoteTextUndoController(NoteDirectionalTextBox editor)
+    internal GroupedTextUndoController(TextBox editor)
     {
         _editor = editor;
-        _history = new NoteTextUndoHistory(editor.Text);
+        _history = new GroupedTextUndoHistory(editor.Text);
+        _previousNativeUndoSetting = editor.IsUndoEnabled;
         _pauseTimer = new DispatcherTimer(DispatcherPriority.Background, editor.Dispatcher)
         {
-            Interval = TimeSpan.FromMilliseconds(NoteTextUndoHistory.PauseMilliseconds)
+            Interval = TimeSpan.FromMilliseconds(GroupedTextUndoHistory.PauseMilliseconds)
         };
         _pauseTimer.Tick += OnPauseElapsed;
         editor.IsUndoEnabled = false;
@@ -55,7 +57,31 @@ internal sealed class NoteTextUndoController
     internal bool CanUndo => _history.CanUndo;
     internal bool CanRedo => _history.CanRedo;
     internal bool IsPauseTimerRunning => _pauseTimer.IsEnabled;
-    internal void PrepareEdit(NoteTextEditKind kind) => MarkEdit(kind);
+    internal void PrepareEdit(GroupedTextEditKind kind) => MarkEdit(kind);
+
+    internal void PrepareExternalChange(bool recordAsGroup)
+    {
+        CloseGroup();
+        _externalBefore = CurrentSelection();
+        _pendingEdit = null;
+        _pendingEditRecorded = false;
+        _externalIntent = recordAsGroup;
+        var generation = ++_inputGeneration;
+        _editor.Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            if (generation == _inputGeneration) _externalIntent = null;
+        });
+    }
+
+    internal void Reset()
+    {
+        _pauseTimer.Stop();
+        _pendingEdit = null;
+        _pendingEditRecorded = false;
+        _externalIntent = null;
+        _inputGeneration++;
+        _history.Reset(_editor.Text);
+    }
 
     internal void Dispose()
     {
@@ -75,6 +101,7 @@ internal sealed class NoteTextUndoController
         TextCompositionManager.RemoveTextInputHandler(_editor, OnCompositionCompleted);
         _editor.CommandBindings.Remove(_undoBinding);
         _editor.CommandBindings.Remove(_redoBinding);
+        _editor.IsUndoEnabled = _previousNativeUndoSetting;
     }
 
     internal bool HandleShortcut(Key key, ModifierKeys modifiers)
@@ -109,7 +136,7 @@ internal sealed class NoteTextUndoController
         return true;
     }
 
-    private void Apply(NoteTextHistoryState state)
+    private void Apply(GroupedTextHistoryState state)
     {
         _applying = true;
         _pendingEdit = null;
@@ -139,47 +166,61 @@ internal sealed class NoteTextUndoController
             return;
         }
 
-        if (e.Key == Key.Back && modifiers == ModifierKeys.None)
-            MarkEdit(NoteTextEditKind.Backspace);
-        else if (e.Key == Key.Delete && modifiers == ModifierKeys.None)
-            MarkEdit(NoteTextEditKind.Delete);
-        else if (e.Key == Key.Enter && modifiers == ModifierKeys.None)
-            MarkEdit(NoteTextEditKind.Enter);
+        if (e.Key == Key.Back && modifiers is ModifierKeys.None or ModifierKeys.Control)
+            MarkEdit(GroupedTextEditKind.Backspace);
+        else if (e.Key == Key.Delete && modifiers is ModifierKeys.None or ModifierKeys.Control)
+            MarkEdit(GroupedTextEditKind.Delete);
+        else if (e.Key == Key.Enter)
+        {
+            CloseGroup();
+            if ((modifiers == ModifierKeys.Shift && _editor.AcceptsReturn)
+                || (modifiers == ModifierKeys.None
+                    && GroupedTextHistory.ResolveEnterMode(_editor) == GroupedTextEnterMode.Newline))
+                MarkEdit(GroupedTextEditKind.Enter);
+        }
         else if (e.Key == Key.V && modifiers == ModifierKeys.Control)
-            MarkEdit(NoteTextEditKind.Paste);
+            MarkEdit(GroupedTextEditKind.Paste);
         else if (e.Key == Key.X && modifiers == ModifierKeys.Control)
-            MarkEdit(NoteTextEditKind.Cut);
+            MarkEdit(GroupedTextEditKind.Cut);
         else if (IsNavigation(e.Key, modifiers))
             CloseGroup();
         else if (modifiers is ModifierKeys.None or ModifierKeys.Shift
                  && IsTextKey(e.Key))
-            MarkEdit(NoteTextEditKind.Typing);
+            MarkEdit(GroupedTextEditKind.Typing);
     }
 
-    private void OnPreviewTextInput(object sender, TextCompositionEventArgs e) =>
-        MarkEdit(e.Text.Contains('\r') || e.Text.Contains('\n')
-            ? NoteTextEditKind.Enter : NoteTextEditKind.Typing);
+    private void OnPreviewTextInput(object sender, TextCompositionEventArgs e)
+    {
+        if (e.Text.Contains('\r') || e.Text.Contains('\n'))
+        {
+            if (GroupedTextHistory.ResolveEnterMode(_editor) == GroupedTextEnterMode.Newline
+                || (Keyboard.Modifiers & ModifierKeys.Shift) != 0)
+                MarkEdit(GroupedTextEditKind.Enter);
+            else CloseGroup();
+        }
+        else MarkEdit(GroupedTextEditKind.Typing);
+    }
 
     private void OnPreviewCommandExecuted(object sender, ExecutedRoutedEventArgs e)
     {
         if (e.Command == ApplicationCommands.Paste)
-            MarkEdit(NoteTextEditKind.Paste);
+            MarkEdit(GroupedTextEditKind.Paste);
         else if (e.Command == ApplicationCommands.Cut)
-            MarkEdit(NoteTextEditKind.Cut);
+            MarkEdit(GroupedTextEditKind.Cut);
     }
 
     private void OnCompositionStarted(object sender, TextCompositionEventArgs e)
     {
         _history.BeginComposition();
         _pauseTimer.Stop();
-        MarkEdit(NoteTextEditKind.Typing);
+        MarkEdit(GroupedTextEditKind.Typing);
     }
 
     private void OnCompositionUpdated(object sender, TextCompositionEventArgs e)
     {
         _history.BeginComposition();
         _pauseTimer.Stop();
-        MarkEdit(NoteTextEditKind.Typing);
+        MarkEdit(GroupedTextEditKind.Typing);
     }
 
     private void OnCompositionCompleted(object sender, TextCompositionEventArgs e)
@@ -188,8 +229,11 @@ internal sealed class NoteTextUndoController
         RestartPauseTimer();
     }
 
-    private void MarkEdit(NoteTextEditKind kind)
+    private void MarkEdit(GroupedTextEditKind kind)
     {
+        // A no-op external write may leave its intent pending until Background.
+        // Fresh input always owns the next edit, even when it arrives first.
+        _externalIntent = null;
         if (_pendingEdit is null || _pendingEditRecorded)
         {
             _beforeEdit = CurrentSelection();
@@ -210,13 +254,31 @@ internal sealed class NoteTextUndoController
     private void OnTextChanged(object sender, TextChangedEventArgs e)
     {
         if (_applying || _editor.Text == _history.CurrentText) return;
+        if (_externalIntent is { } recordExternal)
+        {
+            _externalIntent = null;
+            if (recordExternal)
+            {
+                _history.RecordChange(_editor.Text, _externalBefore, CurrentSelection(),
+                    GroupedTextEditKind.External, Environment.TickCount64);
+                _pendingEdit = GroupedTextEditKind.External;
+                _pendingEditRecorded = true;
+            }
+            else Reset();
+            return;
+        }
         if (_pendingEdit is not { } kind)
         {
             // Binding refresh, normalization, or another external writer: do
             // not replay an old edit onto content the controller did not own.
-            _history.Reset(_editor.Text);
-            _pauseTimer.Stop();
-            _pendingEditRecorded = false;
+            Reset();
+            return;
+        }
+
+        if (!GroupedTextEditPlausibility.Matches(_history.CurrentText, _editor.Text,
+                _beforeEdit, kind, _history.IsComposing))
+        {
+            Reset();
             return;
         }
 
@@ -248,18 +310,14 @@ internal sealed class NoteTextUndoController
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        if (_editor.Text != _history.CurrentText) _history.Reset(_editor.Text);
+        if (_editor.Text != _history.CurrentText) Reset();
     }
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         // A reused editor can move to another block whose text happens to be
         // identical. TextChanged alone cannot identify that ownership change.
-        _pauseTimer.Stop();
-        _pendingEdit = null;
-        _pendingEditRecorded = false;
-        _inputGeneration++;
-        _history.Reset(_editor.Text);
+        Reset();
     }
 
     private void OnPauseElapsed(object? sender, EventArgs e)
@@ -281,13 +339,13 @@ internal sealed class NoteTextUndoController
         }
     }
 
-    private void CloseGroup()
+    internal void CloseGroup()
     {
         _pauseTimer.Stop();
         _history.CloseGroup();
     }
 
-    private NoteTextSelection CurrentSelection() =>
+    private GroupedTextSelection CurrentSelection() =>
         new(_editor.SelectionStart, _editor.SelectionLength);
 
     private static bool IsNavigation(Key key, ModifierKeys modifiers) =>

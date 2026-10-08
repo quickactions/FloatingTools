@@ -6,6 +6,7 @@
              xmlns:converters="clr-namespace:FloatingTools.App.Converters"
              xmlns:sharedControls="clr-namespace:FloatingTools.App.SharedUi.Controls"
              xmlns:direction="clr-namespace:FloatingTools.App.SharedUi.Direction"
+             xmlns:textHistory="clr-namespace:FloatingTools.App.SharedUi.Text"
              Background="{DynamicResource FloatingToolsBrushSurfaceBase}"
              FlowDirection="LeftToRight">
     <UserControl.Resources>
@@ -399,6 +400,8 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                     <TextBox x:Name="ComposerTextBox" Grid.Row="1"
+                                                 textHistory:GroupedTextHistory.IsEnabled="True"
+                                                 textHistory:GroupedTextHistory.EnterMode="Submit"
                                                  direction:ContentDirection.IsEnabled="True"
                                                  direction:ContentDirection.Rule="MixedFirstParagraph"
                                                  MinHeight="38" MaxHeight="104" AcceptsReturn="True"
@@ -510,7 +513,10 @@
                                TextWrapping="Wrap" Foreground="{DynamicResource FloatingToolsBrushStatusError}" FontSize="12"
                                Style="{StaticResource QuickChatOptionalStatusTextStyle}" />
                     <TextBlock Text="Additional instructions" Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}" Margin="0,14,0,6" />
-                    <TextBox MinHeight="70" MaxHeight="120" AcceptsReturn="True" TextWrapping="Wrap"
+                    <TextBox x:Name="AdditionalInstructionsTextBox"
+                             MinHeight="70" MaxHeight="120" AcceptsReturn="True" TextWrapping="Wrap"
+                             textHistory:GroupedTextHistory.IsEnabled="True"
+                             textHistory:GroupedTextHistory.EnterMode="Newline"
                              VerticalScrollBarVisibility="Auto" Style="{StaticResource QuickChatSettingsTextBoxStyle}"
                              Text="{Binding AdditionalInstructions, UpdateSourceTrigger=PropertyChanged}" />
                     <Button Style="{StaticResource QuickChatActionButtonStyle}" Margin="0,6,0,0"

@@ -1,8 +1,8 @@
-using FloatingTools.App.Notes;
+using FloatingTools.App.SharedUi.Text;
 
-namespace FloatingTools.Tests.Notes;
+namespace FloatingTools.Tests.SharedUi.Text;
 
-public sealed class NoteTextUndoHistoryTests
+public sealed class GroupedTextUndoHistoryTests
 {
     [Theory]
     [InlineData("I want to go to the store today")]
@@ -22,14 +22,14 @@ public sealed class NoteTextUndoHistoryTests
     [Fact]
     public void ThousandMillisecondPause_ClosesGroupWithoutSleeping()
     {
-        var history = new NoteTextUndoHistory("");
-        history.RecordChange("first", new(0, 0), new(5, 0), NoteTextEditKind.Typing, 0);
+        var history = new GroupedTextUndoHistory("");
+        history.RecordChange("first", new(0, 0), new(5, 0), GroupedTextEditKind.Typing, 0);
         history.CloseAfterPause(999);
         Assert.True(history.HasOpenGroup);
         history.CloseAfterPause(1000);
         Assert.False(history.HasOpenGroup);
         history.RecordChange("first second", new(5, 0), new(12, 0),
-            NoteTextEditKind.Typing, 1100);
+            GroupedTextEditKind.Typing, 1100);
 
         Assert.True(history.TryUndo(out var second));
         Assert.Equal("first", second.Text);
@@ -45,7 +45,7 @@ public sealed class NoteTextUndoHistoryTests
         Assert.Equal(1, history.UndoGroupCount);
 
         history.RecordChange(new string('a', 55) + ",", new(55, 0), new(56, 0),
-            NoteTextEditKind.Typing, 560);
+            GroupedTextEditKind.Typing, 560);
 
         Assert.False(history.HasOpenGroup);
         Assert.Equal(1, history.UndoGroupCount);
@@ -69,13 +69,13 @@ public sealed class NoteTextUndoHistoryTests
     [Fact]
     public void UndoThenNewTyping_ClearsOldRedoBranch()
     {
-        var history = new NoteTextUndoHistory("");
-        history.RecordChange("A", new(0, 0), new(1, 0), NoteTextEditKind.Typing, 0);
+        var history = new GroupedTextUndoHistory("");
+        history.RecordChange("A", new(0, 0), new(1, 0), GroupedTextEditKind.Typing, 0);
         history.CloseGroup();
-        history.RecordChange("AB", new(1, 0), new(2, 0), NoteTextEditKind.Typing, 10);
+        history.RecordChange("AB", new(1, 0), new(2, 0), GroupedTextEditKind.Typing, 10);
         Assert.True(history.TryUndo(out var state));
         Assert.Equal("A", state.Text);
-        history.RecordChange("AC", new(1, 0), new(2, 0), NoteTextEditKind.Typing, 20);
+        history.RecordChange("AC", new(1, 0), new(2, 0), GroupedTextEditKind.Typing, 20);
 
         Assert.False(history.CanRedo);
         Assert.False(history.TryRedo(out _));
@@ -84,16 +84,16 @@ public sealed class NoteTextUndoHistoryTests
     [Fact]
     public void HistoryDepth_IsBoundedAtTwoHundredGroups()
     {
-        var history = new NoteTextUndoHistory("");
+        var history = new GroupedTextUndoHistory("");
         for (var i = 0; i < 205; i++)
         {
             var before = history.CurrentText;
             history.RecordChange(before + "x", new(before.Length, 0), new(before.Length + 1, 0),
-                NoteTextEditKind.Typing, i * 1100L);
+                GroupedTextEditKind.Typing, i * 1100L);
             history.CloseGroup();
         }
 
-        Assert.Equal(NoteTextUndoHistory.MaximumGroups, history.UndoGroupCount);
+        Assert.Equal(GroupedTextUndoHistory.MaximumGroups, history.UndoGroupCount);
         var undone = 0;
         while (history.TryUndo(out _)) undone++;
         Assert.Equal(200, undone);
@@ -104,15 +104,15 @@ public sealed class NoteTextUndoHistoryTests
     public void BackspaceCorrection_JoinsTypingButIndependentBackspaceGroups()
     {
         var history = Type("helo");
-        history.RecordChange("hel", new(4, 0), new(3, 0), NoteTextEditKind.Backspace, 50);
-        history.RecordChange("hello", new(3, 0), new(5, 0), NoteTextEditKind.Typing, 60);
+        history.RecordChange("hel", new(4, 0), new(3, 0), GroupedTextEditKind.Backspace, 50);
+        history.RecordChange("hello", new(3, 0), new(5, 0), GroupedTextEditKind.Typing, 60);
         Assert.Equal(1, history.UndoGroupCount);
         Assert.True(history.TryUndo(out var corrected));
         Assert.Empty(corrected.Text);
 
         history.Reset("hello");
-        history.RecordChange("hell", new(5, 0), new(4, 0), NoteTextEditKind.Backspace, 2000);
-        history.RecordChange("hel", new(4, 0), new(3, 0), NoteTextEditKind.Backspace, 2010);
+        history.RecordChange("hell", new(5, 0), new(4, 0), GroupedTextEditKind.Backspace, 2000);
+        history.RecordChange("hel", new(4, 0), new(3, 0), GroupedTextEditKind.Backspace, 2010);
         Assert.True(history.TryUndo(out var removed));
         Assert.Equal("hello", removed.Text);
     }
@@ -120,27 +120,27 @@ public sealed class NoteTextUndoHistoryTests
     [Fact]
     public void ForwardDeleteRun_AndSelectionReplacement_AreNaturalGroups()
     {
-        var history = new NoteTextUndoHistory("abcde");
-        history.RecordChange("bcde", new(0, 0), new(0, 0), NoteTextEditKind.Delete, 0);
-        history.RecordChange("cde", new(0, 0), new(0, 0), NoteTextEditKind.Delete, 10);
+        var history = new GroupedTextUndoHistory("abcde");
+        history.RecordChange("bcde", new(0, 0), new(0, 0), GroupedTextEditKind.Delete, 0);
+        history.RecordChange("cde", new(0, 0), new(0, 0), GroupedTextEditKind.Delete, 10);
         Assert.True(history.TryUndo(out var deleted));
         Assert.Equal("abcde", deleted.Text);
 
         history.Reset("abcde");
-        history.RecordChange("aXe", new(1, 3), new(2, 0), NoteTextEditKind.Typing, 0);
-        history.RecordChange("aXYe", new(2, 0), new(3, 0), NoteTextEditKind.Typing, 10);
+        history.RecordChange("aXe", new(1, 3), new(2, 0), GroupedTextEditKind.Typing, 0);
+        history.RecordChange("aXYe", new(2, 0), new(3, 0), GroupedTextEditKind.Typing, 10);
         Assert.True(history.TryUndo(out var replaced));
         Assert.Equal("abcde", replaced.Text);
-        Assert.Equal(new NoteTextSelection(1, 3), replaced.Selection);
+        Assert.Equal(new GroupedTextSelection(1, 3), replaced.Selection);
     }
 
     [Fact]
     public void PasteCutAndEnter_AreSeparateAtomicSteps()
     {
         var history = Type("ab");
-        history.RecordChange("ab pasted", new(2, 0), new(9, 0), NoteTextEditKind.Paste, 30);
-        history.RecordChange("ab ", new(3, 6), new(3, 0), NoteTextEditKind.Cut, 40);
-        history.RecordChange("ab \n", new(3, 0), new(4, 0), NoteTextEditKind.Enter, 50);
+        history.RecordChange("ab pasted", new(2, 0), new(9, 0), GroupedTextEditKind.Paste, 30);
+        history.RecordChange("ab ", new(3, 6), new(3, 0), GroupedTextEditKind.Cut, 40);
+        history.RecordChange("ab \n", new(3, 0), new(4, 0), GroupedTextEditKind.Enter, 50);
 
         Assert.Equal(4, history.UndoGroupCount);
         Assert.True(history.TryUndo(out var afterEnter));
@@ -154,10 +154,10 @@ public sealed class NoteTextUndoHistoryTests
     [Fact]
     public void Composition_DefersPauseAndLengthBoundaryUntilCommit()
     {
-        var history = new NoteTextUndoHistory("");
+        var history = new GroupedTextUndoHistory("");
         history.BeginComposition();
         history.RecordChange(new string('א', 52) + " ", new(0, 0), new(53, 0),
-            NoteTextEditKind.Typing, 0);
+            GroupedTextEditKind.Typing, 0);
         history.CloseAfterPause(1500);
         Assert.True(history.HasOpenGroup);
 
@@ -178,12 +178,12 @@ public sealed class NoteTextUndoHistoryTests
         Assert.False(history.CanRedo);
     }
 
-    private static NoteTextUndoHistory Type(string text)
+    private static GroupedTextUndoHistory Type(string text)
     {
-        var history = new NoteTextUndoHistory("");
+        var history = new GroupedTextUndoHistory("");
         for (var i = 0; i < text.Length; i++)
             history.RecordChange(text[..(i + 1)], new(i, 0), new(i + 1, 0),
-                NoteTextEditKind.Typing, i * 10L);
+                GroupedTextEditKind.Typing, i * 10L);
         return history;
     }
 }

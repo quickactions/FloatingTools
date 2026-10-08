@@ -8,6 +8,7 @@ using FloatingTools.App.Models;
 using FloatingTools.App.Services;
 using FloatingTools.App.SharedUi.Direction;
 using FloatingTools.App.SharedUi.Popups;
+using FloatingTools.App.SharedUi.Text;
 using FloatingTools.App.ViewModels;
 
 namespace FloatingTools.App.Controls;
@@ -138,6 +139,7 @@ public partial class LinkListBlockControl : UserControl
 
         var result = Owner.CommitLinkTokens(Block, input);
         DraftToken.Text = result.InvalidDraft;
+        GroupedTextHistory.Reset(DraftToken);
         DraftError.Visibility = string.IsNullOrEmpty(result.InvalidDraft)
             ? Visibility.Collapsed
             : Visibility.Visible;
@@ -299,6 +301,7 @@ public partial class LinkListBlockControl : UserControl
         }
         else if (e.Key == Key.Enter)
         {
+            if (sender is TextBox editor) GroupedTextHistory.CloseGroup(editor);
             e.Handled = true;
             await SaveEditAsync();
         }
@@ -539,6 +542,7 @@ public partial class LinkListBlockControl : UserControl
         var isUrl = _toolbarMode == LinkToolbarMode.EditUrl;
         ContentDirection.SetIsEnabled(_editInput, !isUrl);
         _editInput.Text = isUrl ? _draftUrl : _draftName;
+        GroupedTextHistory.Reset(_editInput);
         if (isUrl)
         {
             // URLs are protocol input, not natural-language Notes content.

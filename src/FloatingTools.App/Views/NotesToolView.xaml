@@ -7,6 +7,7 @@
               xmlns:converters="clr-namespace:FloatingTools.App.Converters"
               xmlns:controls="clr-namespace:FloatingTools.App.Controls"
               xmlns:sharedControls="clr-namespace:FloatingTools.App.SharedUi.Controls"
+              xmlns:textHistory="clr-namespace:FloatingTools.App.SharedUi.Text"
               xmlns:popups="clr-namespace:FloatingTools.App.SharedUi.Popups"
              Focusable="True"
              PreviewKeyDown="NotesToolView_OnPreviewKeyDown"
@@ -284,7 +285,7 @@
                         Tag="{Binding}" />
                 <controls:NoteDirectionalTextBox
                     x:Name="TextBlockEditor"
-                    IsGroupedTextHistoryEnabled="True"
+                    textHistory:GroupedTextHistory.IsEnabled="True"
                     Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"
                     Tag="{Binding Id}"
                     Margin="0"
@@ -536,6 +537,7 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <controls:NoteDirectionalTextBox x:Name="NotesSearchTextBox"
+                    textHistory:GroupedTextHistory.IsEnabled="True"
                     Grid.Row="0"
                     Margin="10,2,10,7"
                     Style="{StaticResource NotesSearchTextBoxStyle}"
@@ -579,6 +581,8 @@
                                                            HorizontalAlignment="Stretch" />
                                             </Button>
                                             <controls:NoteDirectionalTextBox
+                                                     textHistory:GroupedTextHistory.IsEnabled="True"
+                                                     textHistory:GroupedTextHistory.EnterMode="Submit"
                                                      Text="{Binding DataContext.RenameText, ElementName=NotesRoot, UpdateSourceTrigger=PropertyChanged}"
                                                      Margin="0"
                                                      PreviewKeyDown="RenameTextBox_OnPreviewKeyDown"

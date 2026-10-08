@@ -11,6 +11,7 @@ using FloatingTools.App.Controls;
 using FloatingTools.App.Platform.Windows;
 using FloatingTools.App.Services;
 using FloatingTools.App.SharedUi.Scrolling;
+using FloatingTools.App.SharedUi.Text;
 using FloatingTools.App.ViewModels;
 using Microsoft.Win32;
 
@@ -131,6 +132,8 @@ public partial class QuickChatToolView : UserControl
         _viewModel.ScrollFollowRequested += OnScrollFollowRequested;
         _viewModel.OwnMessageAccepted += OnOwnMessageAccepted;
         _viewModel.ScrollContextResetRequested += OnScrollContextResetRequested;
+        _viewModel.ComposerHistoryResetRequested += OnComposerHistoryResetRequested;
+        _viewModel.InstructionsHistoryResetRequested += OnInstructionsHistoryResetRequested;
     }
 
     private void Unsubscribe()
@@ -139,6 +142,8 @@ public partial class QuickChatToolView : UserControl
         _viewModel.ScrollFollowRequested -= OnScrollFollowRequested;
         _viewModel.OwnMessageAccepted -= OnOwnMessageAccepted;
         _viewModel.ScrollContextResetRequested -= OnScrollContextResetRequested;
+        _viewModel.ComposerHistoryResetRequested -= OnComposerHistoryResetRequested;
+        _viewModel.InstructionsHistoryResetRequested -= OnInstructionsHistoryResetRequested;
         _viewModel = null;
     }
 
@@ -150,6 +155,12 @@ public partial class QuickChatToolView : UserControl
 
     private void OnScrollContextResetRequested(object? sender, EventArgs e) =>
         _scrollAnchor?.ResetForNewContext();
+
+    private void OnComposerHistoryResetRequested(object? sender, EventArgs e) =>
+        GroupedTextHistory.Reset(ComposerTextBox);
+
+    private void OnInstructionsHistoryResetRequested(object? sender, EventArgs e) =>
+        GroupedTextHistory.Reset(AdditionalInstructionsTextBox);
 
     private void ConversationScrollViewer_OnScrollChanged(object sender, ScrollChangedEventArgs e) =>
         _scrollAnchor?.OnScrollChanged(e);
@@ -210,6 +221,7 @@ public partial class QuickChatToolView : UserControl
             return;
         }
 
+        GroupedTextHistory.CloseGroup(ComposerTextBox);
         e.Handled = true;
         if (_viewModel?.SendCommand.CanExecute(null) == true)
         {

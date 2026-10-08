@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:converters="clr-namespace:FloatingTools.App.Converters"
     xmlns:direction="clr-namespace:FloatingTools.App.SharedUi.Direction"
+    xmlns:textHistory="clr-namespace:FloatingTools.App.SharedUi.Text"
              Background="Transparent">
     <UserControl.Resources>
         <ResourceDictionary>
@@ -89,6 +90,8 @@
                         <Button x:Name="UrlTab" Content="URL" Style="{StaticResource LinkToolbarTabButton}" Click="UrlTab_OnClick" />
                     </StackPanel>
                     <TextBox x:Name="EditInput"
+                             textHistory:GroupedTextHistory.IsEnabled="True"
+                             textHistory:GroupedTextHistory.EnterMode="Submit"
                              Style="{StaticResource LinkEditInput}"
                              direction:ContentDirection.IsEnabled="True"
                              PreviewKeyDown="EditInput_OnPreviewKeyDown" />
@@ -146,6 +149,8 @@
                   Background="Transparent"
                   PreviewMouseLeftButtonDown="AddLinkRow_OnPreviewMouseLeftButtonDown">
                 <TextBox x:Name="DraftToken"
+                         textHistory:GroupedTextHistory.IsEnabled="True"
+                         textHistory:GroupedTextHistory.EnterMode="Submit"
                          MinWidth="24" MaxWidth="240" Height="24"
                          Margin="0,0,4,0" Padding="0,2"
                          Background="White" Foreground="#FF202124" CaretBrush="#FF202124"

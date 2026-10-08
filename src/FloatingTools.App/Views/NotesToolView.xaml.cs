@@ -13,6 +13,7 @@ using FloatingTools.App.Platform.Windows;
 using FloatingTools.App.Services;
 using FloatingTools.App.SharedUi.Controls;
 using FloatingTools.App.SharedUi.Popups;
+using FloatingTools.App.SharedUi.Text;
 using FloatingTools.App.ViewModels;
 
 namespace FloatingTools.App.Views;
@@ -704,6 +705,7 @@ public partial class NotesToolView : UserControl
 
         if (e.Key == Key.Enter)
         {
+            if (sender is TextBox editor) GroupedTextHistory.CloseGroup(editor);
             viewModel.SaveRenameCommand.Execute(null);
             e.Handled = true;
         }
@@ -729,6 +731,7 @@ public partial class NotesToolView : UserControl
         object sender,
         DependencyPropertyChangedEventArgs e)
     {
+        if (sender is TextBox editor) GroupedTextHistory.Reset(editor);
         if (e.NewValue is not true || sender is not TextBox textBox)
         {
             return;

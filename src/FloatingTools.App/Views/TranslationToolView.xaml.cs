@@ -10,6 +10,7 @@ using FloatingTools.App.Controls;
 using FloatingTools.App.Services;
 using FloatingTools.App.SharedUi.Controls;
 using FloatingTools.App.SharedUi.Scrolling;
+using FloatingTools.App.SharedUi.Text;
 using FloatingTools.App.ViewModels;
 
 namespace FloatingTools.App.Views;
@@ -243,6 +244,7 @@ public partial class TranslationToolView : UserControl
             return;
         }
 
+        GroupedTextHistory.CloseGroup(ComposerTextBox);
         e.Handled = true;
         if (_viewModel?.SendCommand.CanExecute(null) == true)
         {
@@ -298,6 +300,7 @@ public partial class TranslationToolView : UserControl
             _viewModel.Items.CollectionChanged -= OnItemsChanged;
             _viewModel.ComposerFocusRequested -= OnComposerFocusRequested;
             _viewModel.UserResultAdded -= OnUserResultAdded;
+            _viewModel.UndoableComposerChangeRequested -= OnUndoableComposerChangeRequested;
             _viewModel = null;
         }
     }
@@ -313,7 +316,11 @@ public partial class TranslationToolView : UserControl
         _viewModel.Items.CollectionChanged += OnItemsChanged;
         _viewModel.ComposerFocusRequested += OnComposerFocusRequested;
         _viewModel.UserResultAdded += OnUserResultAdded;
+        _viewModel.UndoableComposerChangeRequested += OnUndoableComposerChangeRequested;
     }
+
+    private void OnUndoableComposerChangeRequested(object? sender, EventArgs e) =>
+        GroupedTextHistory.ExternalChange(ComposerTextBox, recordAsGroup: true);
 
     private void OnComposerFocusRequested(object? sender, EventArgs e)
     {

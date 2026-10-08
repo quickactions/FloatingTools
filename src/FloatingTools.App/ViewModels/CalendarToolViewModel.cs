@@ -158,6 +158,7 @@ public partial class CalendarToolViewModel : ObservableObject
     }
 
     public event Action<Guid>? EntryVisibilityRequested;
+    public event Action? EventEditorHistoryResetRequested;
 
     private CalendarSettings Settings => _appSettings.Calendar;
 
@@ -572,6 +573,7 @@ public partial class CalendarToolViewModel : ObservableObject
             return;
         }
 
+        EventEditorHistoryResetRequested?.Invoke();
         EditingEntryId = null;
         EventDraftText = string.Empty;
         OperationErrorMessage = null;
@@ -587,6 +589,7 @@ public partial class CalendarToolViewModel : ObservableObject
             return;
         }
 
+        EventEditorHistoryResetRequested?.Invoke();
         EditingEntryId = entry.Id;
         EventDraftText = entry.Text;
         OperationErrorMessage = null;
@@ -642,6 +645,7 @@ public partial class CalendarToolViewModel : ObservableObject
     [RelayCommand]
     private void CancelEventEditor()
     {
+        EventEditorHistoryResetRequested?.Invoke();
         IsEventEditorOpen = false;
         EditingEntryId = null;
         EventDraftText = string.Empty;

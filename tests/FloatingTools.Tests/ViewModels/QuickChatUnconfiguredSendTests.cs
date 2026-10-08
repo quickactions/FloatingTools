@@ -103,6 +103,8 @@ public sealed class QuickChatUnconfiguredSendTests
         var context = CreateContext(new StreamingStubService());
         await context.ViewModel.InitializeAsync();
         context.ViewModel.DraftText = "hello";
+        var historyResets = 0;
+        context.ViewModel.ComposerHistoryResetRequested += (_, _) => historyResets++;
 
         await context.ViewModel.SendCommand.ExecuteAsync(null);
 
@@ -111,6 +113,23 @@ public sealed class QuickChatUnconfiguredSendTests
         Assert.Equal(QuickChatMessageStatus.Completed, assistant.Status);
         Assert.Null(assistant.ErrorMessage);
         Assert.False(context.ViewModel.IsGenerating);
+        Assert.Equal(1, historyResets);
+    }
+
+    [Fact]
+    public async Task NewChat_ResetsComposerAndInstructionsHistorySessions()
+    {
+        var context = CreateContext(new StreamingStubService());
+        await context.ViewModel.InitializeAsync();
+        var composerResets = 0;
+        var instructionResets = 0;
+        context.ViewModel.ComposerHistoryResetRequested += (_, _) => composerResets++;
+        context.ViewModel.InstructionsHistoryResetRequested += (_, _) => instructionResets++;
+
+        await context.ViewModel.NewChatAsync();
+
+        Assert.Equal(1, composerResets);
+        Assert.Equal(1, instructionResets);
     }
 
     private static Context CreateContext(IQuickChatOpenAiService? service = null)

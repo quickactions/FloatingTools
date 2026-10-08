@@ -3,6 +3,7 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:controls="clr-namespace:FloatingTools.App.Controls"
                  xmlns:sharedControls="clr-namespace:FloatingTools.App.SharedUi.Controls"
+                 xmlns:textHistory="clr-namespace:FloatingTools.App.SharedUi.Text"
                  xmlns:converters="clr-namespace:FloatingTools.App.Converters"
              Background="Transparent">
     <UserControl.Resources>
@@ -670,6 +671,8 @@
 
                     <Grid Grid.Row="0">
                         <controls:DirectionalTextBox x:Name="ComposerTextBox"
+                                                     textHistory:GroupedTextHistory.IsEnabled="True"
+                                                     textHistory:GroupedTextHistory.EnterMode="Submit"
                                                      MinHeight="40"
                                                      MaxHeight="144"
                                                      MinLines="1"
@@ -920,6 +923,7 @@
                     </Style>
                 </Grid.Style>
                 <controls:DirectionalTextBox x:Name="SavedWordsSearchTextBox"
+                         textHistory:GroupedTextHistory.IsEnabled="True"
                          Style="{StaticResource SavedWordsSearchTextBoxStyle}"
                          controls:TextBoxWatermark.Text="Search..."
                          Text="{Binding SavedWords.SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"

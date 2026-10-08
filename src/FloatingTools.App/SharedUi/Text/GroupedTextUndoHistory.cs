@@ -1,26 +1,27 @@
 using System.Globalization;
 
-namespace FloatingTools.App.Notes;
+namespace FloatingTools.App.SharedUi.Text;
 
-internal enum NoteTextEditKind
+internal enum GroupedTextEditKind
 {
     Typing,
     Backspace,
     Delete,
     Paste,
     Cut,
-    Enter
+    Enter,
+    External
 }
 
-internal readonly record struct NoteTextSelection(int Start, int Length);
-internal readonly record struct NoteTextHistoryState(string Text, NoteTextSelection Selection);
+internal readonly record struct GroupedTextSelection(int Start, int Length);
+internal readonly record struct GroupedTextHistoryState(string Text, GroupedTextSelection Selection);
 
 /// <summary>
 /// Per-editor text history. Completed groups hold only the changed span and
 /// selection endpoints; the open group temporarily retains its starting text.
 /// All time values are monotonic milliseconds supplied by the caller.
 /// </summary>
-internal sealed class NoteTextUndoHistory
+internal sealed class GroupedTextUndoHistory
 {
     internal const int PauseMilliseconds = 1000;
     internal const int WordBoundaryLength = 50;
@@ -32,7 +33,7 @@ internal sealed class NoteTextUndoHistory
     private string _text;
     private bool _composing;
 
-    internal NoteTextUndoHistory(string initialText) => _text = initialText;
+    internal GroupedTextUndoHistory(string initialText) => _text = initialText;
 
     internal bool CanUndo => _open is not null || _undo.Count > 0;
     internal bool CanRedo => _redo.Count > 0;
@@ -46,7 +47,7 @@ internal sealed class NoteTextUndoHistory
     internal void EndComposition()
     {
         _composing = false;
-        if (_open is { Mode: NoteTextEditKind.Typing } group
+        if (_open is { Mode: GroupedTextEditKind.Typing } group
             && ChangedLength(group.StartText, _text) >= WordBoundaryLength
             && group.LastEditEndsAtBoundary)
             CloseGroup();
@@ -54,9 +55,9 @@ internal sealed class NoteTextUndoHistory
 
     internal void RecordChange(
         string text,
-        NoteTextSelection before,
-        NoteTextSelection after,
-        NoteTextEditKind kind,
+        GroupedTextSelection before,
+        GroupedTextSelection after,
+        GroupedTextEditKind kind,
         long nowMilliseconds)
     {
         if (text == _text) return;
@@ -75,16 +76,17 @@ internal sealed class NoteTextUndoHistory
         _text = text;
         _open.After = after;
         _open.LastEditMilliseconds = nowMilliseconds;
-        _open.LastEditEndsAtBoundary = kind == NoteTextEditKind.Typing
+        _open.LastEditEndsAtBoundary = kind == GroupedTextEditKind.Typing
             && IsNaturalBoundary(inserted);
 
-        if (kind is NoteTextEditKind.Paste or NoteTextEditKind.Cut or NoteTextEditKind.Enter)
+        if (kind is GroupedTextEditKind.Paste or GroupedTextEditKind.Cut
+            or GroupedTextEditKind.Enter or GroupedTextEditKind.External)
         {
             CloseGroup();
             return;
         }
 
-        if (!_composing && _open.Mode == NoteTextEditKind.Typing
+        if (!_composing && _open.Mode == GroupedTextEditKind.Typing
             && ChangedLength(_open.StartText, _text) >= WordBoundaryLength
             && _open.LastEditEndsAtBoundary)
             CloseGroup();
@@ -111,7 +113,7 @@ internal sealed class NoteTextUndoHistory
         if (_undo.Count > MaximumGroups) _undo.RemoveAt(0);
     }
 
-    internal void UpdateAfterSelection(NoteTextSelection selection)
+    internal void UpdateAfterSelection(GroupedTextSelection selection)
     {
         if (_open is { } group)
             group.After = selection;
@@ -119,7 +121,7 @@ internal sealed class NoteTextUndoHistory
             _undo[^1] = _undo[^1] with { After = selection };
     }
 
-    internal bool TryUndo(out NoteTextHistoryState state)
+    internal bool TryUndo(out GroupedTextHistoryState state)
     {
         CloseGroup();
         if (_undo.Count == 0)
@@ -143,7 +145,7 @@ internal sealed class NoteTextUndoHistory
         return true;
     }
 
-    internal bool TryRedo(out NoteTextHistoryState state)
+    internal bool TryRedo(out GroupedTextHistoryState state)
     {
         CloseGroup();
         if (_redo.Count == 0)
@@ -176,12 +178,12 @@ internal sealed class NoteTextUndoHistory
         _composing = false;
     }
 
-    private static bool CanExtend(NoteTextEditKind open, NoteTextEditKind next) =>
+    private static bool CanExtend(GroupedTextEditKind open, GroupedTextEditKind next) =>
         open switch
         {
-            NoteTextEditKind.Typing => next is NoteTextEditKind.Typing or NoteTextEditKind.Backspace,
-            NoteTextEditKind.Backspace => next == NoteTextEditKind.Backspace,
-            NoteTextEditKind.Delete => next == NoteTextEditKind.Delete,
+            GroupedTextEditKind.Typing => next is GroupedTextEditKind.Typing or GroupedTextEditKind.Backspace,
+            GroupedTextEditKind.Backspace => next == GroupedTextEditKind.Backspace,
+            GroupedTextEditKind.Delete => next == GroupedTextEditKind.Delete,
             _ => false
         };
 
@@ -201,12 +203,12 @@ internal sealed class NoteTextUndoHistory
     }
 
     private sealed class OpenGroup(
-        string startText, NoteTextSelection before, NoteTextEditKind mode, long lastEditMilliseconds)
+        string startText, GroupedTextSelection before, GroupedTextEditKind mode, long lastEditMilliseconds)
     {
         internal string StartText { get; } = startText;
-        internal NoteTextSelection Before { get; } = before;
-        internal NoteTextSelection After { get; set; } = before;
-        internal NoteTextEditKind Mode { get; } = mode;
+        internal GroupedTextSelection Before { get; } = before;
+        internal GroupedTextSelection After { get; set; } = before;
+        internal GroupedTextEditKind Mode { get; } = mode;
         internal long LastEditMilliseconds { get; set; } = lastEditMilliseconds;
         internal bool LastEditEndsAtBoundary { get; set; }
     }
@@ -214,10 +216,10 @@ internal sealed class NoteTextUndoHistory
     private sealed record TextDelta(
         int PrefixLength, int BeforeLength, int AfterLength,
         string Removed, string Inserted,
-        NoteTextSelection Before, NoteTextSelection After)
+        GroupedTextSelection Before, GroupedTextSelection After)
     {
         internal static TextDelta Create(string before, string after,
-            NoteTextSelection beforeSelection, NoteTextSelection afterSelection)
+            GroupedTextSelection beforeSelection, GroupedTextSelection afterSelection)
         {
             var prefix = 0;
             while (prefix < before.Length && prefix < after.Length

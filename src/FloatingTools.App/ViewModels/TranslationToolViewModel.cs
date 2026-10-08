@@ -190,6 +190,7 @@ public partial class TranslationToolViewModel : ObservableObject
     public IRelayCommand ClearHistoryCommand { get; }
 
     public event EventHandler? ComposerFocusRequested;
+    public event EventHandler? UndoableComposerChangeRequested;
     public event EventHandler? UserResultAdded;
 
     /// <summary>
@@ -225,6 +226,7 @@ public partial class TranslationToolViewModel : ObservableObject
             {
                 case ScreenTextCaptureStatus.Success
                     when !string.IsNullOrWhiteSpace(result.Text):
+                    UndoableComposerChangeRequested?.Invoke(this, EventArgs.Empty);
                     InputText = result.Text;
                     appliedText = result.Text;
                     LastCaptureProducedText = true;
@@ -464,6 +466,7 @@ public partial class TranslationToolViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanClearInput))]
     private void ClearInput()
     {
+        UndoableComposerChangeRequested?.Invoke(this, EventArgs.Empty);
         InputText = string.Empty;
         ErrorMessage = null;
     }

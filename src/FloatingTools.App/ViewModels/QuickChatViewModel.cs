@@ -153,6 +153,8 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
     public event EventHandler? ScrollFollowRequested;
     public event EventHandler? OwnMessageAccepted;
     public event EventHandler? ScrollContextResetRequested;
+    public event EventHandler? ComposerHistoryResetRequested;
+    public event EventHandler? InstructionsHistoryResetRequested;
 
     [RelayCommand]
     private void OpenSettings()
@@ -285,6 +287,8 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
         await DeletePendingAssetsAsync(pending);
         _dispatcher.Invoke(() =>
         {
+            ComposerHistoryResetRequested?.Invoke(this, EventArgs.Empty);
+            InstructionsHistoryResetRequested?.Invoke(this, EventArgs.Empty);
             DraftText = string.Empty;
             PendingAttachments.Clear();
             SynchronizeMessages();
@@ -504,6 +508,7 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
                     IsGenerating = _session.IsGenerating;
                     break;
                 case QuickChatConversationChangeKind.AdditionalInstructionsChanged:
+                    InstructionsHistoryResetRequested?.Invoke(this, EventArgs.Empty);
                     AdditionalInstructions = _session.AdditionalInstructions;
                     break;
             }
@@ -603,6 +608,7 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
             transfer.IsApplied = true;
             if (string.Equals(DraftText, transfer.Text, StringComparison.Ordinal))
             {
+                ComposerHistoryResetRequested?.Invoke(this, EventArgs.Empty);
                 DraftText = string.Empty;
             }
 

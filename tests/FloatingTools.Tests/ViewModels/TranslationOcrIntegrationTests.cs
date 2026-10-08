@@ -204,6 +204,8 @@ public sealed class TranslationOcrIntegrationTests
             translation,
             new StubScreenTextCaptureService(ScreenTextCaptureResult.NoText()));
         context.ViewModel.InputText = "existing composer text";
+        var undoableChanges = 0;
+        context.ViewModel.UndoableComposerChangeRequested += (_, _) => undoableChanges++;
 
         await context.ViewModel.CaptureTextCommand.ExecuteAsync(null);
 
@@ -214,6 +216,22 @@ public sealed class TranslationOcrIntegrationTests
         Assert.Empty(await context.History.LoadAsync());
         Assert.Empty(context.FrequentWords.Items);
         Assert.Empty(context.SavedWords.Items);
+        Assert.Equal(0, undoableChanges);
+    }
+
+    [Fact]
+    public async Task SuccessfulOcrReplacement_RequestsOneUndoableComposerChange()
+    {
+        var context = await CreateContextAsync(new RecordingTranslationService(),
+            new StubScreenTextCaptureService(ScreenTextCaptureResult.Success("captured words")));
+        context.ViewModel.InputText = "previous draft";
+        var requests = 0;
+        context.ViewModel.UndoableComposerChangeRequested += (_, _) => requests++;
+
+        await context.ViewModel.CaptureTextCommand.ExecuteAsync(null);
+
+        Assert.Equal("captured words", context.ViewModel.InputText);
+        Assert.Equal(1, requests);
     }
 
     [Fact]

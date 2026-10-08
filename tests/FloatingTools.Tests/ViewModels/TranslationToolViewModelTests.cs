@@ -262,11 +262,14 @@ public sealed class TranslationToolViewModelTests
         await viewModel.SendCommand.ExecuteAsync(null);
         Assert.NotNull(viewModel.ErrorMessage);
 
+        var undoableChanges = 0;
+        viewModel.UndoableComposerChangeRequested += (_, _) => undoableChanges++;
         viewModel.ClearInputCommand.Execute(null);
 
         Assert.Empty(viewModel.InputText);
         Assert.Null(viewModel.ErrorMessage);
         Assert.Single(viewModel.Items);
+        Assert.Equal(1, undoableChanges);
     }
 
     [Fact]

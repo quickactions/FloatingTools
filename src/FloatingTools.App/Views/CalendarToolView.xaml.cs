@@ -7,6 +7,7 @@ using System.Windows.Threading;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
 using FloatingTools.App.SharedUi.Popups;
+using FloatingTools.App.SharedUi.Text;
 using FloatingTools.App.ViewModels;
 
 namespace FloatingTools.App.Views;
@@ -131,6 +132,7 @@ public partial class CalendarToolView : UserControl
 
         _viewModel = viewModel;
         _viewModel.EntryVisibilityRequested += OnEntryVisibilityRequested;
+        _viewModel.EventEditorHistoryResetRequested += OnEventEditorHistoryResetRequested;
         _viewModel.SetLayoutMode(CalendarLayoutModeResolver.Resolve(ActualWidth));
     }
 
@@ -139,9 +141,13 @@ public partial class CalendarToolView : UserControl
         if (_viewModel is not null)
         {
             _viewModel.EntryVisibilityRequested -= OnEntryVisibilityRequested;
+            _viewModel.EventEditorHistoryResetRequested -= OnEventEditorHistoryResetRequested;
             _viewModel = null;
         }
     }
+
+    private void OnEventEditorHistoryResetRequested() =>
+        GroupedTextHistory.Reset(EventEditorTextBox);
 
     private void ViewSelectorButton_OnClick(object sender, RoutedEventArgs e)
     {
@@ -360,6 +366,7 @@ public partial class CalendarToolView : UserControl
     private void CloseFullEventsSearch()
     {
         if (DataContext is CalendarToolViewModel { EventsViewModel: { } events }) events.SearchText = string.Empty;
+        GroupedTextHistory.Reset(FullEventsSearchTextBox);
         _isFullEventsSearchOpen = false;
         UpdateFullEventsToolbar();
         if (FullEventsSearchButton.IsVisible) FullEventsSearchButton.Focus();
@@ -372,6 +379,8 @@ public partial class CalendarToolView : UserControl
         {
             return;
         }
+
+        GroupedTextHistory.CloseGroup(CalendarSearchTextBox);
 
         if (_viewModel?.SubmitSearchCommand.CanExecute(null) == true)
         {
@@ -394,6 +403,7 @@ public partial class CalendarToolView : UserControl
         }
         else if (e.Key == Key.Enter && _viewModel.SaveEventCommand.CanExecute(null))
         {
+            GroupedTextHistory.CloseGroup(EventEditorTextBox);
             _viewModel.SaveEventCommand.Execute(null);
             e.Handled = true;
         }
@@ -484,6 +494,7 @@ public partial class CalendarToolView : UserControl
         object sender,
         DependencyPropertyChangedEventArgs e)
     {
+        if (sender is TextBox editor) GroupedTextHistory.Reset(editor);
         if (e.NewValue is true && sender is TextBox textBox)
         {
             Dispatcher.BeginInvoke(

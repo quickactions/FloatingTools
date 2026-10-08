@@ -7,6 +7,7 @@
              xmlns:sharedControls="clr-namespace:FloatingTools.App.SharedUi.Controls"
              xmlns:popups="clr-namespace:FloatingTools.App.SharedUi.Popups"
              xmlns:direction="clr-namespace:FloatingTools.App.SharedUi.Direction"
+             xmlns:textHistory="clr-namespace:FloatingTools.App.SharedUi.Text"
              Background="{DynamicResource FloatingToolsBrushSurfaceBase}"
              FlowDirection="LeftToRight">
     <UserControl.Resources>
@@ -947,6 +948,8 @@
                                         </TextBlock.Style>
                                     </TextBlock>
                                     <TextBox x:Name="EventEditorTextBox" Margin="0,1,0,0"
+                                             textHistory:GroupedTextHistory.IsEnabled="True"
+                                             textHistory:GroupedTextHistory.EnterMode="Submit"
                                              Style="{StaticResource CalendarSingleLineInputStyle}"
                                              direction:ContentDirection.IsEnabled="True"
                                              direction:ContentDirection.EmptyFlowDirection="{Binding ContentFlowDirection}"
@@ -1163,6 +1166,7 @@
                                 </Style>
                             </Grid.Style>
                             <TextBox x:Name="FullEventsSearchTextBox"
+                                     textHistory:GroupedTextHistory.IsEnabled="True"
                                      Style="{StaticResource FullEventsFilledSearchStyle}"
                                      direction:ContentDirection.IsEnabled="True"
                                      direction:ContentDirection.EmptyFlowDirection="{Binding ContentFlowDirection}"
@@ -1362,6 +1366,8 @@
             <StackPanel Margin="0,5">
                 <Grid Margin="10,2">
                     <TextBox x:Name="CalendarSearchTextBox"
+                             textHistory:GroupedTextHistory.IsEnabled="True"
+                             textHistory:GroupedTextHistory.EnterMode="Submit"
                              Style="{StaticResource CalendarMenuSearchStyle}"
                              controls:TextBoxWatermark.Text="{Binding SearchPlaceholder}"
                              direction:ContentDirection.IsEnabled="True"

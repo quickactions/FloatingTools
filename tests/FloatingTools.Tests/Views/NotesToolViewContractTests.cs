@@ -120,11 +120,13 @@ public sealed class NotesToolViewContractTests
     {
         var document = XDocument.Load(FindPath("NotesToolView.xaml"));
         XNamespace controls = "clr-namespace:FloatingTools.App.Controls";
+        XNamespace history = "clr-namespace:FloatingTools.App.SharedUi.Text";
         var groupedEditors = document.Descendants(controls + "NoteDirectionalTextBox")
-            .Where(element => (string?)element.Attribute("IsGroupedTextHistoryEnabled") == "True")
+            .Where(element => (string?)element.Attribute(history + "GroupedTextHistory.IsEnabled") == "True")
             .ToArray();
-        Assert.Equal("TextBlockEditor", (string?)Assert.Single(groupedEditors)
-            .Attribute(XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml") + "Name"));
+        Assert.Contains(groupedEditors, element =>
+            (string?)element.Attribute(XNamespace.Get("http://schemas.microsoft.com/winfx/2006/xaml") + "Name")
+            == "TextBlockEditor");
     }
 
     [Fact]

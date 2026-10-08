@@ -13,6 +13,31 @@ public sealed class CalendarEventsStageTwoTests
             new HebrewCalendarHolidayProvider(), todayProvider: () => Today, systemCulture: new CultureInfo("en-US"));
 
     [Fact]
+    public async Task EventEditorHistoryResetsAtEachSessionBoundary()
+    {
+        var calendar = CreateCalendar();
+        var resets = 0;
+        calendar.EventEditorHistoryResetRequested += () => resets++;
+        calendar.SelectDateCommand.Execute(Today);
+        var beforeSession = resets;
+
+        calendar.BeginAddEventCommand.Execute(null);
+        Assert.Equal(beforeSession + 1, resets);
+        calendar.EventDraftText = "Same text";
+        await calendar.SaveEventCommand.ExecuteAsync(null);
+        Assert.Equal(beforeSession + 2, resets);
+
+        var entry = Assert.Single(calendar.DayPanel.Entries);
+        calendar.BeginEditEventCommand.Execute(entry);
+        Assert.Equal(beforeSession + 3, resets);
+        Assert.Equal("Same text", calendar.EventDraftText);
+        calendar.BeginEditEventCommand.Execute(entry);
+        Assert.Equal(beforeSession + 4, resets);
+        calendar.CancelEventEditorCommand.Execute(null);
+        Assert.Equal(beforeSession + 5, resets);
+    }
+
+    [Fact]
     public async Task ReopeningRefreshesSavedEntriesWithoutResettingSession()
     {
         var calendar = CreateCalendar();

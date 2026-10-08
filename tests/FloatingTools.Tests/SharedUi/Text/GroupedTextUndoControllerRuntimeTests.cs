@@ -5,12 +5,12 @@ using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Threading;
 using FloatingTools.App.Controls;
-using FloatingTools.App.Notes;
+using FloatingTools.App.SharedUi.Text;
 using FloatingTools.App.Models;
 
-namespace FloatingTools.Tests.Controls;
+namespace FloatingTools.Tests.SharedUi.Text;
 
-public sealed class NoteTextUndoControllerRuntimeTests
+public sealed class GroupedTextUndoControllerRuntimeTests
 {
     [Theory]
     [InlineData("I want to go to the store today")]
@@ -20,7 +20,7 @@ public sealed class NoteTextUndoControllerRuntimeTests
         RunWithEditor(editor =>
         {
             Type(editor, text);
-            var history = Assert.IsType<NoteTextUndoController>(editor.GroupedUndoController);
+            var history = Assert.IsType<GroupedTextUndoController>(GroupedTextHistory.GetController(editor));
             Assert.False(editor.IsUndoEnabled);
             Assert.True(history.HandleShortcut(Key.Z, ModifierKeys.Control));
             Assert.Empty(editor.Text);
@@ -37,7 +37,7 @@ public sealed class NoteTextUndoControllerRuntimeTests
         {
             var text = string.Concat(Enumerable.Repeat("example word and more text ", 9));
             Type(editor, text);
-            var history = editor.GroupedUndoController!;
+            var history = GroupedTextHistory.GetController(editor)!;
             var steps = 0;
             while (history.Undo()) steps++;
 
@@ -75,9 +75,9 @@ public sealed class NoteTextUndoControllerRuntimeTests
 
             Type(editor, "bound note");
             Assert.Equal("bound note", block.Text);
-            Assert.True(editor.GroupedUndoController!.Undo());
+            Assert.True(GroupedTextHistory.GetController(editor)!.Undo());
             Assert.Empty(block.Text);
-            Assert.True(editor.GroupedUndoController.Redo());
+            Assert.True(GroupedTextHistory.GetController(editor)!.Redo());
             Assert.Equal("bound note", block.Text);
             Assert.NotNull(BindingOperations.GetBindingExpression(editor, TextBox.TextProperty));
         });
@@ -91,7 +91,7 @@ public sealed class NoteTextUndoControllerRuntimeTests
             editor.SelectedText = " second";
             editor.Select(editor.Text.Length, 0);
 
-            var history = editor.GroupedUndoController!;
+            var history = GroupedTextHistory.GetController(editor)!;
             Assert.True(history.Undo());
             Assert.Equal("first", editor.Text);
             Assert.True(history.Redo());
@@ -116,7 +116,7 @@ public sealed class NoteTextUndoControllerRuntimeTests
             Drain();
             editor.CaretIndex = 0;
             Type(editor, "X");
-            var history = editor.GroupedUndoController!;
+            var history = GroupedTextHistory.GetController(editor)!;
             Assert.True(history.Undo());
             Assert.Equal("first", editor.Text);
             Assert.True(history.Undo());
@@ -132,8 +132,8 @@ public sealed class NoteTextUndoControllerRuntimeTests
         RunWithEditor(editor =>
         {
             Type(editor, "helo");
-            var history = editor.GroupedUndoController!;
-            history.PrepareEdit(NoteTextEditKind.Backspace);
+            var history = GroupedTextHistory.GetController(editor)!;
+            history.PrepareEdit(GroupedTextEditKind.Backspace);
             editor.Select(editor.Text.Length - 1, 1);
             editor.SelectedText = "";
             editor.Select(editor.Text.Length, 0);
@@ -145,14 +145,14 @@ public sealed class NoteTextUndoControllerRuntimeTests
 
             Drain();
             editor.SelectAll();
-            history.PrepareEdit(NoteTextEditKind.Typing);
+            history.PrepareEdit(GroupedTextEditKind.Typing);
             editor.SelectedText = "new";
             editor.Select(3, 0);
             Assert.True(history.Undo());
             Assert.Equal("hello", editor.Text);
             Assert.True(history.Redo());
 
-            history.PrepareEdit(NoteTextEditKind.Paste);
+            history.PrepareEdit(GroupedTextEditKind.Paste);
             editor.SelectedText = " pasted";
             editor.Select(editor.Text.Length, 0);
             Assert.True(history.Undo());
@@ -161,7 +161,7 @@ public sealed class NoteTextUndoControllerRuntimeTests
 
             Drain();
             editor.Select(4, 6);
-            history.PrepareEdit(NoteTextEditKind.Cut);
+            history.PrepareEdit(GroupedTextEditKind.Cut);
             editor.SelectedText = "";
             editor.Select(4, 0);
             Assert.True(history.Undo());
@@ -169,7 +169,7 @@ public sealed class NoteTextUndoControllerRuntimeTests
 
             Drain();
             editor.Select(0, 1);
-            history.PrepareEdit(NoteTextEditKind.Delete);
+            history.PrepareEdit(GroupedTextEditKind.Delete);
             editor.SelectedText = "";
             editor.Select(0, 0);
             Assert.True(history.Undo());
@@ -180,13 +180,13 @@ public sealed class NoteTextUndoControllerRuntimeTests
     public void BodyEditor_HideResizeAndReloadPreserveHistoryButExternalTextClearsIt() =>
         WpfTestApplication.Run(() =>
         {
-            var editor = new NoteDirectionalTextBox { IsGroupedTextHistoryEnabled = true };
+            var editor = CreateEditor();
             var window = CreateWindow(editor);
             try
             {
                 window.Show();
                 Type(editor, "keep history");
-                var history = editor.GroupedUndoController!;
+                var history = GroupedTextHistory.GetController(editor)!;
                 window.Hide();
                 window.Width = 680;
                 window.Height = 300;
@@ -212,41 +212,41 @@ public sealed class NoteTextUndoControllerRuntimeTests
         {
             editor.DataContext = new TextNoteBlock();
             Type(editor, "same text");
-            Assert.True(editor.GroupedUndoController!.CanUndo);
+            Assert.True(GroupedTextHistory.GetController(editor)!.CanUndo);
 
             editor.DataContext = new TextNoteBlock { Text = "same text" };
             Assert.Equal("same text", editor.Text);
-            Assert.False(editor.GroupedUndoController.CanUndo);
-            Assert.False(editor.GroupedUndoController.CanRedo);
+            Assert.False(GroupedTextHistory.GetController(editor)!.CanUndo);
+            Assert.False(GroupedTextHistory.GetController(editor)!.CanRedo);
         });
 
     [Fact]
     public void SearchLikeEditorRetainsNativeHistoryAndAReplacementEditorStartsEmpty() =>
         WpfTestApplication.Run(() =>
         {
-            var body = new NoteDirectionalTextBox { IsGroupedTextHistoryEnabled = true };
+            var body = CreateEditor();
             var window = CreateWindow(body);
             try
             {
                 window.Show();
                 Type(body, "first note");
-                window.Content = new NoteDirectionalTextBox { IsGroupedTextHistoryEnabled = true };
+                window.Content = CreateEditor();
                 Drain();
                 var replacement = (NoteDirectionalTextBox)window.Content;
-                Assert.False(replacement.GroupedUndoController!.CanUndo);
-                Assert.False(body.GroupedUndoController!.IsPauseTimerRunning);
+                Assert.False(GroupedTextHistory.GetController(replacement)!.CanUndo);
+                Assert.False(GroupedTextHistory.GetController(body)!.IsPauseTimerRunning);
             }
             finally { window.Close(); }
 
             var search = new NoteDirectionalTextBox();
             Assert.True(search.IsUndoEnabled);
-            Assert.Null(search.GroupedUndoController);
+            Assert.Null(GroupedTextHistory.GetController(search));
         });
 
     private static void RunWithEditor(Action<NoteDirectionalTextBox> assertion) =>
         WpfTestApplication.Run(() =>
         {
-            var editor = new NoteDirectionalTextBox { IsGroupedTextHistoryEnabled = true };
+            var editor = CreateEditor();
             var window = CreateWindow(editor);
             try
             {
@@ -255,6 +255,13 @@ public sealed class NoteTextUndoControllerRuntimeTests
             }
             finally { window.Close(); }
         });
+
+    private static NoteDirectionalTextBox CreateEditor()
+    {
+        var editor = new NoteDirectionalTextBox();
+        GroupedTextHistory.SetIsEnabled(editor, true);
+        return editor;
+    }
 
     private static Window CreateWindow(UIElement content) => new()
     {
@@ -265,10 +272,10 @@ public sealed class NoteTextUndoControllerRuntimeTests
 
     private static void Type(NoteDirectionalTextBox editor, string text)
     {
-        var history = editor.GroupedUndoController!;
+        var history = GroupedTextHistory.GetController(editor)!;
         foreach (var character in text)
         {
-            history.PrepareEdit(NoteTextEditKind.Typing);
+            history.PrepareEdit(GroupedTextEditKind.Typing);
             var insertion = editor.SelectionStart;
             editor.SelectedText = character.ToString();
             editor.Select(insertion + 1, 0);
