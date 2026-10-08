@@ -16,6 +16,8 @@
              PreviewDrop="NotesToolView_OnPreviewDrop">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+        <!-- Notes keeps a white paper surface in both themes; use its existing body ink. -->
+        <SolidColorBrush x:Key="NotesPaperInk" Color="#FF202124" />
         <converters:NoteTitleDirectionConverter x:Key="NoteTitleDirectionConverter" />
         <converters:LocalImagePathConverter x:Key="LocalImagePathConverter" />
         <converters:ResponsiveImageDimensionConverter x:Key="ResponsiveImageDimensionConverter" />
@@ -292,7 +294,7 @@
                     Padding="16,5"
                     MinHeight="31"
                     Background="White"
-                    Foreground="#FF202124"
+                    Foreground="{StaticResource NotesPaperInk}"
                     CaretBrush="#FF202124"
                     SelectionBrush="#FFB8BCC4"
                     SelectionOpacity="0.65"
@@ -349,13 +351,33 @@
                 <Border x:Name="InsertionZone"
                         Style="{StaticResource NotesIntermediateInsertionZoneStyle}"
                         Tag="{Binding}" />
-            <Grid Background="Transparent"
+            <!-- No background: the space beside a centred image belongs to the page, so
+                 only the header and the image body itself are hit targets. -->
+            <Grid x:Name="ImageBlockSurface" FlowDirection="LeftToRight"
                   HorizontalAlignment="Stretch"
                   MouseLeftButtonDown="ImageBlock_OnMouseLeftButtonDown"
                   MouseRightButtonDown="ImageBlock_OnMouseRightButtonDown">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <Grid.ContextMenu>
                     <ContextMenu Style="{StaticResource NotesContextMenuStyle}"
                                  DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                        <MenuItem Header="Rename" Style="{StaticResource NotesActionMenuItemStyle}"
+                                  Click="ImageRenameMenuItem_OnClick" />
+                        <MenuItem Click="ImageCollapseMenuItem_OnClick">
+                            <MenuItem.Style>
+                                <Style TargetType="MenuItem" BasedOn="{StaticResource NotesActionMenuItemStyle}">
+                                    <Setter Property="Header" Value="Collapse" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsCollapsed}" Value="True">
+                                            <Setter Property="Header" Value="Expand" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </MenuItem.Style>
+                        </MenuItem>
                         <MenuItem Header="Copy"
                                   Style="{StaticResource NotesActionMenuItemStyle}"
                                   Click="ImageCopyMenuItem_OnClick" />
@@ -367,7 +389,82 @@
                                   Click="ImageDeleteMenuItem_OnClick" />
                     </ContextMenu>
                 </Grid.ContextMenu>
-                <Grid Margin="16,5"
+                <!-- The header owns its own row above the image in every state, so
+                     collapsing and expanding only removes or adds the image below it. -->
+                <Grid x:Name="ImageHeader" Grid.Row="0" Margin="16,5,16,2" Height="28">
+                    <ToggleButton x:Name="ImageDisclosure"
+                                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                  IsChecked="{Binding IsCollapsed, Mode=OneWay}"
+                                  Click="ImageDisclosure_OnClick"
+                                  PreviewKeyDown="ImageDisclosure_OnPreviewKeyDown" Cursor="Hand"
+                                  Foreground="{StaticResource NotesPaperInk}"
+                                  FocusVisualStyle="{StaticResource FloatingToolsSharedButtonFocusVisualStyle}">
+                        <ToggleButton.Template>
+                            <ControlTemplate TargetType="ToggleButton">
+                                <Grid x:Name="HeaderSurface" Background="Transparent">
+                                    <!-- The paper is always light: hover and press are a faint
+                                         wash of the paper ink, in both themes. -->
+                                    <Border x:Name="HeaderWash" Opacity="0"
+                                            Background="{StaticResource NotesPaperInk}"
+                                            CornerRadius="{StaticResource FloatingToolsRadiusSmall}" />
+                                    <ContentPresenter Margin="0,0,8,0" VerticalAlignment="Center" />
+                                </Grid>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="HeaderWash" Property="Opacity" Value="0.07" />
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter TargetName="HeaderWash" Property="Opacity" Value="0.12" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </ToggleButton.Template>
+                        <ToggleButton.Style>
+                            <Style TargetType="ToggleButton">
+                                <Setter Property="AutomationProperties.Name" Value="Collapse image" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsCollapsed}" Value="True">
+                                        <Setter Property="AutomationProperties.Name" Value="Expand image" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ToggleButton.Style>
+                        <DockPanel LastChildFill="True">
+                            <Grid DockPanel.Dock="Left" Width="24" Height="24">
+                                <Path x:Name="ImageChevron" Data="M 0 0 L 4 4 L 8 0"
+                                      Stroke="{StaticResource NotesPaperInk}" StrokeThickness="1.5"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
+                            <TextBlock x:Name="ImageHeaderIcon" DockPanel.Dock="Left" Width="16"
+                                       Text="&#xE91B;" FontFamily="Segoe MDL2 Assets"
+                                       Foreground="{StaticResource NotesPaperInk}" Opacity="0.6"
+                                       VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock x:Name="ImageDisplayTitle" Text="{Binding DisplayTitle}"
+                                       FlowDirection="{Binding DisplayTitle, Converter={StaticResource NoteTitleDirectionConverter}}"
+                                       TextAlignment="{Binding DisplayTitle, Converter={StaticResource NoteTitleDirectionConverter}}"
+                                       Foreground="{StaticResource NotesPaperInk}"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                    </ToggleButton>
+                    <!-- Rename replaces only the title: a sibling of the toggle, never inside
+                         it, with the compact width of the Notes link editor. -->
+                    <Grid x:Name="ImageTitleEditorHost" Margin="46,2,0,2">
+                    <controls:NoteDirectionalTextBox x:Name="ImageTitleEditor" Visibility="Collapsed"
+                             HorizontalAlignment="Left" MaxWidth="170"
+                             Width="{Binding ActualWidth, ElementName=ImageTitleEditorHost}"
+                             Style="{StaticResource FloatingToolsInputBaseStyle}"
+                             Height="24" MinHeight="24" Padding="4,0"
+                             Background="{DynamicResource FloatingToolsBrushSurfaceInput}"
+                             Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
+                             Text="{Binding TitleDraft, UpdateSourceTrigger=PropertyChanged}"
+                             textHistory:GroupedTextHistory.IsEnabled="True"
+                             textHistory:GroupedTextHistory.EnterMode="Submit"
+                             PreviewKeyDown="ImageTitleEditor_OnPreviewKeyDown"
+                             LostKeyboardFocus="ImageTitleEditor_OnLostKeyboardFocus"
+                             IsVisibleChanged="ImageTitleEditor_OnIsVisibleChanged" />
+                    </Grid>
+                </Grid>
+                <Grid x:Name="ImageBody" Grid.Row="1" Margin="16,0,16,5"
                       HorizontalAlignment="Center">
                 <Border x:Name="ImageSelectionSurface"
                         Padding="2"
@@ -415,6 +512,17 @@
                     <Setter TargetName="ImageResizeThumb"
                             Property="Visibility"
                             Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsRenamingTitle}" Value="True">
+                    <Setter TargetName="ImageTitleEditor" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="ImageDisplayTitle" Property="Visibility" Value="Hidden" />
+                    <!-- While renaming, clicks beside the field end the rename; they never toggle. -->
+                    <Setter TargetName="ImageDisclosure" Property="IsHitTestVisible" Value="False" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsCollapsed}" Value="True">
+                    <Setter TargetName="ImageBody" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="ImageHeader" Property="Margin" Value="16,5,16,5" />
+                    <Setter TargetName="ImageChevron" Property="Data" Value="M 0 0 L 4 4 L 0 8" />
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>

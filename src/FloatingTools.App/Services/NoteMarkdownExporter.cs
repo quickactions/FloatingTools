@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Windows.Media.Imaging;
 using FloatingTools.App.Models;
+using FloatingTools.App.Notes;
 
 namespace FloatingTools.App.Services;
 
@@ -79,7 +80,7 @@ public static class NoteMarkdownExporter
                     imageNumber++;
                     var result = exportImage?.Invoke(image)
                         ?? new ImageMarkdown(imageNumber, string.Empty, IsAvailable: false);
-                    var label = $"תמונה {imageNumber}";
+                    var label = EscapeInline(ImageTitlePolicy.GetDisplayTitle(note, image).Replace('\r', ' ').Replace('\n', ' '));
                     sections.Add(result.IsAvailable
                         ? $"[{label}]{Environment.NewLine}![{label}]({result.EntryPath})"
                         : $"[{label}]{Environment.NewLine}> **Image unavailable:** Image {imageNumber}");

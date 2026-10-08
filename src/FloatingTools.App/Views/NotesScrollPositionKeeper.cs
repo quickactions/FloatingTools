@@ -137,8 +137,9 @@ internal sealed class NotesScrollPositionKeeper
         }
         else
         {
-            var top = container.TranslatePoint(new Point(), _content).Y;
-            documentY = top + Math.Clamp(anchor.BlockFraction, 0, 1) * container.ActualHeight;
+            var target = FractionTarget(container);
+            var top = target.TranslatePoint(new Point(), _content).Y;
+            documentY = top + Math.Clamp(anchor.BlockFraction, 0, 1) * target.ActualHeight;
         }
 
         var offset = Math.Clamp(documentY - anchor.ViewportY, 0, _viewer.ScrollableHeight);
@@ -217,12 +218,22 @@ internal sealed class NotesScrollPositionKeeper
                     caretBlockId, caretIndex, caretVisible);
             }
 
+            var target = FractionTarget(container);
+            var targetTop = target.TranslatePoint(new Point(), _content).Y;
             return new Anchor(note.Id, block.Id, null, 0,
-                (viewportTop - top) / container.ActualHeight,
+                (viewportTop - targetTop) / target.ActualHeight,
                 caretBlockId, caretIndex, caretVisible);
         }
         return null;
     }
+
+    // An image block's fixed header row does not scale with the image, so anchor within
+    // the visible image itself; any other block anchors within its whole container.
+    private static FrameworkElement FractionTarget(FrameworkElement container) =>
+        Descendants(container).OfType<FrameworkElement>()
+            .FirstOrDefault(element => element.Name == "ImageBody"
+                && element.IsVisible && element.ActualHeight > 0)
+        ?? container;
 
     private FrameworkElement? FindBlock(Guid id)
     {

@@ -8,12 +8,36 @@ using FloatingTools.App.Services;
 
 namespace FloatingTools.Tests.Services;
 
+[Collection(WpfResourceCollection.Name)]
 public sealed class NoteMarkdownExporterTests : IDisposable
 {
     private readonly string _directory = Path.Combine(
         Path.GetTempPath(), $"FloatingTools-markdown-{Guid.NewGuid():N}");
 
     public NoteMarkdownExporterTests() => Directory.CreateDirectory(_directory);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ImageTitleIsEscapedAndCollapsedImageStillExports(bool collapsed)
+    {
+        var path = CreateImage("title.png", ImageFormat.Png);
+        var image = Image(path);
+        image.Title = "Diagram [one] *literal*";
+        image.IsCollapsed = collapsed;
+        var note = new NoteDocument { Blocks = [image] };
+        using var archive = OpenZip(NoteMarkdownExporter.Create(note, "Titles").Content);
+        var markdown = ReadText(AssertEntry(archive, "Titles.md"));
+        Assert.Contains(@"![Diagram \[one\] \*literal\*](images/image-001.png)", markdown);
+        AssertEntry(archive, "images/image-001.png");
+        Assert.DoesNotContain("isCollapsed", markdown);
+        using var word = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(
+            new MemoryStream(NoteWordExporter.Create(note).Content), false);
+        Assert.Equal(image.Title, Assert.Single(word.MainDocumentPart!.Document!
+            .Descendants<DocumentFormat.OpenXml.Drawing.Wordprocessing.DocProperties>()).Description?.Value);
+        Assert.DoesNotContain(image.Title, word.MainDocumentPart!.Document.InnerText);
+        WpfTestApplication.Run(() => Assert.False(NotePdfExporter.Create(note).HasMissingOrUnreadableImages));
+    }
 
     [Fact]
     public void TextOnly_ProducesUtf8MarkdownWithTitleFallbackAndNoBom()
@@ -110,12 +134,12 @@ public sealed class NoteMarkdownExporterTests : IDisposable
         var markdown = ReadText(AssertEntry(archive, "תמונות.md"));
         Assert.Equal(File.ReadAllBytes(png), ReadBytes(AssertEntry(archive, "images/image-001.png")));
         Assert.Equal(File.ReadAllBytes(jpeg), ReadBytes(AssertEntry(archive, "images/image-002.jpeg")));
-        Assert.Contains("[תמונה 1]" + Environment.NewLine + "![תמונה 1](images/image-001.png)", markdown);
-        Assert.Contains("[תמונה 2]" + Environment.NewLine + "![תמונה 2](images/image-002.jpeg)", markdown);
-        Assert.True(Index(markdown, "before") < Index(markdown, "[תמונה 1]"));
-        Assert.True(Index(markdown, "[תמונה 1]") < Index(markdown, "between"));
-        Assert.True(Index(markdown, "between") < Index(markdown, "[תמונה 2]"));
-        Assert.True(Index(markdown, "[תמונה 2]") < Index(markdown, "after"));
+        Assert.Contains("[Image 1]" + Environment.NewLine + "![Image 1](images/image-001.png)", markdown);
+        Assert.Contains("[Image 2]" + Environment.NewLine + "![Image 2](images/image-002.jpeg)", markdown);
+        Assert.True(Index(markdown, "before") < Index(markdown, "[Image 1]"));
+        Assert.True(Index(markdown, "[Image 1]") < Index(markdown, "between"));
+        Assert.True(Index(markdown, "between") < Index(markdown, "[Image 2]"));
+        Assert.True(Index(markdown, "[Image 2]") < Index(markdown, "after"));
         Assert.All(archive.Entries, entry =>
         {
             Assert.DoesNotContain("\\", entry.FullName);
@@ -160,9 +184,9 @@ public sealed class NoteMarkdownExporterTests : IDisposable
         Assert.True(result.HasMissingOrUnreadableImages);
         using var archive = OpenZip(result.Content);
         var markdown = ReadText(AssertEntry(archive, "Missing.md"));
-        Assert.Contains("[תמונה 1]" + Environment.NewLine + "> **Image unavailable:** Image 1", markdown);
-        Assert.True(Index(markdown, "before") < Index(markdown, "[תמונה 1]"));
-        Assert.True(Index(markdown, "[תמונה 1]") < Index(markdown, "after"));
+        Assert.Contains("[Image 1]" + Environment.NewLine + "> **Image unavailable:** Image 1", markdown);
+        Assert.True(Index(markdown, "before") < Index(markdown, "[Image 1]"));
+        Assert.True(Index(markdown, "[Image 1]") < Index(markdown, "after"));
         Assert.DoesNotContain(archive.Entries, entry => entry.FullName.StartsWith("images/", StringComparison.Ordinal));
     }
 

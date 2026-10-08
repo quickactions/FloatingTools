@@ -221,10 +221,10 @@ public sealed class NotesToolViewModelTests
     }
 
     [Theory]
-    [InlineData("PROJECT", "Project plan", 1)]
+    [InlineData("PROJECT", "Project plan", 2)]
     [InlineData("  פרויקט  ", "תכנון פרויקט", 1)]
     [InlineData("", "anything", 2)]
-    public async Task Search_FiltersTitlesOnly_TrimmedAndCaseInsensitive(
+    public async Task Search_FiltersTitlesAndContent_TrimmedAndCaseInsensitive(
         string query, string matchingTitle, int expectedCount)
     {
         var first = Note(matchingTitle, "content", DateTimeOffset.UtcNow);

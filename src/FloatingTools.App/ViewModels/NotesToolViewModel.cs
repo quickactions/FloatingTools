@@ -276,14 +276,32 @@ public partial class NotesToolViewModel : ObservableObject
                 0,
                 image,
                 availableWidth,
-                cancellationToken);
+                cancellationToken, ImageTitlePolicy.FromFile(sourcePath));
         }
 
         return await InsertManagedImageAfterBlockAsync(
             target,
             image,
             availableWidth,
-            cancellationToken);
+            cancellationToken, ImageTitlePolicy.FromFile(sourcePath));
+    }
+
+    public async Task RenameImageAsync(ImageNoteBlock image, string? title)
+    {
+        if (ActiveNote is not { } note) return;
+        var assets = _activeNoteEditor.RenameImage(note, image, title, MaximumUndoOperationsPerNote);
+        if (assets is null) return;
+        MarkNoteChanged(note, scheduleSave: false);
+        await SaveSnapshotAsync();
+        await DeleteUnreferencedAssetsAsync(assets, default);
+    }
+
+    public async Task ToggleImageCollapsedAsync(ImageNoteBlock image)
+    {
+        if (ActiveNote is not { } note || !note.Blocks.Contains(image)) return;
+        image.IsCollapsed = !image.IsCollapsed;
+        // View state is saved without changing revisions or automatic note titles.
+        if (!note.IsTemporary) await SaveSnapshotAsync();
     }
 
     public void SelectImage(ImageNoteBlock? image)
@@ -605,7 +623,8 @@ public partial class NotesToolViewModel : ObservableObject
         int selectionLength,
         ManagedNoteImage managed,
         double availableWidth,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? title = null)
     {
         if (ActiveNote is not { } note)
         {
@@ -622,7 +641,7 @@ public partial class NotesToolViewModel : ObservableObject
                 managed.AssetFileName,
                 managed.AbsolutePath,
                 managed.NaturalWidth,
-                managed.NaturalHeight),
+                managed.NaturalHeight, title),
             availableWidth,
             MaximumUndoOperationsPerNote);
         if (result is null)
@@ -641,7 +660,8 @@ public partial class NotesToolViewModel : ObservableObject
         NoteBlock target,
         ManagedNoteImage managed,
         double availableWidth,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? title = null)
     {
         if (ActiveNote is not { } note)
         {
@@ -656,7 +676,7 @@ public partial class NotesToolViewModel : ObservableObject
                 managed.AssetFileName,
                 managed.AbsolutePath,
                 managed.NaturalWidth,
-                managed.NaturalHeight),
+                managed.NaturalHeight, title),
             availableWidth,
             MaximumUndoOperationsPerNote);
         if (result is null)

@@ -37,6 +37,21 @@ public sealed class NoteHyperlink
 
 public partial class ImageNoteBlock : NoteBlock
 {
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [ObservableProperty] private string? _title;
+
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    [ObservableProperty] private bool _isCollapsed;
+
+    [property: JsonIgnore]
+    [ObservableProperty] private string _displayTitle = "Image 1";
+
+    [property: JsonIgnore]
+    [ObservableProperty] private bool _isRenamingTitle;
+
+    [property: JsonIgnore]
+    [ObservableProperty] private string _titleDraft = string.Empty;
+
     public string AssetFileName { get; set; } = string.Empty;
 
     public double NaturalWidth { get; set; }

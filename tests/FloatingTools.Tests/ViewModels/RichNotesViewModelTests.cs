@@ -9,6 +9,61 @@ namespace FloatingTools.Tests.ViewModels;
 public sealed class RichNotesViewModelTests
 {
     [Fact]
+    public async Task ImageMetadata_DropPasteRenameCollapseAndSearch()
+    {
+        var (vm, store, _) = await CreateAsync();
+        var text = Assert.Single(vm.ActiveBlocks.OfType<TextNoteBlock>());
+        text.Text = "Hidden body needle";
+        await vm.InsertImageFileAsync(text, text.Text.Length, @"C:\input\diagram.png", 300);
+        var dropped = Assert.Single(vm.ActiveBlocks.OfType<ImageNoteBlock>());
+        Assert.Equal("diagram", dropped.Title);
+        await vm.InsertClipboardImageAfterBlockAsync(dropped, [1], 300);
+        var pasted = vm.ActiveBlocks.OfType<ImageNoteBlock>().Last();
+        Assert.Null(pasted.Title);
+        Assert.Equal("Image 2", pasted.DisplayTitle);
+        await vm.RenameImageAsync(pasted, "Custom needle");
+        await vm.ToggleImageCollapsedAsync(pasted);
+        Assert.True(pasted.IsCollapsed);
+        Assert.True(vm.CanUndoDocumentOperation);
+        Assert.True(store.State.Notes.Single().Blocks.OfType<ImageNoteBlock>().Last().IsCollapsed);
+        foreach (var query in new[] { "Hidden body", "CUSTOM NEEDLE", "diagram" })
+        {
+            vm.SearchQuery = query;
+            Assert.Contains(vm.ActiveNote!, vm.FilteredNotes);
+        }
+        vm.SearchQuery = dropped.AssetFileName;
+        Assert.Empty(vm.FilteredNotes);
+        await vm.UndoDocumentOperationAsync();
+        pasted = vm.ActiveBlocks.OfType<ImageNoteBlock>().Last();
+        Assert.Null(pasted.Title);
+        Assert.True(pasted.IsCollapsed);
+        await vm.RedoDocumentOperationAsync();
+        Assert.Equal("Custom needle", vm.ActiveBlocks.OfType<ImageNoteBlock>().Last().Title);
+        Assert.True(vm.ActiveBlocks.OfType<ImageNoteBlock>().Last().IsCollapsed);
+    }
+
+    [Fact]
+    public async Task AutomaticNoteTitleIgnoresImageRenameAndSearchIncludesFallback()
+    {
+        var (vm, _, _) = await CreateAsync();
+        var text = Assert.Single(vm.ActiveBlocks.OfType<TextNoteBlock>());
+        text.Text = "Text based title";
+        await vm.InsertClipboardImageAfterBlockAsync(text, [1], 300);
+        var image = Assert.Single(vm.ActiveBlocks.OfType<ImageNoteBlock>());
+        var title = vm.ActiveNote!.Title;
+        vm.SearchQuery = "Image 1";
+        Assert.Contains(vm.ActiveNote, vm.FilteredNotes);
+        await vm.RenameImageAsync(image, "Completely different name");
+        Assert.Equal(title, vm.ActiveNote.Title);
+        vm.SearchQuery = title.ToUpperInvariant();
+        Assert.Contains(vm.ActiveNote, vm.FilteredNotes);
+        await vm.ToggleImageCollapsedAsync(image);
+        vm.SelectImage(image);
+        await vm.DeleteSelectedImageAsync();
+        Assert.Empty(vm.ActiveBlocks.OfType<ImageNoteBlock>());
+    }
+
+    [Fact]
     public async Task ImageThenNewParagraph_BlocksDocumentUndoAndKeepsLiveEditor()
     {
         var (viewModel, _, _) = await CreateAsync();
@@ -890,7 +945,9 @@ public sealed class RichNotesViewModelTests
                 AssetFileName = image.AssetFileName,
                 NaturalWidth = image.NaturalWidth,
                 NaturalHeight = image.NaturalHeight,
-                DisplayWidth = image.DisplayWidth
+                DisplayWidth = image.DisplayWidth,
+                Title = image.Title,
+                IsCollapsed = image.IsCollapsed
             },
             LinkNoteBlock link => new LinkNoteBlock
             {

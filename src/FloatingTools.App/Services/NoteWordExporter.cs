@@ -3,6 +3,7 @@ using System.Windows.Media.Imaging;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using FloatingTools.App.Models;
+using FloatingTools.App.Notes;
 using A = DocumentFormat.OpenXml.Drawing;
 using DW = DocumentFormat.OpenXml.Drawing.Wordprocessing;
 using PIC = DocumentFormat.OpenXml.Drawing.Pictures;
@@ -48,7 +49,7 @@ public static class NoteWordExporter
                         break;
 
                     case ImageNoteBlock image:
-                        if (TryCreateImageParagraph(mainPart, image, imageId++, out var paragraph))
+                        if (TryCreateImageParagraph(mainPart, image, ImageTitlePolicy.GetDisplayTitle(note, image), imageId++, out var paragraph))
                         {
                             body.Append(paragraph);
                         }
@@ -135,6 +136,7 @@ public static class NoteWordExporter
     private static bool TryCreateImageParagraph(
         MainDocumentPart mainPart,
         ImageNoteBlock image,
+        string title,
         uint imageId,
         out W.Paragraph paragraph)
     {
@@ -170,7 +172,7 @@ public static class NoteWordExporter
                     new W.Justification { Val = W.JustificationValues.Center }),
                 new W.Run(CreateDrawing(
                     relationshipId,
-                    Path.GetFileName(image.AssetPath),
+                    title,
                     imageId,
                     widthEmus,
                     heightEmus)));
@@ -195,14 +197,14 @@ public static class NoteWordExporter
             new DW.Inline(
                 new DW.Extent { Cx = widthEmus, Cy = heightEmus },
                 new DW.EffectExtent { LeftEdge = 0, TopEdge = 0, RightEdge = 0, BottomEdge = 0 },
-                new DW.DocProperties { Id = imageId, Name = name },
+                new DW.DocProperties { Id = imageId, Name = name, Description = name },
                 new DW.NonVisualGraphicFrameDrawingProperties(
                     new A.GraphicFrameLocks { NoChangeAspect = true }),
                 new A.Graphic(
                     new A.GraphicData(
                         new PIC.Picture(
                             new PIC.NonVisualPictureProperties(
-                                new PIC.NonVisualDrawingProperties { Id = imageId, Name = name },
+                                new PIC.NonVisualDrawingProperties { Id = imageId, Name = name, Description = name },
                                 new PIC.NonVisualPictureDrawingProperties()),
                             new PIC.BlipFill(
                                 new A.Blip

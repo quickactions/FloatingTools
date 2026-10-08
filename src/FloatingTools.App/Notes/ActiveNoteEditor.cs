@@ -147,6 +147,8 @@ public sealed class ActiveNoteEditor
             NaturalWidth = image.NaturalWidth,
             NaturalHeight = image.NaturalHeight,
             DisplayWidth = image.DisplayWidth,
+            Title = image.Title,
+            IsCollapsed = image.IsCollapsed,
             AssetPath = image.AssetPath
         },
         LinkListNoteBlock links => new LinkListNoteBlock
@@ -376,6 +378,17 @@ public sealed class ActiveNoteEditor
         SealStructuralSnapshot(note);
         SelectImage(null);
         return new ImageDeletionResult(assetFileName, evictedAssets);
+    }
+
+    public string[]? RenameImage(NoteDocument note, ImageNoteBlock image,
+        string? title, int maximumUndoOperations)
+    {
+        if (!TryGetOwner(image, out var owner) || !ReferenceEquals(owner, note)) return null;
+        title = ImageTitlePolicy.Normalize(title);
+        if (image.Title == title) return null;
+        var assets = PushUndoSnapshot(note, maximumUndoOperations);
+        image.Title = title;
+        return assets;
     }
 
     public void ResizeImage(ImageNoteBlock image, double requestedWidth, double availableWidth) =>
@@ -656,12 +669,18 @@ public sealed class ActiveNoteEditor
         IReadOnlyList<NoteBlock> snapshot,
         Action<ImageNoteBlock> initializeImage)
     {
+        var collapseStates = note.Blocks.OfType<ImageNoteBlock>()
+            .ToDictionary(image => image.Id, image => image.IsCollapsed);
         using (SuppressChangeTracking())
         {
             note.Blocks.Clear();
             foreach (var block in CloneBlocks(snapshot))
             {
-                if (block is ImageNoteBlock image) initializeImage(image);
+                if (block is ImageNoteBlock image)
+                {
+                    if (collapseStates.TryGetValue(image.Id, out var collapsed)) image.IsCollapsed = collapsed;
+                    initializeImage(image);
+                }
                 note.Blocks.Add(block);
             }
 
@@ -690,7 +709,8 @@ public sealed class ActiveNoteEditor
             AssetPath = image.AssetPath,
             NaturalWidth = image.NaturalWidth,
             NaturalHeight = image.NaturalHeight,
-            DisplayWidth = image.NaturalWidth
+            DisplayWidth = image.NaturalWidth,
+            Title = ImageTitlePolicy.Normalize(image.Title)
         };
     }
 
@@ -722,6 +742,7 @@ public sealed class ActiveNoteEditor
         note.PropertyChanged += OnNoteChanged;
         note.Blocks.CollectionChanged += OnBlocksCollectionChanged;
         foreach (var block in note.Blocks) SubscribeBlock(note, block);
+        ImageTitlePolicy.RefreshDisplayTitles(note);
     }
 
     public void Unsubscribe(NoteDocument note)
@@ -775,6 +796,7 @@ public sealed class ActiveNoteEditor
             foreach (NoteBlock block in e.NewItems) SubscribeBlock(note, block);
         }
 
+        ImageTitlePolicy.RefreshDisplayTitles(note);
         if (!IsChangeTrackingSuppressed) NoteMutated?.Invoke(note);
     }
 
@@ -795,6 +817,8 @@ public sealed class ActiveNoteEditor
         }
 
         if (IsChangeTrackingSuppressed) return;
+        if (block is ImageNoteBlock && e.PropertyName == nameof(ImageNoteBlock.Title))
+            ImageTitlePolicy.RefreshDisplayTitles(note);
 
         if (block is ImageNoteBlock
             && e.PropertyName is nameof(ImageNoteBlock.IsSelected)
@@ -802,7 +826,11 @@ public sealed class ActiveNoteEditor
                 or nameof(ImageNoteBlock.PreviewWidth)
                 or nameof(ImageNoteBlock.PreviewHeight)
                 or nameof(ImageNoteBlock.LayoutWidth)
-                or nameof(ImageNoteBlock.LayoutHeight)) return;
+                or nameof(ImageNoteBlock.LayoutHeight)
+                or nameof(ImageNoteBlock.IsCollapsed)
+                or nameof(ImageNoteBlock.DisplayTitle)
+                or nameof(ImageNoteBlock.IsRenamingTitle)
+                or nameof(ImageNoteBlock.TitleDraft)) return;
 
         NoteMutated?.Invoke(note);
     }
@@ -833,7 +861,8 @@ public sealed record ImageBlockData(
     string AssetFileName,
     string AssetPath,
     double NaturalWidth,
-    double NaturalHeight);
+    double NaturalHeight,
+    string? Title = null);
 public sealed record ImageInsertionResult(
     NoteDocument Note,
     ImageNoteBlock ImageBlock,

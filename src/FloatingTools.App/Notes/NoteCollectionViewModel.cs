@@ -61,9 +61,19 @@ public sealed partial class NoteCollectionViewModel : ObservableObject
 
     public IReadOnlyList<NoteDocument> FilteredNotes => Notes
         .Where(note => SearchQuery.Trim().Length == 0
-            || note.Title.Contains(SearchQuery.Trim(), StringComparison.OrdinalIgnoreCase))
+            || SearchableText(note).Any(text => text.Contains(SearchQuery.Trim(), StringComparison.OrdinalIgnoreCase)))
         .OrderByDescending(note => note.UpdatedAt)
         .ToArray();
+
+    private static IEnumerable<string> SearchableText(NoteDocument note)
+    {
+        yield return note.Title;
+        foreach (var block in note.Blocks)
+        {
+            if (block is TextNoteBlock text) yield return text.Text;
+            else if (block is ImageNoteBlock image) yield return ImageTitlePolicy.GetDisplayTitle(note, image);
+        }
+    }
 
     partial void OnSearchQueryChanged(string value) => OnPropertyChanged(nameof(FilteredNotes));
 

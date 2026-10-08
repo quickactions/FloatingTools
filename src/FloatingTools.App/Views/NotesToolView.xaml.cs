@@ -33,6 +33,9 @@ public partial class NotesToolView : UserControl
     public void SetTopDocked(bool isTopDocked) => IsTopDocked = isTopDocked;
 
     private ImageResizeSession? _imageResizeSession;
+    private ImageNoteBlock? _renamingImage;
+    private int _imageToggleGeneration;
+    private NotesToolViewModel? _imageMetadataOwner;
     private readonly NotesScrollPositionKeeper _scrollPosition;
     private bool _hasShownOnce;
     internal bool IsDockTransitionCaptured { get; private set; }
@@ -48,10 +51,55 @@ public partial class NotesToolView : UserControl
         _scrollPosition = new NotesScrollPositionKeeper(this,
             NotePageScrollViewer, NotePageContentGrid, NoteBlocksItemsControl);
         IsVisibleChanged += OnIsVisibleChanged;
+        NotePageScrollViewer.PreviewMouseWheel += (_, _) => _imageToggleGeneration++;
+        NotePageScrollViewer.PreviewMouseDown += (_, _) => _imageToggleGeneration++;
+        DataContextChanged += (_, _) => ObserveImageMetadataOwner();
+        Loaded += (_, _) => ObserveImageMetadataOwner();
+        Unloaded += (_, _) =>
+        {
+            if (_imageMetadataOwner is not null) _imageMetadataOwner.PropertyChanged -= ImageMetadataOwnerChanged;
+            _imageMetadataOwner = null;
+            _imageToggleGeneration++;
+            CancelImageRename();
+        };
+        NotePageScrollViewer.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key is Key.PageDown or Key.PageUp or Key.Home or Key.End or Key.Up or Key.Down)
+                _imageToggleGeneration++;
+        };
+        AddHandler(PreviewMouseDownEvent, new MouseButtonEventHandler(OnNotesPreviewMouseDown), true);
+        NotePageScrollViewer.ScrollChanged += (_, e) =>
+        {
+            if (e.VerticalChange != 0) _scrolledSinceLastPress = true;
+        };
     }
+
+    // WPF counts a press as a double or triple click from button, time and window
+    // position alone. A wheel scroll keeps the pointer still while different content
+    // moves under it, so an image click, a quick scroll and a text click would arrive as
+    // a multi-click on the text (word or whole-line selection). Notes accepts a repeat
+    // press only on the same element, with no scroll in between.
+    private object? _lastPressOwner;
+    private bool _scrolledSinceLastPress;
+    internal bool IsRepeatPressGenuine { get; private set; } = true;
+
+    private void OnNotesPreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        var owner = PressOwner(e.OriginalSource as DependencyObject);
+        IsRepeatPressGenuine = e.ClickCount <= 1
+            || (!_scrolledSinceLastPress && ReferenceEquals(owner, _lastPressOwner));
+        _lastPressOwner = owner;
+        _scrolledSinceLastPress = false;
+    }
+
+    private static object? PressOwner(DependencyObject? source) =>
+        (object?)FindAncestor<TextBoxBase>(source)
+        ?? (object?)FindDataContext<ImageNoteBlock>(source)
+        ?? source;
 
     internal void CaptureDockTransitionScroll()
     {
+        _imageToggleGeneration++;
         IsDockTransitionCaptured = true;
         _scrollPosition.Capture();
     }
@@ -60,6 +108,7 @@ public partial class NotesToolView : UserControl
 
     internal void CaptureLayoutChange()
     {
+        _imageToggleGeneration++;
         if (!IsDockTransitionCaptured && IsVisible) _scrollPosition.Capture();
     }
 
@@ -86,6 +135,32 @@ public partial class NotesToolView : UserControl
             });
     }
 
+    /// <summary>
+    /// The history action a shortcut performs with the current keyboard focus. Text
+    /// inputs own their text history; document history needs a non-text focus.
+    /// </summary>
+    internal NotesHistoryAction ResolveHistoryShortcut(Key key, ModifierKeys modifiers)
+    {
+        if (DataContext is not NotesToolViewModel viewModel) return NotesHistoryAction.None;
+        var focusedTextBox = FindAncestor<TextBoxBase>(Keyboard.FocusedElement as DependencyObject);
+        return NotesHistoryShortcutRouter.Route(
+            key, modifiers, focusedTextBox is not null,
+            focusedTextBox is NoteDirectionalTextBox { Name: "TextBlockEditor" },
+            viewModel.CanUndoDocumentOperation, viewModel.CanRedoDocumentOperation);
+    }
+
+    internal async Task ExecuteDocumentHistoryAsync(NotesHistoryAction action)
+    {
+        if (DataContext is not NotesToolViewModel viewModel) return;
+        if (action == NotesHistoryAction.DocumentUndo)
+            await viewModel.UndoDocumentOperationAsync();
+        else if (action == NotesHistoryAction.DocumentRedo)
+            await viewModel.RedoDocumentOperationAsync();
+        else return;
+        Focusable = true;
+        Keyboard.Focus(this);
+    }
+
     private async void NotesToolView_OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (DataContext is not NotesToolViewModel viewModel)
@@ -95,10 +170,7 @@ public partial class NotesToolView : UserControl
 
         var focusedTextBox = FindAncestor<TextBoxBase>(Keyboard.FocusedElement as DependencyObject);
         var isNoteEditor = focusedTextBox is NoteDirectionalTextBox { Name: "TextBlockEditor" };
-        var historyAction = NotesHistoryShortcutRouter.Route(
-            e.Key, Keyboard.Modifiers, focusedTextBox is not null,
-            isNoteEditor,
-            viewModel.CanUndoDocumentOperation, viewModel.CanRedoDocumentOperation);
+        var historyAction = ResolveHistoryShortcut(e.Key, Keyboard.Modifiers);
         if (historyAction == NotesHistoryAction.NativeRedo
             && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift)
             && isNoteEditor
@@ -111,26 +183,35 @@ public partial class NotesToolView : UserControl
         }
         if (historyAction is NotesHistoryAction.NativeUndo or NotesHistoryAction.NativeRedo)
             return; // WPF owns text history and restores its own caret and selection.
-        if (historyAction == NotesHistoryAction.DocumentUndo)
+        if (historyAction is NotesHistoryAction.DocumentUndo or NotesHistoryAction.DocumentRedo)
         {
-            await viewModel.UndoDocumentOperationAsync();
-            Focusable = true;
-            Keyboard.Focus(this);
+            // Claim the key before the history operation awaits its save.
             e.Handled = true;
-            return;
-        }
-        if (historyAction == NotesHistoryAction.DocumentRedo)
-        {
-            await viewModel.RedoDocumentOperationAsync();
-            Focusable = true;
-            Keyboard.Focus(this);
-            e.Handled = true;
+            await ExecuteDocumentHistoryAsync(historyAction);
             return;
         }
         if (e.Key is Key.Z or Key.Y
             && Keyboard.Modifiers is ModifierKeys.Control
                 or (ModifierKeys.Control | ModifierKeys.Shift))
             return;
+
+        if (focusedTextBox is null && Keyboard.Modifiers == ModifierKeys.None
+            && viewModel.SelectedImageBlock is { } selected)
+        {
+            if (e.Key == Key.F2)
+            {
+                BeginImageRename(selected);
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == Key.Space && Keyboard.FocusedElement is not ToggleButton)
+            {
+                await ToggleImageCollapsedAsync(selected);
+                e.Handled = true;
+                return;
+            }
+        }
+        if (focusedTextBox is TextBox { Name: "ImageTitleEditor" }) return;
 
         if (e.Key == Key.C
             && Keyboard.Modifiers == ModifierKeys.Control
@@ -254,12 +335,27 @@ public partial class NotesToolView : UserControl
         object sender,
         MouseButtonEventArgs e)
     {
-        if (e.ClickCount != 3 || sender is not TextBox textBox)
+        if (e.ClickCount < 2 || sender is not TextBox textBox)
         {
             return;
         }
 
         var characterIndex = textBox.GetCharacterIndexFromPoint(e.GetPosition(textBox), true);
+        if (!IsRepeatPressGenuine)
+        {
+            // Not a real double/triple click on this text: place the caret like a single
+            // click instead of letting TextBox select a word or this view select a line.
+            textBox.Focus();
+            textBox.Select(characterIndex < 0 ? textBox.CaretIndex : characterIndex, 0);
+            e.Handled = true;
+            return;
+        }
+
+        if (e.ClickCount != 3)
+        {
+            return;
+        }
+
         var selection = NotesTextSelection.GetLogicalLine(
             textBox.Text,
             characterIndex < 0 ? textBox.CaretIndex : characterIndex);
@@ -283,6 +379,10 @@ public partial class NotesToolView : UserControl
         {
             return;
         }
+
+        // A press on the page itself (including the space beside an image) never
+        // belongs to an image.
+        viewModel.SelectImage(null);
 
         if (FindInsertionZone(source) is not null)
         {
@@ -320,11 +420,14 @@ public partial class NotesToolView : UserControl
 
     private void ImageBlock_OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        // Presses inside the rename field belong to that field.
+        if (FindAncestor<TextBoxBase>(e.OriginalSource as DependencyObject) is not null) return;
         if (DataContext is NotesToolViewModel viewModel
             && FindDataContext<ImageNoteBlock>(e.OriginalSource as DependencyObject) is { } image)
         {
             viewModel.SelectImage(image);
-            if (e.ClickCount == 2)
+            if (e.ClickCount == 2 && IsRepeatPressGenuine
+                && FindAncestor<Image>(e.OriginalSource as DependencyObject) is not null)
             {
                 OpenImageViewer(image);
             }
@@ -332,6 +435,126 @@ public partial class NotesToolView : UserControl
             Focus();
             e.Handled = true;
         }
+    }
+
+    private void ObserveImageMetadataOwner()
+    {
+        var next = DataContext as NotesToolViewModel;
+        if (ReferenceEquals(next, _imageMetadataOwner)) return;
+        if (_imageMetadataOwner is not null) _imageMetadataOwner.PropertyChanged -= ImageMetadataOwnerChanged;
+        _imageMetadataOwner = next;
+        if (next is not null) next.PropertyChanged += ImageMetadataOwnerChanged;
+        _imageToggleGeneration++;
+        CancelImageRename();
+    }
+
+    private void ImageMetadataOwnerChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(NotesToolViewModel.ActiveNote)
+            || _renamingImage is not null && _imageMetadataOwner?.ActiveBlocks.Contains(_renamingImage) != true)
+        {
+            _imageToggleGeneration++;
+            CancelImageRename();
+        }
+    }
+
+    internal void BeginImageRename(ImageNoteBlock image)
+    {
+        CancelImageRename();
+        if (DataContext is not NotesToolViewModel vm || !vm.ActiveBlocks.Contains(image)) return;
+        vm.SelectImage(image);
+        _renamingImage = image;
+        image.TitleDraft = image.DisplayTitle;
+        image.IsRenamingTitle = true;
+    }
+
+    internal void CancelImageRename()
+    {
+        if (_renamingImage is not { } image) return;
+        _renamingImage = null;
+        image.IsRenamingTitle = false;
+        image.TitleDraft = string.Empty;
+    }
+
+    internal async Task CommitImageRenameAsync()
+    {
+        if (_renamingImage is not { } image || DataContext is not NotesToolViewModel vm) return;
+        var title = image.TitleDraft;
+        CancelImageRename();
+        await vm.RenameImageAsync(image, title);
+        Focus();
+    }
+
+    internal async Task ToggleImageCollapsedAsync(ImageNoteBlock image)
+    {
+        if (DataContext is not NotesToolViewModel vm || !vm.ActiveBlocks.Contains(image)) return;
+        _scrollPosition.Cancel();
+        CancelImageRename();
+        var container = NoteBlocksItemsControl.ItemContainerGenerator.ContainerFromItem(image) as FrameworkElement;
+        var anchor = container is null ? null : FindDescendants<FrameworkElement>(container)
+            .OfType<FrameworkElement>().FirstOrDefault(element => element.Name == "ImageHeader");
+        var before = anchor?.TranslatePoint(new Point(), NotePageScrollViewer).Y;
+        var noteId = vm.ActiveNote?.Id;
+        var generation = ++_imageToggleGeneration;
+        var save = vm.ToggleImageCollapsedAsync(image);
+        NotePageScrollViewer.UpdateLayout();
+        RestoreAnchor();
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Loaded, RestoreAnchor);
+        await save;
+
+        void RestoreAnchor()
+        {
+            if (generation != _imageToggleGeneration || vm.ActiveNote?.Id != noteId
+                || !vm.ActiveBlocks.Contains(image) || anchor is null || before is null) return;
+            NotePageScrollViewer.UpdateLayout();
+            var after = anchor.TranslatePoint(new Point(), NotePageScrollViewer).Y;
+            NotePageScrollViewer.ScrollToVerticalOffset(NotePageScrollViewer.VerticalOffset + after - before.Value);
+        }
+    }
+
+    private async void ImageDisclosure_OnPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || sender is not FrameworkElement { DataContext: ImageNoteBlock image }) return;
+        e.Handled = true;
+        await ToggleImageCollapsedAsync(image);
+    }
+
+    private async void ImageDisclosure_OnClick(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is FrameworkElement { DataContext: ImageNoteBlock image })
+            await ToggleImageCollapsedAsync(image);
+    }
+
+    private void ImageRenameMenuItem_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (GetContextImage(sender) is { } image) BeginImageRename(image);
+    }
+
+    private async void ImageCollapseMenuItem_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (GetContextImage(sender) is { } image) await ToggleImageCollapsedAsync(image);
+    }
+
+    private async void ImageTitleEditor_OnPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) { e.Handled = true; await CommitImageRenameAsync(); }
+        else if (e.Key == Key.Escape) { e.Handled = true; CancelImageRename(); Focus(); }
+    }
+
+    private void ImageTitleEditor_OnLostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+        => CancelImageRename();
+
+    private void ImageTitleEditor_OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is not TextBox editor || !editor.IsVisible) return;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (!editor.IsVisible || editor.DataContext is not ImageNoteBlock { IsRenamingTitle: true }) return;
+            GroupedTextHistory.Reset(editor);
+            editor.Focus();
+            editor.SelectAll();
+        });
     }
 
     private void OpenImageViewer(ImageNoteBlock image)
@@ -447,10 +670,14 @@ public partial class NotesToolView : UserControl
 
     private void ImageBlock_OnMouseRightButtonDown(object sender, MouseButtonEventArgs e)
     {
+        if (FindAncestor<TextBoxBase>(e.OriginalSource as DependencyObject) is not null) return;
         if (DataContext is NotesToolViewModel viewModel
             && FindDataContext<ImageNoteBlock>(e.OriginalSource as DependencyObject) is { } image)
         {
             viewModel.SelectImage(image);
+            // Like a left click: leave the text editor so the context menu's structural
+            // actions, and Ctrl+Z after them, belong to document history.
+            Focus();
         }
     }
 
@@ -544,6 +771,7 @@ public partial class NotesToolView : UserControl
             && GetContextImage(sender) is { } image)
         {
             viewModel.SelectImage(image);
+            Focus();
             if (CopySelectedImage(viewModel))
             {
                 await viewModel.DeleteSelectedImageAsync();
@@ -557,6 +785,7 @@ public partial class NotesToolView : UserControl
             && GetContextImage(sender) is { } image)
         {
             viewModel.SelectImage(image);
+            Focus();
             await viewModel.DeleteSelectedImageAsync();
         }
     }

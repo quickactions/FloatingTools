@@ -210,7 +210,7 @@ public sealed class NotesToolViewContractTests
     }
 
     [Fact]
-    public void DocumentCanvas_FillsViewportAndImageRowsOwnTheirFullWidth()
+    public void DocumentCanvas_FillsViewportAndImageRowsLeaveTheirMarginsToThePage()
     {
         var document = XDocument.Load(FindPath("NotesToolView.xaml"));
         XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
@@ -231,9 +231,14 @@ public sealed class NotesToolViewContractTests
 
         Assert.Equal("0", (string?)items.Attribute("Grid.Row"));
         Assert.Equal("1", (string?)trailing.Attribute("Grid.Row"));
-        Assert.Equal("Transparent", (string?)imageRow.Attribute("Background"));
+        // The row spans the page but has no background: the space beside a narrow
+        // image is page space. Only the header and the image body are hit targets.
+        Assert.Null(imageRow.Attribute("Background"));
         Assert.Equal("Stretch", (string?)imageRow.Attribute("HorizontalAlignment"));
         Assert.NotNull(imageRow.Element(presentation + "Grid.ContextMenu"));
+        var imageBody = imageTemplate.Descendants(presentation + "Border")
+            .Single(border => (string?)border.Attribute(x + "Name") == "ImageSelectionSurface");
+        Assert.Equal("Transparent", (string?)imageBody.Attribute("Background"));
     }
 
     [Fact]
