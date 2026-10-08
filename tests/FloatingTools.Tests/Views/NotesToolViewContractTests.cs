@@ -476,7 +476,9 @@ public sealed class NotesToolViewContractTests
         Assert.DoesNotContain("{x:Type models:LinkNoteBlock}", templateTypes);
         Assert.DoesNotContain("Hyperlink", code, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("e.ClickCount == 2", code);
-        Assert.Contains("new ImageViewerWindow(image.AssetPath", code);
+        Assert.Contains("ImageViewerItem.Snapshot(note)", code);
+        Assert.Contains("item.BlockId == image.Id", code);
+        Assert.Contains("new ImageViewerWindow(items, initialIndex, monitor)", code);
         Assert.Contains("WindowStyle=\"None\"", viewerXaml);
         Assert.Contains("Stretch=\"Uniform\"", viewerXaml);
         Assert.Contains("Key.Escape", viewerCode);

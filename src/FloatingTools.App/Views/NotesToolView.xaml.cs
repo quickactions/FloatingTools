@@ -557,9 +557,12 @@ public partial class NotesToolView : UserControl
         });
     }
 
-    private void OpenImageViewer(ImageNoteBlock image)
+    internal void OpenImageViewer(ImageNoteBlock image)
     {
-        if (string.IsNullOrWhiteSpace(image.AssetPath) || !File.Exists(image.AssetPath))
+        if (DataContext is not NotesToolViewModel viewModel || viewModel.ActiveNote is not { } note) return;
+        var items = ImageViewerItem.Snapshot(note);
+        var initialIndex = items.ToList().FindIndex(item => item.BlockId == image.Id);
+        if (initialIndex < 0)
         {
             return;
         }
@@ -573,13 +576,19 @@ public partial class NotesToolView : UserControl
                 placementService.GetWindowBounds(handle),
                 monitors)
             : monitors.First(monitor => monitor.IsPrimary);
-        var viewer = new ImageViewerWindow(image.AssetPath, monitor);
+        var viewer = new ImageViewerWindow(items, initialIndex, monitor);
         if (owner is not null)
         {
             viewer.Owner = owner;
         }
 
+        // Leave text focus before the modal opens. Restoring Notes focus afterward
+        // must not reveal an old text caret or change the clicked image selection.
+        Focus();
         viewer.ShowDialog();
+        if (ReferenceEquals(viewModel.ActiveNote, note) && note.Blocks.Contains(image))
+            viewModel.SelectImage(image);
+        Focus();
     }
 
     private void TextBlockCopyMenuItem_OnClick(object sender, RoutedEventArgs e)

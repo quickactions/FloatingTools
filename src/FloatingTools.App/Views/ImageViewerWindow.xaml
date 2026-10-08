@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:converters="clr-namespace:FloatingTools.App.Converters"
         Title="Image viewer"
+        FlowDirection="LeftToRight"
         WindowStyle="None"
         ResizeMode="NoResize"
         AllowsTransparency="True"
@@ -13,9 +14,22 @@
         MouseLeftButtonDown="Backdrop_OnMouseLeftButtonDown">
     <Window.Resources>
         <converters:LocalImagePathConverter x:Key="LocalImagePathConverter" />
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+        <SolidColorBrush x:Key="ViewerNavigationSurface"
+                         Color="{DynamicResource FloatingToolsColorSurfaceControl}" Opacity="0.75" />
+        <Style x:Key="ViewerNavigationButtonStyle" TargetType="Button"
+               BasedOn="{StaticResource FloatingToolsSharedChromeButtonStyle}">
+            <Setter Property="Width" Value="38" />
+            <Setter Property="Height" Value="38" />
+            <Setter Property="Background" Value="{StaticResource ViewerNavigationSurface}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Visibility" Value="{Binding IsGallery, Converter={StaticResource BooleanToVisibilityConverter}}" />
+        </Style>
+        <!-- The viewer keeps its dark backdrop in both themes; reuse its original light ink. -->
+        <SolidColorBrush x:Key="ViewerBackdropForeground" Color="#FFF1F1F2" />
         <Style x:Key="ViewerCloseButtonStyle" TargetType="{x:Type Button}">
             <Setter Property="Background" Value="#992D2D30" />
-            <Setter Property="Foreground" Value="#FFF1F1F2" />
+            <Setter Property="Foreground" Value="{StaticResource ViewerBackdropForeground}" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -38,14 +52,43 @@
             </Setter>
         </Style>
     </Window.Resources>
-    <Grid>
-        <Image Margin="56"
+    <Grid x:Name="ViewerRoot" KeyboardNavigation.TabNavigation="Cycle"
+          KeyboardNavigation.ControlTabNavigation="Cycle" KeyboardNavigation.DirectionalNavigation="Contained">
+        <Image x:Name="ViewerImage" Margin="56"
                Source="{Binding ImagePath, Converter={StaticResource LocalImagePathConverter}}"
                Stretch="Uniform"
                StretchDirection="Both"
                SnapsToDevicePixels="True"
                MouseLeftButtonDown="Image_OnMouseLeftButtonDown" />
-        <Button Width="38"
+        <StackPanel x:Name="GalleryHeading" Margin="56,18,56,0"
+                    VerticalAlignment="Top" HorizontalAlignment="Stretch"
+                    Visibility="{Binding HasTitle, Converter={StaticResource BooleanToVisibilityConverter}}"
+                    MouseLeftButtonDown="Image_OnMouseLeftButtonDown">
+            <TextBlock x:Name="ImageTitle" Text="{Binding DisplayTitle}" TextTrimming="CharacterEllipsis"
+                       TextAlignment="Center" FontSize="14"
+                       Foreground="{StaticResource ViewerBackdropForeground}"
+                       AutomationProperties.Name="{Binding DisplayTitle}" />
+            <TextBlock x:Name="ImageCounter" Text="{Binding Counter}" TextAlignment="Center" FontSize="11"
+                       Foreground="{StaticResource ViewerBackdropForeground}" Opacity="0.75"
+                       Visibility="{Binding IsGallery, Converter={StaticResource BooleanToVisibilityConverter}}"
+                       AutomationProperties.Name="{Binding CounterAutomationName}" />
+        </StackPanel>
+        <Button x:Name="PreviousButton" Margin="9,0,0,0" HorizontalAlignment="Left"
+                Style="{StaticResource ViewerNavigationButtonStyle}" IsEnabled="{Binding CanPrevious}"
+                KeyboardNavigation.TabIndex="0" AutomationProperties.Name="Previous image"
+                ToolTip="Previous image" Click="PreviousButton_OnClick">
+            <Path Data="M 9 0 L 0 8 L 9 16" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                  StrokeThickness="1.5" />
+        </Button>
+        <Button x:Name="NextButton" Margin="0,0,9,0" HorizontalAlignment="Right"
+                Style="{StaticResource ViewerNavigationButtonStyle}" IsEnabled="{Binding CanNext}"
+                KeyboardNavigation.TabIndex="1" AutomationProperties.Name="Next image"
+                ToolTip="Next image" Click="NextButton_OnClick">
+            <Path Data="M 0 0 L 9 8 L 0 16" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                  StrokeThickness="1.5" />
+        </Button>
+        <Button x:Name="CloseButton" KeyboardNavigation.TabIndex="2"
+                AutomationProperties.Name="Close image viewer" Width="38"
                 Height="38"
                 Margin="18"
                 HorizontalAlignment="Right"

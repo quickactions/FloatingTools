@@ -19,6 +19,70 @@ namespace FloatingTools.Tests.Views;
 [Collection(WpfResourceCollection.Name)]
 public sealed class NotesImageBlockRuntimeTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GalleryModalPreservesOriginalSelectionCollapseAndNotesScroll(bool clickedCollapsed)
+        => Run(f =>
+        {
+            var first = new ImageNoteBlock { AssetPath = f.Image.AssetPath, AssetFileName = f.Image.AssetFileName,
+                Title = "First diagram", IsCollapsed = true, NaturalWidth = 700, NaturalHeight = 700, DisplayWidth = 700 };
+            var last = new ImageNoteBlock { AssetPath = f.Image.AssetPath, AssetFileName = f.Image.AssetFileName,
+                Title = "Last diagram", NaturalWidth = 700, NaturalHeight = 700, DisplayWidth = 700 };
+            f.Vm.ActiveNote!.Blocks.Insert(1, first);
+            f.Vm.ActiveNote.Blocks.Add(last);
+            f.Image.IsCollapsed = clickedCollapsed;
+            f.Image.Title = "Clicked image";
+            f.Vm.SelectImage(f.Image); f.View.Focus(); f.Drain();
+            f.Scroll.ScrollToVerticalOffset(250); f.Drain();
+            var offset = f.Scroll.VerticalOffset;
+            var states = f.Vm.ActiveBlocks.OfType<ImageNoteBlock>().Select(image => image.IsCollapsed).ToArray();
+            Exception? failure = null;
+            bool inspected = false;
+            // Run in the real ShowDialog dispatcher frame; no sleeps or live-note updates.
+            Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+            {
+                var viewer = Application.Current.Windows.OfType<ImageViewerWindow>().Single();
+                try
+                {
+                    inspected = true;
+                    Assert.Equal(1, viewer.CurrentIndex);
+                    Assert.Equal("Clicked image", viewer.DisplayTitle);
+                    Assert.Equal("2 / 3", viewer.Counter);
+                    Assert.NotNull(((Image)viewer.FindName("ViewerImage")).Source);
+                    Assert.Same(f.Window, viewer.Owner);
+                    Assert.True(((Button)viewer.FindName("CloseButton")).IsKeyboardFocused);
+                    viewer.NavigateTo(2); viewer.NavigateTo(0);
+                    Assert.Same(f.Image, f.Vm.SelectedImageBlock);
+                    Assert.Equal(offset, f.Scroll.VerticalOffset, 1);
+                    Assert.Equal(states, f.Vm.ActiveBlocks.OfType<ImageNoteBlock>().Select(image => image.IsCollapsed));
+                }
+                catch (Exception exception) { failure = exception; }
+                finally { viewer.Close(); }
+            });
+            f.View.OpenImageViewer(f.Image); f.Drain();
+            Assert.Null(failure);
+            Assert.True(inspected);
+            Assert.Equal(offset, f.Scroll.VerticalOffset, 1);
+            Assert.Same(f.Image, f.Vm.SelectedImageBlock);
+            Assert.True(f.View.IsKeyboardFocused);
+            Assert.Equal(states, f.Vm.ActiveBlocks.OfType<ImageNoteBlock>().Select(image => image.IsCollapsed));
+            Assert.False(f.View.HasPendingScrollRestore);
+        });
+
+    [Fact]
+    public void MissingClickedImageNeverOpensAGalleryOrChangesNotesState()
+        => Run(f =>
+        {
+            f.Vm.SelectImage(f.Image);
+            f.Image.AssetPath = Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.png");
+            var offset = f.Scroll.VerticalOffset;
+            f.View.OpenImageViewer(f.Image);
+            Assert.Empty(Application.Current.Windows.OfType<ImageViewerWindow>());
+            Assert.Same(f.Image, f.Vm.SelectedImageBlock);
+            Assert.Equal(offset, f.Scroll.VerticalOffset);
+        });
+
     // Window widths approximate Side Standard (340), Top Standard (460) and Large (620/720).
     [Theory]
     [InlineData(340, 16)]
