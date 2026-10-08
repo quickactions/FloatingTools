@@ -21,6 +21,7 @@ public partial class NotesToolViewModel : ObservableObject
     private readonly IClipboardService _clipboardService;
     private readonly INoteLinkLauncher _linkLauncher;
     private readonly INoteExportService _exportService;
+    private readonly IScreenImageCaptureService _screenImageCaptureService;
     private readonly Func<DateTimeOffset> _now;
     private readonly NoteCollectionViewModel _collection;
     private readonly ActiveNoteEditor _activeNoteEditor;
@@ -36,7 +37,8 @@ public partial class NotesToolViewModel : ObservableObject
         INotesImageStore? imageStore = null,
         IClipboardService? clipboardService = null,
         INoteLinkLauncher? linkLauncher = null,
-        INoteExportService? exportService = null)
+        INoteExportService? exportService = null,
+        IScreenImageCaptureService? screenImageCaptureService = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         var resolvedDebounceDelay = debounceDelay ?? TimeSpan.FromMilliseconds(850);
@@ -46,6 +48,8 @@ public partial class NotesToolViewModel : ObservableObject
         _clipboardService = clipboardService ?? new NullClipboardService();
         _linkLauncher = linkLauncher ?? new NullNoteLinkLauncher();
         _exportService = exportService ?? new NullNoteExportService();
+        _screenImageCaptureService = screenImageCaptureService
+            ?? new UnavailableScreenImageCaptureService();
         _activeNoteEditor.NoteMutated += note => MarkNoteChanged(note);
         _activeNoteEditor.NotePropertyChanged += OnTrackedNoteChanged;
         _activeNoteEditor.UndoHistoryChanged += (_, _) =>
@@ -284,6 +288,56 @@ public partial class NotesToolViewModel : ObservableObject
             image,
             availableWidth,
             cancellationToken, ImageTitlePolicy.FromFile(sourcePath));
+    }
+
+    [ObservableProperty]
+    private bool _isCapturingImage;
+
+    /// <summary>
+    /// Captures a screen region into the note that was active when the action started,
+    /// at <paramref name="target"/>. Cancelled or failed captures, and a note or target
+    /// that is no longer valid, insert nothing, leave no asset, and record no history.
+    /// </summary>
+    public async Task<ImageNoteBlock?> CaptureImageAsync(
+        NotesImageInsertionTarget target,
+        double availableWidth,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        if (IsCapturingImage || ActiveNote is not { } note) return null;
+
+        IsCapturingImage = true;
+        try
+        {
+            using var capture = await _screenImageCaptureService.CaptureImageAsync(cancellationToken);
+            if (capture.Status != ScreenImageCaptureStatus.Captured
+                || capture.Image is not { } pixels
+                || !ReferenceEquals(ActiveNote, note))
+            {
+                return null;
+            }
+
+            var png = await Task.Run(() => CapturedImagePng.Encode(pixels.Data), cancellationToken);
+            if (!ReferenceEquals(ActiveNote, note)) return null;
+            var title = ImageTitlePolicy.NextScreenshotTitle(note);
+            var managed = await Task.Run(
+                () => _imageStore.ImportPngAsync(png, cancellationToken),
+                cancellationToken);
+            var result = await CommitManagedImageAsync(
+                note, target, managed, availableWidth, title, cancellationToken);
+            if (result is null) return null;
+
+            SelectImage(result.ImageBlock);
+            return result.ImageBlock;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            return null;
+        }
+        finally
+        {
+            IsCapturingImage = false;
+        }
     }
 
     public async Task RenameImageAsync(ImageNoteBlock image, string? title)
@@ -624,61 +678,75 @@ public partial class NotesToolViewModel : ObservableObject
         ManagedNoteImage managed,
         double availableWidth,
         CancellationToken cancellationToken,
-        string? title = null)
-    {
-        if (ActiveNote is not { } note)
-        {
-            await DeleteImportedAssetAsync(managed.AssetFileName, cancellationToken);
-            return null;
-        }
-
-        var result = _activeNoteEditor.InsertImageIntoText(
-            note,
-            target,
-            selectionStart,
-            selectionLength,
-            new ImageBlockData(
-                managed.AssetFileName,
-                managed.AbsolutePath,
-                managed.NaturalWidth,
-                managed.NaturalHeight, title),
+        string? title = null) =>
+        (await CommitManagedImageAsync(
+            ActiveNote,
+            new NotesImageInsertionTarget.Text(target, selectionStart, selectionLength),
+            managed,
             availableWidth,
-            MaximumUndoOperationsPerNote);
-        if (result is null)
-        {
-            await DeleteImportedAssetAsync(managed.AssetFileName, cancellationToken);
-            return null;
-        }
-
-        MarkNoteChanged(result.Note, scheduleSave: false);
-        await SaveSnapshotAsync(cancellationToken);
-        await DeleteUnreferencedAssetsAsync(result.EvictedAssets, cancellationToken);
-        return result.FocusTarget;
-    }
+            title,
+            cancellationToken))?.FocusTarget;
 
     private async Task<TextNoteBlock?> InsertManagedImageAfterBlockAsync(
         NoteBlock target,
         ManagedNoteImage managed,
         double availableWidth,
         CancellationToken cancellationToken,
-        string? title = null)
+        string? title = null) =>
+        (await CommitManagedImageAsync(
+            ActiveNote,
+            new NotesImageInsertionTarget.AfterBlock(target),
+            managed,
+            availableWidth,
+            title,
+            cancellationToken))?.FocusTarget;
+
+    /// <summary>
+    /// The one structural step for paste, drop, and capture: an already-written asset
+    /// becomes an image block at <paramref name="target"/> as one undoable operation.
+    /// The asset is deleted again when the note or target is no longer valid.
+    /// </summary>
+    private async Task<ImageInsertionResult?> CommitManagedImageAsync(
+        NoteDocument? expectedNote,
+        NotesImageInsertionTarget target,
+        ManagedNoteImage managed,
+        double availableWidth,
+        string? title,
+        CancellationToken cancellationToken)
     {
-        if (ActiveNote is not { } note)
+        if (expectedNote is null || !ReferenceEquals(ActiveNote, expectedNote))
         {
             await DeleteImportedAssetAsync(managed.AssetFileName, cancellationToken);
             return null;
         }
 
-        var result = _activeNoteEditor.InsertImageAfterBlock(
-            note,
-            target,
-            new ImageBlockData(
-                managed.AssetFileName,
-                managed.AbsolutePath,
-                managed.NaturalWidth,
-                managed.NaturalHeight, title),
-            availableWidth,
-            MaximumUndoOperationsPerNote);
+        var image = new ImageBlockData(
+            managed.AssetFileName,
+            managed.AbsolutePath,
+            managed.NaturalWidth,
+            managed.NaturalHeight,
+            title);
+        ImageInsertionResult? result;
+        try
+        {
+            result = target switch
+            {
+                NotesImageInsertionTarget.Text text => _activeNoteEditor.InsertImageIntoText(
+                    expectedNote, text.Block, text.SelectionStart, text.SelectionLength,
+                    image, availableWidth, MaximumUndoOperationsPerNote),
+                NotesImageInsertionTarget.AfterBlock after => _activeNoteEditor.InsertImageAfterBlock(
+                    expectedNote, after.Block, image, availableWidth, MaximumUndoOperationsPerNote),
+                NotesImageInsertionTarget.Boundary boundary => _activeNoteEditor.InsertImageBeforeBlock(
+                    expectedNote, boundary.Before, image, availableWidth, MaximumUndoOperationsPerNote),
+                _ => null
+            };
+        }
+        catch
+        {
+            await DeleteImportedAssetAsync(managed.AssetFileName, CancellationToken.None);
+            throw;
+        }
+
         if (result is null)
         {
             await DeleteImportedAssetAsync(managed.AssetFileName, cancellationToken);
@@ -688,7 +756,7 @@ public partial class NotesToolViewModel : ObservableObject
         MarkNoteChanged(result.Note, scheduleSave: false);
         await SaveSnapshotAsync(cancellationToken);
         await DeleteUnreferencedAssetsAsync(result.EvictedAssets, cancellationToken);
-        return result.FocusTarget;
+        return result;
     }
 
     private void SetActive(NoteDocument note)

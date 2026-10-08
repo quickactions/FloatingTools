@@ -120,10 +120,20 @@ public sealed class LocalNotesImageStore(string assetsDirectory) : INotesImageSt
             throw new InvalidDataException("The image has invalid dimensions.");
         }
 
-        var dpiX = double.IsFinite(frame.DpiX) && frame.DpiX > 0 ? frame.DpiX : 96;
-        var dpiY = double.IsFinite(frame.DpiY) && frame.DpiY > 0 ? frame.DpiY : 96;
+        var dpiX = NormalizeDpi(frame.DpiX);
+        var dpiY = NormalizeDpi(frame.DpiY);
         return (
             frame.PixelWidth * 96d / dpiX,
             frame.PixelHeight * 96d / dpiY);
+    }
+
+    // PNG stores resolution in whole pixels per metre, so 96 DPI reads back as
+    // 96.012. Snap that rounding back to the whole DPI it was written from, so a
+    // screenshot keeps exact pixel dimensions instead of a slightly scaled size.
+    private static double NormalizeDpi(double dpi)
+    {
+        if (!double.IsFinite(dpi) || dpi <= 0) return 96;
+        var whole = Math.Round(dpi);
+        return Math.Abs(dpi - whole) < 0.02 ? whole : dpi;
     }
 }

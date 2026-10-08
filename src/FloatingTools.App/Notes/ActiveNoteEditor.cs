@@ -346,16 +346,36 @@ public sealed class ActiveNoteEditor
     {
         if (!TryGetOwner(target, out var owner) || !ReferenceEquals(owner, note)) return null;
 
+        return InsertImageAt(note, note.Blocks.IndexOf(target) + 1, image, maximumUndoOperations);
+    }
+
+    /// <summary>Inserts at an insertion-zone boundary: before <paramref name="anchor"/>, or at the end when null.</summary>
+    public ImageInsertionResult? InsertImageBeforeBlock(
+        NoteDocument note,
+        NoteBlock? anchor,
+        ImageBlockData image,
+        double availableWidth,
+        int maximumUndoOperations)
+    {
+        var index = ResolveInsertionIndex(note, anchor);
+        return index < 0 ? null : InsertImageAt(note, index, image, maximumUndoOperations);
+    }
+
+    private ImageInsertionResult InsertImageAt(
+        NoteDocument note,
+        int index,
+        ImageBlockData image,
+        int maximumUndoOperations)
+    {
         var imageBlock = CreateImageBlock(image);
-        var index = note.Blocks.IndexOf(target);
         var evictedAssets = PushUndoSnapshot(note, maximumUndoOperations);
         using (SuppressChangeTracking())
         {
-            note.Blocks.Insert(index + 1, imageBlock);
+            note.Blocks.Insert(index, imageBlock);
             EnsureTextBlock(note);
         }
 
-        var focusTarget = note.Blocks.Skip(index + 2).OfType<TextNoteBlock>().FirstOrDefault()
+        var focusTarget = note.Blocks.Skip(index + 1).OfType<TextNoteBlock>().FirstOrDefault()
             ?? note.Blocks.OfType<TextNoteBlock>().Last();
         return new ImageInsertionResult(note, imageBlock, focusTarget, evictedAssets);
     }

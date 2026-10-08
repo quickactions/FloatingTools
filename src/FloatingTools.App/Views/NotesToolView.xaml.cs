@@ -629,6 +629,48 @@ public partial class NotesToolView : UserControl
         FocusTextBlock(await viewModel.InsertTextBlockBeforeAsync(zone.Tag as NoteBlock));
     }
 
+    private async void InsertionCaptureImageMenuItem_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (GetInsertionZone(sender) is not { } zone) return;
+        await CaptureImageAsync(new NotesImageInsertionTarget.Boundary(zone.Tag as NoteBlock));
+    }
+
+    private async void TextBlockCaptureImageMenuItem_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (GetContextTextBox(sender) is not { DataContext: TextNoteBlock block } textBox) return;
+        await CaptureImageAsync(new NotesImageInsertionTarget.Text(
+            block, textBox.SelectionStart, textBox.SelectionLength));
+    }
+
+    private async void ImageCaptureImageMenuItem_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (GetContextImage(sender) is not { } image) return;
+        await CaptureImageAsync(new NotesImageInsertionTarget.AfterBlock(image));
+    }
+
+    /// <summary>
+    /// The target is fixed when the action starts; the panel is away while the user
+    /// selects a region. A new screenshot is selected with Notes focused, like a clicked
+    /// image, so Delete, Cut, and Ctrl+Z act on it. A cancelled capture changes nothing.
+    /// </summary>
+    internal async Task<ImageNoteBlock?> CaptureImageAsync(NotesImageInsertionTarget target)
+    {
+        if (DataContext is not NotesToolViewModel viewModel) return null;
+        var image = await viewModel.CaptureImageAsync(target, GetAvailableImageWidth());
+        if (image is null || !ReferenceEquals(viewModel.SelectedImageBlock, image)) return image;
+
+        Focus();
+        await Dispatcher.InvokeAsync(() =>
+        {
+            if (NoteBlocksItemsControl.ItemContainerGenerator.ContainerFromItem(image)
+                is FrameworkElement container)
+            {
+                container.BringIntoView();
+            }
+        }, DispatcherPriority.Loaded);
+        return image;
+    }
+
     private async void InsertionAddLinkListMenuItem_OnClick(object sender, RoutedEventArgs e)
     {
         if (GetInsertionZone(sender) is not { } zone || DataContext is not NotesToolViewModel viewModel) return;

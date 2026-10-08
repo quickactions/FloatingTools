@@ -26,6 +26,24 @@ public sealed class LocalNotesImageStoreTests : IDisposable
         Assert.True(first.NaturalHeight > 0);
     }
 
+    [Theory]
+    [InlineData(96, 37, 23)]
+    [InlineData(192, 18.5, 11.5)]
+    public async Task PngResolutionRounding_KeepsExactPixelDimensions(double dpi, double width, double height)
+    {
+        // PngBitmapEncoder writes DPI as whole pixels per metre (96 -> 3780 -> 96.012).
+        var source = System.Windows.Media.Imaging.BitmapSource.Create(
+            37, 23, dpi, dpi, System.Windows.Media.PixelFormats.Bgr32, null, new byte[37 * 23 * 4], 37 * 4);
+        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(source));
+        using var png = new MemoryStream();
+        encoder.Save(png);
+
+        var managed = await new LocalNotesImageStore(_directory).ImportPngAsync(png.ToArray());
+
+        Assert.Equal((width, height), (managed.NaturalWidth, managed.NaturalHeight));
+    }
+
     [Fact]
     public async Task DraggedFile_IsCopiedAndSurvivesOriginalDeletion()
     {

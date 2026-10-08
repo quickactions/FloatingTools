@@ -11,7 +11,7 @@ internal sealed class CaptureFinishedEventArgs(bool selectionCompleted) : EventA
     public bool SelectionCompleted { get; } = selectionCompleted;
 }
 
-public sealed class ScreenTextCaptureService : IScreenTextCaptureService
+public sealed class ScreenTextCaptureService : IScreenTextCaptureService, IScreenImageCaptureService
 {
     private readonly WindowPlacementService _placementService;
     private readonly IScreenRegionCaptureService _captureService;
@@ -64,15 +64,57 @@ public sealed class ScreenTextCaptureService : IScreenTextCaptureService
             _placementService.GetCursorPosition(), _placementService.GetMonitors()));
     }
 
-    public async Task<ScreenTextCaptureResult> CaptureTextAsync(
-        CancellationToken cancellationToken = default)
+    public Task<ScreenTextCaptureResult> CaptureTextAsync(
+        CancellationToken cancellationToken = default) =>
+        CaptureRegionAsync(
+            RecognizeTextAsync,
+            static (status, selectionCompleted) => new ScreenTextCaptureResult(
+                status,
+                SelectionCompleted: selectionCompleted),
+            cancellationToken);
+
+    public Task<ScreenImageCaptureResult> CaptureImageAsync(
+        CancellationToken cancellationToken = default) =>
+        CaptureRegionAsync(
+            static (image, _) => Task.FromResult(ScreenImageCaptureResult.Captured(image)),
+            static (status, _) => status == ScreenTextCaptureStatus.Cancelled
+                ? ScreenImageCaptureResult.Cancelled()
+                : ScreenImageCaptureResult.Failed(),
+            cancellationToken);
+
+    private async Task<ScreenTextCaptureResult> RecognizeTextAsync(
+        CapturedScreenImage image,
+        CancellationToken cancellationToken)
+    {
+        using (image)
+        {
+            var text = await _ocrService.RecognizeEnglishAsync(
+                image,
+                cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            return !OcrTextValidator.ContainsMeaningfulEnglishText(text)
+                ? ScreenTextCaptureResult.NoText()
+                : ScreenTextCaptureResult.Success(text);
+        }
+    }
+
+    /// <summary>
+    /// One capture workflow for text and images: lifecycle events, auxiliary window
+    /// suspension, region selection, and raw capture. The UI is restored as soon as the
+    /// pixels exist; <paramref name="processCapturedImage"/> then owns the image and runs
+    /// while the capture still counts as active (OCR stays cancellable).
+    /// </summary>
+    private async Task<TResult> CaptureRegionAsync<TResult>(
+        Func<CapturedScreenImage, CancellationToken, Task<TResult>> processCapturedImage,
+        Func<ScreenTextCaptureStatus, bool, TResult> unsuccessful,
+        CancellationToken cancellationToken)
     {
         var application = Application.Current;
         if (application is null)
         {
-            return ScreenTextCaptureResult.Failed();
+            return unsuccessful(ScreenTextCaptureStatus.Failed, false);
         }
-        if (_shutdown || IsCapturing) return ScreenTextCaptureResult.Cancelled();
+        if (_shutdown || IsCapturing) return unsuccessful(ScreenTextCaptureStatus.Cancelled, false);
         using var captureCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _activeCapture = captureCancellation;
         cancellationToken = captureCancellation.Token;
@@ -132,7 +174,7 @@ public sealed class ScreenTextCaptureService : IScreenTextCaptureService
                 cancellationToken);
             if (selection is null)
             {
-                return ScreenTextCaptureResult.Cancelled();
+                return unsuccessful(ScreenTextCaptureStatus.Cancelled, false);
             }
 
             selectionCompleted = true;
@@ -142,30 +184,29 @@ public sealed class ScreenTextCaptureService : IScreenTextCaptureService
                 DispatcherPriority.Render,
                 cancellationToken);
 
-            using var image = await _captureService.CaptureAsync(
+            var image = await _captureService.CaptureAsync(
                 selection.Value,
                 cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            FinishCaptureSuspension();
-            var text = await _ocrService.RecognizeEnglishAsync(
-                image,
-                cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            return !OcrTextValidator.ContainsMeaningfulEnglishText(text)
-                ? ScreenTextCaptureResult.NoText()
-                : ScreenTextCaptureResult.Success(text);
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                FinishCaptureSuspension();
+            }
+            catch
+            {
+                image.Dispose();
+                throw;
+            }
+
+            return await processCapturedImage(image, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return new ScreenTextCaptureResult(
-                ScreenTextCaptureStatus.Cancelled,
-                SelectionCompleted: selectionCompleted);
+            return unsuccessful(ScreenTextCaptureStatus.Cancelled, selectionCompleted);
         }
         catch
         {
-            return new ScreenTextCaptureResult(
-                ScreenTextCaptureStatus.Failed,
-                SelectionCompleted: selectionCompleted);
+            return unsuccessful(ScreenTextCaptureStatus.Failed, selectionCompleted);
         }
         finally
         {

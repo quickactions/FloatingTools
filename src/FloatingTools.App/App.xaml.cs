@@ -131,7 +131,8 @@ public partial class App : Application
             imageStore: new LocalNotesImageStore(notesAssetsPath),
             clipboardService: new WindowsClipboardService(),
             linkLauncher: new WindowsNoteLinkLauncher(),
-            exportService: new WindowsNoteExportService());
+            exportService: new WindowsNoteExportService(),
+            screenImageCaptureService: screenTextCaptureService);
         await notesToolViewModel.InitializeAsync();
         var quickChatImageStore = new LocalQuickChatImageStore();
         var quickChatAttachmentContentCache = new QuickChatAttachmentContentCache();

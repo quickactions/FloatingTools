@@ -243,6 +243,9 @@
             <MenuItem Header="Add link block"
                       Style="{StaticResource NotesActionMenuItemStyle}"
                       Click="InsertionAddLinkListMenuItem_OnClick" />
+            <MenuItem Header="Capture image"
+                      Style="{StaticResource NotesActionMenuItemStyle}"
+                      Click="InsertionCaptureImageMenuItem_OnClick" />
         </ContextMenu>
 
         <Style x:Key="NotesIntermediateInsertionZoneStyle" TargetType="{x:Type Border}">
@@ -328,6 +331,9 @@
                                       Tag="BlockAction"
                                       Style="{StaticResource NotesActionMenuItemStyle}"
                                       Click="TextBlockDeleteMenuItem_OnClick" />
+                            <MenuItem Header="Capture image"
+                                      Style="{StaticResource NotesActionMenuItemStyle}"
+                                      Click="TextBlockCaptureImageMenuItem_OnClick" />
                         </ContextMenu>
                     </controls:NoteDirectionalTextBox.ContextMenu>
                 </controls:NoteDirectionalTextBox>
@@ -387,6 +393,9 @@
                         <MenuItem Header="Delete"
                                   Style="{StaticResource NotesActionMenuItemStyle}"
                                   Click="ImageDeleteMenuItem_OnClick" />
+                        <MenuItem Header="Capture image below"
+                                  Style="{StaticResource NotesActionMenuItemStyle}"
+                                  Click="ImageCaptureImageMenuItem_OnClick" />
                     </ContextMenu>
                 </Grid.ContextMenu>
                 <!-- The header owns its own row above the image in every state, so

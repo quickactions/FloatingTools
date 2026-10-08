@@ -1146,6 +1146,26 @@ public sealed partial class PanelVisibilityRuntimeTests
     [InlineData(false, true, "shutdown")]
     [InlineData(false, true, "real-overlay")]
     public void ProductionCapture_PreservesTaskbarAndRestoresOnlyAfterCleanup(bool initiallyHidden, bool panelVisible, string outcome)
+        => RunProductionCaptureLifecycle(initiallyHidden, panelVisible, outcome, captureImage: false);
+
+    // Notes captures images through the same workflow: same overlay, suspension, and
+    // CaptureStarting/CaptureFinished restore on success, cancel, failure, and shutdown.
+    [Theory]
+    [InlineData(false, true, "success")]
+    [InlineData(false, false, "success")]
+    [InlineData(true, true, "success")]
+    [InlineData(false, true, "cancel")]
+    [InlineData(true, true, "cancel")]
+    [InlineData(false, false, "failure")]
+    [InlineData(false, true, "restore")]
+    [InlineData(true, true, "hotkey-restore")]
+    [InlineData(false, true, "hide-during-capture")]
+    [InlineData(false, true, "shutdown")]
+    [InlineData(false, true, "real-overlay")]
+    public void ProductionImageCapture_PreservesTaskbarAndRestoresOnlyAfterCleanup(bool initiallyHidden, bool panelVisible, string outcome)
+        => RunProductionCaptureLifecycle(initiallyHidden, panelVisible, outcome, captureImage: true);
+
+    private static void RunProductionCaptureLifecycle(bool initiallyHidden, bool panelVisible, string outcome, bool captureImage)
         => WpfTestApplication.Run(() =>
         {
             var vm = new FloatingToolbarViewModel(ToolId.Translation);
@@ -1182,7 +1202,21 @@ public sealed partial class PanelVisibilityRuntimeTests
                 auxiliary.Show();
                 toolbar.IsVisibleChanged += (_, _) => { if (!toolbar.IsVisible) toolbarHiddenEvents++; };
                 using var cancel = new CancellationTokenSource();
-                var task = capture.CaptureTextAsync(cancel.Token);
+                var task = captureImage
+                    ? capture.CaptureImageAsync(cancel.Token).ContinueWith(image =>
+                    {
+                        using var captured = image.Result;
+                        if (captured.Status == ScreenImageCaptureStatus.Captured)
+                            Assert.Equal([1], captured.Image!.Data.ToArray());
+                        else Assert.Null(captured.Image);
+                        return captured.Status switch
+                        {
+                            ScreenImageCaptureStatus.Captured => ScreenTextCaptureResult.Success("image"),
+                            ScreenImageCaptureStatus.Failed => ScreenTextCaptureResult.Failed(),
+                            _ => ScreenTextCaptureResult.Cancelled(),
+                        };
+                    }, TaskScheduler.Default)
+                    : capture.CaptureTextAsync(cancel.Token);
                 DrainDispatcher();
                 Assert.True(capture.IsCapturing);
                 Assert.False(task.IsCompleted);
