@@ -8,6 +8,8 @@ namespace FloatingTools.App.ViewModels;
 
 public partial class CalendarEventsViewModel : ObservableObject
 {
+    public event Action? ItemsChanging;
+    public event Action? ItemsLayoutChanged;
     private IReadOnlyList<CalendarEntry> _sourceEntries;
     private readonly CalendarEventsQueryService _queryService;
     private readonly CalendarEventPreviewGenerator _previewGenerator;
@@ -166,6 +168,12 @@ public partial class CalendarEventsViewModel : ObservableObject
 
     private void RefreshItems()
     {
+        ItemsChanging?.Invoke();
+        foreach (var previous in Items)
+        {
+            previous.LayoutChanging -= OnItemLayoutChanging;
+            previous.LayoutChanged -= OnItemLayoutChanged;
+        }
         if (Mode == CalendarEventsMode.Full)
         {
             (RangeStart, RangeEnd) = GetPresetRange(SelectedPreset);
@@ -181,8 +189,16 @@ public partial class CalendarEventsViewModel : ObservableObject
                 _previewGenerator.Generate(entry.Text, _layoutMode),
                 entry.Date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)))
             .ToArray();
+        foreach (var item in Items)
+        {
+            item.LayoutChanging += OnItemLayoutChanging;
+            item.LayoutChanged += OnItemLayoutChanged;
+        }
         OnPropertyChanged(nameof(Items));
     }
+
+    private void OnItemLayoutChanging() => ItemsChanging?.Invoke();
+    private void OnItemLayoutChanged() => ItemsLayoutChanged?.Invoke();
 
     private HashSet<Guid> CaptureExpandedIds() => Items
         .Where(item => item.IsExpanded)

@@ -20,6 +20,7 @@ public partial class PanelWindow : Window
     internal NotesToolView? ExistingNotesView => NotesTool.Content as NotesToolView;
     internal TranslationToolView? ExistingTranslationView => TranslationTool.Content as TranslationToolView;
     internal QuickChatToolView? ExistingQuickChatView => QuickChatTool.Content as QuickChatToolView;
+    internal CalendarToolView? ExistingCalendarView => CalendarTool.Content as CalendarToolView;
     private readonly TranslationToolViewModel _translationToolViewModel;
     private readonly NotesToolViewModel _notesToolViewModel;
     private readonly QuickChatViewModel _quickChatViewModel;
@@ -97,6 +98,7 @@ public partial class PanelWindow : Window
         ExistingNotesView?.CaptureDockTransitionScroll();
         ExistingTranslationView?.CaptureDockTransitionScroll();
         ExistingQuickChatView?.CaptureDockTransitionScroll();
+        ExistingCalendarView?.CaptureDockTransitionScroll();
     }
 
     /// <summary>Discards transition state the restored panel did not use.</summary>
@@ -106,6 +108,7 @@ public partial class PanelWindow : Window
         ExistingNotesView?.ClearDockTransitionScroll();
         ExistingTranslationView?.ClearDockTransitionScroll();
         ExistingQuickChatView?.ClearDockTransitionScroll();
+        ExistingCalendarView?.ClearDockTransitionScroll();
     }
 
     internal PanelRevealController Reveal => _reveal;
@@ -359,6 +362,8 @@ public partial class PanelWindow : Window
         translationView?.CaptureLayoutChange();
         var quickChatView = ExistingQuickChatView;
         quickChatView?.CaptureLayoutChange();
+        var calendarView = ExistingCalendarView;
+        calendarView?.CaptureLayoutChange();
         _currentDockSide = dockSide;
         ToolSize visibleSize;
         if (panelState == PanelState.ToolMenu)
@@ -386,7 +391,7 @@ public partial class PanelWindow : Window
 
         quickChatView?.SetTopDocked(dockSide == DockSide.Top);
 
-        if (CalendarTool.Content is CalendarToolView calendarView
+        if (calendarView is not null
             && DataContext is FloatingToolbarViewModel toolbarViewModel)
         {
             calendarView.SetTopDocked(dockSide == DockSide.Top,
@@ -408,6 +413,7 @@ public partial class PanelWindow : Window
         notesView?.RestoreLayoutChange();
         translationView?.RestoreLayoutChange();
         quickChatView?.RestoreLayoutChange();
+        calendarView?.RestoreLayoutChange();
         return visibleSize;
     }
 

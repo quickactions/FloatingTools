@@ -12,6 +12,8 @@ public partial class CalendarEventListItemViewModel(
     CalendarEventPreview preview,
     string dateText) : ObservableObject
 {
+    public event Action? LayoutChanging;
+    public event Action? LayoutChanged;
     public Guid Id { get; } = entry.Id;
     public DateOnly Date { get; } = entry.Date;
     public string Text { get; } = entry.Text;
@@ -36,7 +38,9 @@ public partial class CalendarEventListItemViewModel(
     {
         if (HasHiddenContent)
         {
+            LayoutChanging?.Invoke();
             IsExpanded = !IsExpanded;
+            LayoutChanged?.Invoke();
         }
     }
 

@@ -159,6 +159,10 @@ public partial class CalendarToolViewModel : ObservableObject
 
     public event Action<Guid>? EntryVisibilityRequested;
     public event Action? EventEditorHistoryResetRequested;
+    public event Action? PresentationChanging;
+    public event Action<CalendarPage>? PageChanging;
+
+    partial void OnCurrentPageChanging(CalendarPage value) => PageChanging?.Invoke(value);
 
     private CalendarSettings Settings => _appSettings.Calendar;
 
@@ -613,6 +617,7 @@ public partial class CalendarToolViewModel : ObservableObject
         }
 
         var next = _entries.Select(CloneEntry).ToList();
+        Guid? addedEntryId = null;
         if (EditingEntryId is { } editingId)
         {
             var existing = next.SingleOrDefault(entry => entry.Id == editingId);
@@ -631,7 +636,9 @@ public partial class CalendarToolViewModel : ObservableObject
                 return;
             }
 
-            next.Add(new CalendarEntry { Date = date, Text = text });
+            var added = new CalendarEntry { Date = date, Text = text };
+            addedEntryId = added.Id;
+            next.Add(added);
         }
 
         if (!await TryPersistEntriesAsync(next, cancellationToken))
@@ -640,6 +647,7 @@ public partial class CalendarToolViewModel : ObservableObject
         }
 
         CancelEventEditor();
+        if (addedEntryId is { } id) EntryVisibilityRequested?.Invoke(id);
     }
 
     [RelayCommand]
@@ -666,10 +674,14 @@ public partial class CalendarToolViewModel : ObservableObject
             .Where(item => item.Id != entry.Id)
             .Select(CloneEntry)
             .ToList();
-        if (await TryPersistEntriesAsync(next, cancellationToken)
-            && EditingEntryId == entry.Id)
+        if (await TryPersistEntriesAsync(next, cancellationToken))
         {
-            CancelEventEditor();
+            if (HighlightedEntryId == entry.Id)
+            {
+                HighlightedEntryId = null;
+                RefreshPresentation();
+            }
+            if (EditingEntryId == entry.Id) CancelEventEditor();
         }
     }
 
@@ -945,6 +957,7 @@ public partial class CalendarToolViewModel : ObservableObject
 
     private void RefreshPresentation()
     {
+        PresentationChanging?.Invoke();
         var today = _todayProvider();
         WeekdayHeaders = BuildWeekdayHeaders();
         MonthDays = BuildMonthDays(today);

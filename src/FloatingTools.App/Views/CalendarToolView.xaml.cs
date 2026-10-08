@@ -21,6 +21,17 @@ public partial class CalendarToolView : UserControl
     private double _userDayPanelHeight;
     private bool _isFullEventsSearchOpen;
     private bool _isTopDocked;
+    private readonly CalendarScrollPositionKeeper _scrollPositionKeeper;
+
+    internal ScrollViewer? FullEventsBodyScrollViewer
+    {
+        get
+        {
+            CalendarEventsShell.ApplyTemplate();
+            return CalendarEventsShell.Template?.FindName(
+                "BodyScrollViewer", CalendarEventsShell) as ScrollViewer;
+        }
+    }
 
     public static readonly DependencyProperty IsTopDockedProperty =
         DependencyProperty.Register(nameof(IsTopDocked), typeof(bool), typeof(CalendarToolView));
@@ -43,7 +54,10 @@ public partial class CalendarToolView : UserControl
     public CalendarToolView()
     {
         InitializeComponent();
+        _scrollPositionKeeper = new CalendarScrollPositionKeeper(this);
         _popupAnchorService = new PopupAnchorService(() => CalendarPopupHost);
+        DayPanelScrollViewer.AddHandler(FrameworkElement.RequestBringIntoViewEvent,
+            new RequestBringIntoViewEventHandler(DayPanel_OnRequestBringIntoView), true);
         DataContextChanged += OnDataContextChanged;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -56,6 +70,12 @@ public partial class CalendarToolView : UserControl
         UpdateCalendarLayout();
         UpdateDayPanelSizing();
     }
+
+    internal void CaptureDockTransitionScroll() => _scrollPositionKeeper.CaptureDockTransition();
+    internal void ClearDockTransitionScroll() => _scrollPositionKeeper.EndDockTransition();
+    internal void CaptureLayoutChange() => _scrollPositionKeeper.CaptureLayout();
+    internal void RestoreLayoutChange() => _scrollPositionKeeper.RestoreLayout();
+    internal bool IsDayScrollRestorePending => _scrollPositionKeeper.IsDayRestorePending;
 
     public void SetTopDocked(bool isTopDocked, PanelSizePreset preset)
     {
@@ -131,6 +151,7 @@ public partial class CalendarToolView : UserControl
         }
 
         _viewModel = viewModel;
+        _scrollPositionKeeper.Observe(viewModel);
         _viewModel.EntryVisibilityRequested += OnEntryVisibilityRequested;
         _viewModel.EventEditorHistoryResetRequested += OnEventEditorHistoryResetRequested;
         _viewModel.SetLayoutMode(CalendarLayoutModeResolver.Resolve(ActualWidth));
@@ -144,6 +165,7 @@ public partial class CalendarToolView : UserControl
             _viewModel.EventEditorHistoryResetRequested -= OnEventEditorHistoryResetRequested;
             _viewModel = null;
         }
+        _scrollPositionKeeper.Observe(null);
     }
 
     private void OnEventEditorHistoryResetRequested() =>
@@ -288,7 +310,12 @@ public partial class CalendarToolView : UserControl
             ? VisualTreeHelper.GetParent(value)
             : LogicalTreeHelper.GetParent(value);
 
-    private void CalendarToolView_OnSizeChanged(object sender, SizeChangedEventArgs e) => UpdateCalendarLayout();
+    private void CalendarToolView_OnSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        CaptureLayoutChange();
+        UpdateCalendarLayout();
+        RestoreLayoutChange();
+    }
 
     private void CalendarPeriodRegion_OnSizeChanged(object sender, SizeChangedEventArgs e) =>
         UpdateDayPanelSizing();
@@ -432,6 +459,7 @@ public partial class CalendarToolView : UserControl
 
     private void DayPanelSplitter_OnDragDelta(object sender, DragDeltaEventArgs e)
     {
+        _scrollPositionKeeper.CancelDayRestore();
         if ((_viewModel ?? DataContext as CalendarToolViewModel)?.IsCompactPanelExpanded != true)
         {
             return;
@@ -503,12 +531,22 @@ public partial class CalendarToolView : UserControl
                 {
                     textBox.Focus();
                     textBox.CaretIndex = textBox.Text.Length;
-                    if ((_viewModel ?? DataContext as CalendarToolViewModel)?.IsAddingEvent == true)
+                    if (!_scrollPositionKeeper.IsDayRestorePending
+                        && (_viewModel ?? DataContext as CalendarToolViewModel)?.IsAddingEvent == true)
                     {
                         ScrollEventEditorIntoView(EventEditorSection);
                     }
                 });
         }
+    }
+
+    private void DayPanel_OnRequestBringIntoView(object sender, RequestBringIntoViewEventArgs e)
+    {
+        if (_scrollPositionKeeper.IsDayRestorePending
+            && e.OriginalSource is DependencyObject source
+            && (ReferenceEquals(source, EventEditorSection)
+                || EventEditorSection.IsAncestorOf(source)))
+            e.Handled = true;
     }
 
     internal void ScrollEventEditorIntoView(FrameworkElement editorBlock)
@@ -528,15 +566,36 @@ public partial class CalendarToolView : UserControl
         DayPanelScrollViewer.ScrollToVerticalOffset(targetOffset);
     }
 
-    private void OnEntryVisibilityRequested(Guid entryId) => Dispatcher.BeginInvoke(
-        DispatcherPriority.Loaded,
-        () =>
+    private void OnEntryVisibilityRequested(Guid entryId)
+    {
+        // Activation is an explicit navigation request and wins immediately. A newly
+        // saved entry has no highlight: let the pending reading-anchor restore finish
+        // first, then reveal the entry only if it is outside the viewport.
+        var addedEntry = (_viewModel ?? DataContext as CalendarToolViewModel)?
+            .HighlightedEntryId != entryId;
+        if (!addedEntry) _scrollPositionKeeper.CancelDayRestore();
+        var cancellationGeneration = _scrollPositionKeeper.DayCancellationGeneration;
+        Dispatcher.BeginInvoke(addedEntry ? DispatcherPriority.ContextIdle
+            : DispatcherPriority.Loaded, () =>
         {
+            if (!IsVisible || cancellationGeneration !=
+                _scrollPositionKeeper.DayCancellationGeneration) return;
             var element = FindDescendants<FrameworkElement>(DayPanelEventItems)
                 .FirstOrDefault(candidate => candidate.DataContext is CalendarEntryItemViewModel entry
                     && entry.Id == entryId);
-            element?.BringIntoView();
+            if (element is null) return;
+            DayPanelScrollViewer.UpdateLayout();
+            var top = element.TranslatePoint(new Point(), DayPanelScrollViewer).Y;
+            if (top + element.ActualHeight <= 0)
+                DayPanelScrollViewer.ScrollToVerticalOffset(
+                    DayPanelScrollViewer.VerticalOffset + top);
+            else if (top >= DayPanelScrollViewer.ViewportHeight)
+                DayPanelScrollViewer.ScrollToVerticalOffset(
+                    DayPanelScrollViewer.VerticalOffset + top
+                    + Math.Min(element.ActualHeight, DayPanelScrollViewer.ViewportHeight)
+                    - DayPanelScrollViewer.ViewportHeight);
         });
+    }
 
     private static IEnumerable<T> FindDescendants<T>(DependencyObject root)
         where T : DependencyObject
