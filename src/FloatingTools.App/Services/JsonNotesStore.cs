@@ -12,6 +12,15 @@ public sealed class JsonNotesStore(string storagePath) : INotesStore
     private static readonly JsonSerializerOptions Options =
         new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
+    // Set when an existing file could not be read. Saving would replace notes this
+    // build does not understand (for example a block type from a newer version).
+    private volatile bool _writesBlocked;
+
+    /// <summary>
+    /// Loads the notes. A missing or blank file is an empty collection; an existing
+    /// file that cannot be read throws <see cref="NotesLoadException"/> and blocks
+    /// every later save from this store, so the original is never overwritten.
+    /// </summary>
     public async Task<NotesStorageState> LoadAsync(
         CancellationToken cancellationToken = default)
     {
@@ -39,7 +48,11 @@ public sealed class JsonNotesStore(string storagePath) : INotesStore
             or JsonException
             or NotSupportedException)
         {
-            return new NotesStorageState();
+            _writesBlocked = true;
+            throw new NotesLoadException(
+                "The notes file could not be read and was left unchanged.",
+                PreserveUnreadableCopy(),
+                exception);
         }
     }
 
@@ -48,6 +61,12 @@ public sealed class JsonNotesStore(string storagePath) : INotesStore
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(state);
+        if (_writesBlocked)
+        {
+            throw new InvalidOperationException(
+                "Notes cannot be saved because the existing notes file could not be read.");
+        }
+
         await _writeLock.WaitAsync(cancellationToken);
         var directory = Path.GetDirectoryName(storagePath);
         var temporaryPath = storagePath + ".tmp";
@@ -77,4 +96,28 @@ public sealed class JsonNotesStore(string storagePath) : INotesStore
         }
     }
 
+    // A recovery copy beside the original; the original itself is never moved.
+    private string? PreserveUnreadableCopy()
+    {
+        try
+        {
+            var directory = Path.GetDirectoryName(storagePath) ?? string.Empty;
+            var copyPath = Path.Combine(
+                directory,
+                $"{Path.GetFileNameWithoutExtension(storagePath)}.unreadable-{DateTime.Now:yyyyMMdd-HHmmss}{Path.GetExtension(storagePath)}");
+            if (!File.Exists(copyPath))
+            {
+                File.Copy(storagePath, copyPath, overwrite: false);
+            }
+
+            return copyPath;
+        }
+        catch (Exception exception) when (
+            exception is IOException
+            or UnauthorizedAccessException
+            or NotSupportedException)
+        {
+            return null;
+        }
+    }
 }

@@ -60,6 +60,13 @@ public static class NoteWordExporter
                         }
                         break;
 
+                    case FormulaNoteBlock formula:
+                        if (CreateFormulaParagraph(mainPart, formula, imageId++) is { } formulaParagraph)
+                        {
+                            body.Append(formulaParagraph);
+                        }
+                        break;
+
                     case LinkListNoteBlock links when links.Items.Count > 0:
                         var linkText = string.Join(Environment.NewLine, links.Items.Select(item => item.VisibleName));
                         foreach (var slice in EnumerateParagraphs(linkText))
@@ -187,24 +194,86 @@ public static class NoteWordExporter
         }
     }
 
+    // Formulas are rendered once at print resolution (export-only data, never stored);
+    // the LaTeX source travels as the picture's alt text. A formula that cannot render
+    // exports its source as readable monospace text instead.
+    private const double FormulaExportDpi = 300;
+
+    private static W.Paragraph? CreateFormulaParagraph(
+        MainDocumentPart mainPart,
+        FormulaNoteBlock formula,
+        uint imageId)
+    {
+        if (FormulaRendering.RenderBitmap(formula, FormulaExportDpi) is not { } bitmap)
+        {
+            return string.IsNullOrWhiteSpace(formula.Source) ? null : CreateFormulaSourceParagraph(formula.Source);
+        }
+
+        var imagePart = mainPart.AddImagePart(ImagePartType.Png);
+        using (var png = new MemoryStream())
+        {
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            encoder.Save(png);
+            png.Position = 0;
+            imagePart.FeedData(png);
+        }
+
+        var widthDips = bitmap.PixelWidth * 96d / bitmap.DpiX;
+        var heightDips = bitmap.PixelHeight * 96d / bitmap.DpiY;
+        var widthEmus = Math.Min(PrintableWidthEmus, Math.Max(1, (long)Math.Round(widthDips * EmusPerDip)));
+        var heightEmus = Math.Max(1, (long)Math.Round(widthEmus * heightDips / widthDips));
+        return new W.Paragraph(
+            new W.ParagraphProperties(
+                new W.BiDi { Val = false },
+                new W.SpacingBetweenLines { After = "120" },
+                new W.Justification { Val = W.JustificationValues.Center }),
+            new W.Run(CreateDrawing(
+                mainPart.GetIdOfPart(imagePart),
+                "Formula",
+                imageId,
+                widthEmus,
+                heightEmus,
+                formula.Source)));
+    }
+
+    private static W.Paragraph CreateFormulaSourceParagraph(string source)
+    {
+        var paragraph = new W.Paragraph(new W.ParagraphProperties(
+            new W.BiDi { Val = false },
+            new W.SpacingBetweenLines { After = "120" },
+            new W.Justification { Val = W.JustificationValues.Left }));
+        var run = new W.Run(CreateRunProperties(isRtl: false, fontSize: "20", fontFamily: "Consolas"));
+        var lines = source.Replace("\r\n", "\n").Split('\n');
+        for (var index = 0; index < lines.Length; index++)
+        {
+            if (index > 0) run.Append(new W.Break());
+            run.Append(CreateText(lines[index]));
+        }
+
+        paragraph.Append(run);
+        return paragraph;
+    }
+
     private static W.Drawing CreateDrawing(
         string relationshipId,
         string name,
         uint imageId,
         long widthEmus,
-        long heightEmus) =>
+        long heightEmus,
+        string? description = null) =>
         new(
             new DW.Inline(
                 new DW.Extent { Cx = widthEmus, Cy = heightEmus },
                 new DW.EffectExtent { LeftEdge = 0, TopEdge = 0, RightEdge = 0, BottomEdge = 0 },
-                new DW.DocProperties { Id = imageId, Name = name, Description = name },
+                new DW.DocProperties { Id = imageId, Name = name, Description = description ?? name },
                 new DW.NonVisualGraphicFrameDrawingProperties(
                     new A.GraphicFrameLocks { NoChangeAspect = true }),
                 new A.Graphic(
                     new A.GraphicData(
                         new PIC.Picture(
                             new PIC.NonVisualPictureProperties(
-                                new PIC.NonVisualDrawingProperties { Id = imageId, Name = name, Description = name },
+                                new PIC.NonVisualDrawingProperties { Id = imageId, Name = name, Description = description ?? name },
                                 new PIC.NonVisualPictureDrawingProperties()),
                             new PIC.BlipFill(
                                 new A.Blip

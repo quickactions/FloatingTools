@@ -137,11 +137,32 @@ public partial class NotesToolViewModel : ObservableObject
                 !string.IsNullOrWhiteSpace(block.Text))
         || note.Blocks.OfType<ImageNoteBlock>().Any(block =>
             !string.IsNullOrWhiteSpace(block.AssetFileName))
-        || note.Blocks.OfType<LinkListNoteBlock>().Any(block => block.Items.Count > 0));
+        || note.Blocks.OfType<LinkListNoteBlock>().Any(block => block.Items.Count > 0)
+        || note.Blocks.OfType<FormulaNoteBlock>().Any(block => !string.IsNullOrWhiteSpace(block.Source)));
+
+    /// <summary>
+    /// Set when the notes file exists but could not be read. Nothing is saved for the
+    /// rest of the session, so the unreadable file is never replaced.
+    /// </summary>
+    public NotesLoadException? LoadFailure { get; private set; }
+
+    public bool HasLoadFailure => LoadFailure is not null;
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
-        var state = await _store.LoadAsync(cancellationToken);
+        NotesStorageState state;
+        try
+        {
+            state = await _store.LoadAsync(cancellationToken);
+        }
+        catch (NotesLoadException exception)
+        {
+            LoadFailure = exception;
+            OnPropertyChanged(nameof(LoadFailure));
+            OnPropertyChanged(nameof(HasLoadFailure));
+            state = new NotesStorageState();
+        }
+
         foreach (var note in state.Notes)
         {
             InitializeImagePaths(note);
@@ -360,7 +381,187 @@ public partial class NotesToolViewModel : ObservableObject
 
     public void SelectImage(ImageNoteBlock? image)
     {
+        // One structural selection at a time: any image selection change, including
+        // "select nothing" after undo, redo, a note switch, or a page click, also
+        // leaves a selected formula.
+        SetSelectedFormula(null);
         _activeNoteEditor.SelectImage(image);
+    }
+
+    public FormulaNoteBlock? SelectedFormulaBlock { get; private set; }
+
+    public void SelectFormula(FormulaNoteBlock? formula)
+    {
+        if (formula is not null && !ActiveBlocks.Contains(formula)) return;
+        _activeNoteEditor.SelectImage(null);
+        SetSelectedFormula(formula);
+    }
+
+    private void SetSelectedFormula(FormulaNoteBlock? formula)
+    {
+        if (ReferenceEquals(SelectedFormulaBlock, formula)) return;
+        if (SelectedFormulaBlock is { } previous) previous.IsSelected = false;
+        SelectedFormulaBlock = formula;
+        if (formula is not null) formula.IsSelected = true;
+        OnPropertyChanged(nameof(SelectedFormulaBlock));
+    }
+
+    // The formula created by the latest insertion, until its first source is committed.
+    private (FormulaNoteBlock Block, ActiveNoteEditor.NoteUndoRecord Insertion)? _newFormula;
+
+    public bool IsNewFormula(FormulaNoteBlock formula) =>
+        _newFormula is { } pending && ReferenceEquals(pending.Block, formula);
+
+    /// <summary>Inserts an empty formula at an insertion-zone boundary and opens its editor.</summary>
+    public Task<FormulaNoteBlock?> InsertFormulaBeforeAsync(
+        NoteBlock? anchor,
+        CancellationToken cancellationToken = default) =>
+        CommitFormulaInsertionAsync(
+            note => _activeNoteEditor.InsertFormulaBeforeBlock(note, anchor, MaximumUndoOperationsPerNote),
+            cancellationToken);
+
+    /// <summary>Inserts an empty formula at a text caret or selection (split like an image paste).</summary>
+    public Task<FormulaNoteBlock?> InsertFormulaIntoTextAsync(
+        TextNoteBlock target,
+        int selectionStart,
+        int selectionLength,
+        CancellationToken cancellationToken = default) =>
+        CommitFormulaInsertionAsync(
+            note => _activeNoteEditor.InsertFormulaIntoText(
+                note, target, selectionStart, selectionLength, MaximumUndoOperationsPerNote),
+            cancellationToken);
+
+    private async Task<FormulaNoteBlock?> CommitFormulaInsertionAsync(
+        Func<NoteDocument, FormulaInsertionResult?> insert,
+        CancellationToken cancellationToken)
+    {
+        if (ActiveNote is not { } note || insert(note) is not { } result) return null;
+
+        _newFormula = (result.Block, result.InsertionRecord);
+        MarkNoteChanged(note, scheduleSave: false);
+        await SaveSnapshotAsync(cancellationToken);
+        await DeleteUnreferencedAssetsAsync(result.EvictedAssets, cancellationToken);
+        BeginFormulaEdit(result.Block);
+        return result.Block;
+    }
+
+    public void BeginFormulaEdit(FormulaNoteBlock formula)
+    {
+        if (!ActiveBlocks.Contains(formula)) return;
+        SelectImage(null);
+        formula.SourceDraft = formula.Source;
+        formula.IsEditing = true;
+    }
+
+    /// <summary>
+    /// Ends editing and keeps the draft. A changed existing formula is one undo step;
+    /// a new formula's first source belongs to its insertion step; a new formula left
+    /// empty is taken back without leaving any history.
+    /// </summary>
+    public async Task<bool> CommitFormulaEditAsync(
+        FormulaNoteBlock formula,
+        CancellationToken cancellationToken = default)
+    {
+        if (!formula.IsEditing) return false;
+        formula.IsEditing = false;
+        if (ActiveNote is not { } note || !note.Blocks.Contains(formula)) return false;
+
+        var source = formula.SourceDraft;
+        if (IsNewFormula(formula))
+        {
+            var insertion = _newFormula!.Value.Insertion;
+            _newFormula = null;
+            if (string.IsNullOrWhiteSpace(source))
+            {
+                await DiscardNewFormulaAsync(note, formula, insertion, cancellationToken);
+                return false;
+            }
+
+            if (_activeNoteEditor.CompleteInsertedFormula(note, formula, insertion, source) is not { } evicted)
+                evicted = _activeNoteEditor.SetFormulaSource(note, formula, source, MaximumUndoOperationsPerNote) ?? [];
+            await SaveFormulaChangeAsync(note, evicted, cancellationToken);
+            return true;
+        }
+
+        if (_activeNoteEditor.SetFormulaSource(note, formula, source, MaximumUndoOperationsPerNote)
+            is not { } evictedAssets)
+        {
+            return false;
+        }
+
+        await SaveFormulaChangeAsync(note, evictedAssets, cancellationToken);
+        return true;
+    }
+
+    /// <summary>Discards the draft; the committed source is untouched.</summary>
+    public async Task CancelFormulaEditAsync(
+        FormulaNoteBlock formula,
+        CancellationToken cancellationToken = default)
+    {
+        if (!formula.IsEditing) return;
+        formula.IsEditing = false;
+        formula.SourceDraft = formula.Source;
+        if (!IsNewFormula(formula)) return;
+
+        var insertion = _newFormula!.Value.Insertion;
+        _newFormula = null;
+        if (ActiveNote is { } note && note.Blocks.Contains(formula) && formula.Source.Length == 0)
+            await DiscardNewFormulaAsync(note, formula, insertion, cancellationToken);
+    }
+
+    private async Task DiscardNewFormulaAsync(
+        NoteDocument note,
+        FormulaNoteBlock formula,
+        ActiveNoteEditor.NoteUndoRecord insertion,
+        CancellationToken cancellationToken)
+    {
+        if (_activeNoteEditor.TryDiscardInsertion(
+                note, insertion, image => image.AssetPath = _imageStore.GetAbsolutePath(image.AssetFileName)))
+        {
+            OnPropertyChanged(nameof(ActiveBlocks));
+            SelectImage(null);
+            MarkNoteChanged(note, scheduleSave: false);
+            await SaveSnapshotAsync(cancellationToken);
+            return;
+        }
+
+        await DeleteFormulaAsync(formula, cancellationToken);
+    }
+
+    private async Task SaveFormulaChangeAsync(
+        NoteDocument note,
+        string[] evictedAssets,
+        CancellationToken cancellationToken)
+    {
+        MarkNoteChanged(note, scheduleSave: false);
+        await SaveSnapshotAsync(cancellationToken);
+        await DeleteUnreferencedAssetsAsync(evictedAssets, cancellationToken);
+    }
+
+    public async Task DeleteFormulaAsync(
+        FormulaNoteBlock formula,
+        CancellationToken cancellationToken = default)
+    {
+        if (ActiveNote is not { } note
+            || _activeNoteEditor.DeleteFormula(note, formula, MaximumUndoOperationsPerNote) is not { } evicted)
+        {
+            return;
+        }
+
+        if (IsNewFormula(formula)) _newFormula = null;
+        if (ReferenceEquals(SelectedFormulaBlock, formula)) SetSelectedFormula(null);
+        await SaveFormulaChangeAsync(note, evicted, cancellationToken);
+    }
+
+    /// <summary>Copies the formula's LaTeX source as plain text.</summary>
+    public void CopyFormula(FormulaNoteBlock formula) => _clipboardService.SetText(formula.Source);
+
+    public async Task CutFormulaAsync(
+        FormulaNoteBlock formula,
+        CancellationToken cancellationToken = default)
+    {
+        CopyFormula(formula);
+        await DeleteFormulaAsync(formula, cancellationToken);
     }
 
     public void CopyTextBlock(TextNoteBlock block) =>
@@ -763,6 +964,14 @@ public partial class NotesToolViewModel : ObservableObject
     {
         CancelDebounce();
         var previous = ActiveNote;
+        // An open formula editor never leaves its draft behind: its structural change
+        // is applied (synchronously, before the switch) and saved in the background.
+        if (previous is not null && !ReferenceEquals(previous, note))
+        {
+            foreach (var editing in previous.Blocks.OfType<FormulaNoteBlock>().Where(block => block.IsEditing).ToList())
+                _ = CommitFormulaEditAsync(editing);
+        }
+
         if (previous is not null)
         {
             previous.IsActive = false;
@@ -864,6 +1073,11 @@ public partial class NotesToolViewModel : ObservableObject
 
     private async Task SaveSnapshotAsync(CancellationToken cancellationToken = default)
     {
+        if (HasLoadFailure)
+        {
+            return;
+        }
+
         var persistedNotes = Notes.Where(ShouldPersist).ToList();
         var state = new NotesStorageState
         {
@@ -924,7 +1138,8 @@ public partial class NotesToolViewModel : ObservableObject
         || note.Blocks.OfType<TextNoteBlock>().Any(block =>
             !string.IsNullOrWhiteSpace(block.Text))
         || note.Blocks.OfType<ImageNoteBlock>().Any()
-        || note.Blocks.OfType<LinkListNoteBlock>().Any(block => block.Items.Count > 0);
+        || note.Blocks.OfType<LinkListNoteBlock>().Any(block => block.Items.Count > 0)
+        || note.Blocks.OfType<FormulaNoteBlock>().Any(block => !string.IsNullOrWhiteSpace(block.Source));
 
     private HashSet<string> GetReferencedAssetNames(NoteDocument? excludedNote = null) =>
         Notes.Where(note => !ReferenceEquals(note, excludedNote))

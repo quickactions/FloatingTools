@@ -127,6 +127,41 @@ detection.
 The package license is included verbatim at
 `licenses/Clipper2-BSL-1.0.txt`.
 
+## WPF-Math (XAML-Math) 2.1.0
+
+FloatingTools uses WPF-Math to render LaTeX formula blocks in Notes and in
+Notes exports. This pulls in two NuGet packages from the same upstream
+project:
+
+- `WpfMath` 2.1.0 (declared license: `MIT AND OFL-1.1`)
+- `XamlMath.Shared` 2.1.0 (a dependency of the package above; MIT)
+
+- Project: https://github.com/ForNeVeR/xaml-math
+- NuGet: https://www.nuget.org/packages/WpfMath/2.1.0
+- NuGet: https://www.nuget.org/packages/XamlMath.Shared/2.1.0
+- License: MIT
+- Copyright: (c) 2010 Alex Regueiro; (c) 2023 WPF-Math Contributors;
+  (c) 2023 XAML-Math Contributors
+
+The MIT license text is included at `licenses/WpfMath-MIT.txt`, copied
+verbatim from the upstream `LICENSE.md` at the commit the 2.1.0 packages were
+built from (`d6f576345998777dcf7ad112da1add9bd7ad9674`).
+
+### Fonts embedded in WPF-Math
+
+`WpfMath.dll` embeds these fonts as unmodified resources:
+
+- `cmex10.ttf`, `cmmi10.ttf`, `cmr10.ttf`, `cmsy10.ttf` (Computer Modern by
+  Donald E. Knuth), distributed under the Knuth License: unlimited copying
+  and redistribution without modification.
+- `jlm_msam10.ttf` (Copyright (c) 1997, 2009, American Mathematical Society,
+  with Reserved Font Names `eufb10`, `eufm10`, `msam10`, `msbm10`), licensed
+  under the SIL Open Font License, Version 1.1.
+
+FloatingTools neither modifies nor renames these fonts and does not sell them
+on their own. The package's font notices, including the full SIL Open Font
+License 1.1 text, are included verbatim at `licenses/WpfMath-FONT-LICENSES.txt`.
+
 ## Scope of this document
 
 This document covers every third-party NuGet package and native library that

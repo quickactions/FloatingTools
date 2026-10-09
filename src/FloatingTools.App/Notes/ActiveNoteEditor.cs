@@ -161,6 +161,12 @@ public sealed class ActiveNoteEditor
                 DisplayName = item.DisplayName
             }))
         },
+        FormulaNoteBlock formula => new FormulaNoteBlock
+        {
+            Id = formula.Id,
+            Source = formula.Source,
+            Syntax = formula.Syntax
+        },
         _ => throw new NotSupportedException(
             $"Unsupported note block type: {block.GetType().Name}")
     };
@@ -275,6 +281,25 @@ public sealed class ActiveNoteEditor
     {
         if (!TryGetOwner(target, out var owner) || !ReferenceEquals(owner, note)) return null;
 
+        var imageBlock = CreateImageBlock(image);
+        var (focusTarget, evictedAssets) = InsertBlockIntoText(
+            note, target, selectionStart, selectionLength, imageBlock, maximumUndoOperations);
+        return new ImageInsertionResult(note, imageBlock, focusTarget, evictedAssets);
+    }
+
+    /// <summary>
+    /// Inserts a structural block at a text caret or selection as one undoable step:
+    /// the selection is replaced, the text splits around the block, and a line break
+    /// at the split point is consumed so no blank line remains.
+    /// </summary>
+    private (TextNoteBlock FocusTarget, string[] EvictedAssets) InsertBlockIntoText(
+        NoteDocument note,
+        TextNoteBlock target,
+        int selectionStart,
+        int selectionLength,
+        NoteBlock block,
+        int maximumUndoOperations)
+    {
         var start = Math.Clamp(selectionStart, 0, target.Text.Length);
         var length = Math.Clamp(selectionLength, 0, target.Text.Length - start);
         var before = target.Text[..start];
@@ -303,7 +328,6 @@ public sealed class ActiveNoteEditor
                 consumedSplitBoundary = true;
             }
         }
-        var imageBlock = CreateImageBlock(image);
         var focusTarget = target;
         var index = note.Blocks.IndexOf(target);
         var evictedAssets = PushUndoSnapshot(note, maximumUndoOperations);
@@ -313,12 +337,12 @@ public sealed class ActiveNoteEditor
             if (before.Length == 0 && after.Length > 0)
             {
                 target.Text = after;
-                note.Blocks.Insert(index, imageBlock);
+                note.Blocks.Insert(index, block);
             }
             else
             {
                 target.Text = before;
-                note.Blocks.Insert(index + 1, imageBlock);
+                note.Blocks.Insert(index + 1, block);
                 // A nonempty suffix is document content, not an automatic editor.
                 if (after.Length > 0)
                 {
@@ -334,7 +358,7 @@ public sealed class ActiveNoteEditor
         }
         SealStructuralSnapshot(note);
 
-        return new ImageInsertionResult(note, imageBlock, focusTarget, evictedAssets);
+        return (focusTarget, evictedAssets);
     }
 
     public ImageInsertionResult? InsertImageAfterBlock(
@@ -368,16 +392,203 @@ public sealed class ActiveNoteEditor
         int maximumUndoOperations)
     {
         var imageBlock = CreateImageBlock(image);
+        var (focusTarget, evictedAssets) = InsertBlockAt(note, index, imageBlock, maximumUndoOperations);
+        return new ImageInsertionResult(note, imageBlock, focusTarget, evictedAssets);
+    }
+
+    private (TextNoteBlock FocusTarget, string[] EvictedAssets) InsertBlockAt(
+        NoteDocument note,
+        int index,
+        NoteBlock block,
+        int maximumUndoOperations)
+    {
         var evictedAssets = PushUndoSnapshot(note, maximumUndoOperations);
         using (SuppressChangeTracking())
         {
-            note.Blocks.Insert(index, imageBlock);
+            note.Blocks.Insert(index, block);
             EnsureTextBlock(note);
         }
 
         var focusTarget = note.Blocks.Skip(index + 1).OfType<TextNoteBlock>().FirstOrDefault()
             ?? note.Blocks.OfType<TextNoteBlock>().Last();
-        return new ImageInsertionResult(note, imageBlock, focusTarget, evictedAssets);
+        return (focusTarget, evictedAssets);
+    }
+
+    public FormulaInsertionResult? InsertFormulaIntoText(
+        NoteDocument note,
+        TextNoteBlock target,
+        int selectionStart,
+        int selectionLength,
+        int maximumUndoOperations)
+    {
+        if (!TryGetOwner(target, out var owner) || !ReferenceEquals(owner, note)) return null;
+
+        var formula = new FormulaNoteBlock();
+        var (_, evictedAssets) = InsertBlockIntoText(
+            note, target, selectionStart, selectionLength, formula, maximumUndoOperations);
+        return new FormulaInsertionResult(note, formula, _undoHistories[note.Id][^1], evictedAssets);
+    }
+
+    /// <summary>Inserts at an insertion-zone boundary: before <paramref name="anchor"/>, or at the end when null.</summary>
+    public FormulaInsertionResult? InsertFormulaBeforeBlock(
+        NoteDocument note,
+        NoteBlock? anchor,
+        int maximumUndoOperations)
+    {
+        var index = ResolveInsertionIndex(note, anchor);
+        if (index < 0) return null;
+
+        var formula = new FormulaNoteBlock();
+        var (_, evictedAssets) = InsertBlockAt(note, index, formula, maximumUndoOperations);
+        SealStructuralSnapshot(note);
+        return new FormulaInsertionResult(note, formula, _undoHistories[note.Id][^1], evictedAssets);
+    }
+
+    /// <summary>Commits an edited source as one undoable step; null when nothing changed.</summary>
+    public string[]? SetFormulaSource(
+        NoteDocument note,
+        FormulaNoteBlock formula,
+        string source,
+        int maximumUndoOperations)
+    {
+        if (!TryGetOwner(formula, out var owner) || !ReferenceEquals(owner, note)) return null;
+        if (string.Equals(formula.Source, source, StringComparison.Ordinal)) return null;
+
+        var evictedAssets = PushUndoSnapshot(note, maximumUndoOperations);
+        using (SuppressChangeTracking()) formula.Source = source;
+        SealStructuralSnapshot(note);
+        return evictedAssets;
+    }
+
+    /// <summary>
+    /// Gives a just-inserted formula its first source inside the insertion's undo step,
+    /// so one Undo removes the new formula and one Redo restores it with its source.
+    /// Null when other history was recorded since; commit it as a normal edit instead.
+    /// </summary>
+    public string[]? CompleteInsertedFormula(
+        NoteDocument note,
+        FormulaNoteBlock formula,
+        NoteUndoRecord insertion,
+        string source)
+    {
+        if (!TryGetOwner(formula, out var owner) || !ReferenceEquals(owner, note)
+            || !_undoHistories.TryGetValue(note.Id, out var history)
+            || history.Count == 0
+            || !ReferenceEquals(history[^1], insertion)
+            || insertion.ExpectedTextRevision != GetTextRevision(note))
+        {
+            return null;
+        }
+
+        using (SuppressChangeTracking()) formula.Source = source;
+        UndoHistoryChanged?.Invoke(this, EventArgs.Empty);
+        return [];
+    }
+
+    public string[]? DeleteFormula(
+        NoteDocument note,
+        FormulaNoteBlock formula,
+        int maximumUndoOperations)
+    {
+        if (!TryGetOwner(formula, out var owner) || !ReferenceEquals(owner, note)) return null;
+
+        var evictedAssets = PushUndoSnapshot(note, maximumUndoOperations);
+        using (SuppressChangeTracking()) note.Blocks.Remove(formula);
+        NormalizeActiveTextBlocks(note);
+        SealStructuralSnapshot(note);
+        return evictedAssets;
+    }
+
+    /// <summary>
+    /// Takes back a just-inserted block that never received content (a new formula
+    /// cancelled or committed empty): the document returns to exactly its state before
+    /// the insertion and no undo or redo step remains. False when anything else has
+    /// changed since the insertion; the caller then deletes the block normally.
+    /// </summary>
+    public bool TryDiscardInsertion(
+        NoteDocument note,
+        NoteUndoRecord insertion,
+        Action<ImageNoteBlock> initializeImage)
+    {
+        if (!_undoHistories.TryGetValue(note.Id, out var history)
+            || history.Count == 0
+            || !ReferenceEquals(history[^1], insertion)
+            || insertion.ExpectedTextRevision != GetTextRevision(note))
+        {
+            return false;
+        }
+
+        history.RemoveAt(history.Count - 1);
+        if (history.Count == 0) _undoHistories.Remove(note.Id);
+        ReconcileBlocks(note, insertion.Blocks, initializeImage);
+        _textRevisions[note.Id] = insertion.TextRevision;
+        UndoHistoryChanged?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
+    // Returns to a snapshot while keeping every surviving block instance, so the view
+    // keeps its block containers: a click that discarded an untouched insertion still
+    // reaches the block, text or image the user pressed.
+    private void ReconcileBlocks(
+        NoteDocument note,
+        IReadOnlyList<NoteBlock> snapshot,
+        Action<ImageNoteBlock> initializeImage)
+    {
+        var existing = note.Blocks.ToDictionary(block => block.Id);
+        using (SuppressChangeTracking())
+        {
+            var desired = new List<NoteBlock>(snapshot.Count);
+            foreach (var saved in snapshot)
+            {
+                if (existing.TryGetValue(saved.Id, out var current) && TryAdoptSnapshot(current, saved))
+                {
+                    desired.Add(current);
+                    continue;
+                }
+
+                var clone = CloneBlock(saved);
+                if (clone is ImageNoteBlock image) initializeImage(image);
+                desired.Add(clone);
+            }
+
+            for (var index = 0; index < desired.Count; index++)
+            {
+                var at = note.Blocks.IndexOf(desired[index]);
+                if (at == index) continue;
+                if (at > index) note.Blocks.Move(at, index);
+                else note.Blocks.Insert(index, desired[index]);
+            }
+
+            while (note.Blocks.Count > desired.Count) note.Blocks.RemoveAt(note.Blocks.Count - 1);
+            NormalizeTextBlocksCore(note);
+        }
+    }
+
+    private static bool TryAdoptSnapshot(NoteBlock current, NoteBlock saved)
+    {
+        switch (current, saved)
+        {
+            case (TextNoteBlock text, TextNoteBlock savedText):
+                text.Text = savedText.Text;
+                text.PreserveBoundaryBefore = savedText.PreserveBoundaryBefore;
+                AutomaticPlaceholders.Remove(text);
+                if (AutomaticPlaceholders.TryGetValue(savedText, out _)) AutomaticPlaceholders.Add(text, new object());
+                return true;
+            case (FormulaNoteBlock formula, FormulaNoteBlock savedFormula) when !formula.IsEditing:
+                formula.Source = savedFormula.Source;
+                formula.Syntax = savedFormula.Syntax;
+                return true;
+            case (ImageNoteBlock image, ImageNoteBlock savedImage)
+                when string.Equals(image.AssetFileName, savedImage.AssetFileName, StringComparison.Ordinal):
+                image.DisplayWidth = savedImage.DisplayWidth;
+                image.Title = savedImage.Title;
+                return true;
+            case (LinkListNoteBlock links, LinkListNoteBlock savedLinks):
+                return links.Items.Select(item => (item.Id, item.Url, item.DisplayName))
+                    .SequenceEqual(savedLinks.Items.Select(item => (item.Id, item.Url, item.DisplayName)));
+            default:
+                return false;
+        }
     }
 
     public ImageDeletionResult? DeleteImage(
@@ -852,6 +1063,12 @@ public sealed class ActiveNoteEditor
                 or nameof(ImageNoteBlock.IsRenamingTitle)
                 or nameof(ImageNoteBlock.TitleDraft)) return;
 
+        if (block is FormulaNoteBlock
+            && e.PropertyName is nameof(FormulaNoteBlock.IsSelected)
+                or nameof(FormulaNoteBlock.IsEditing)
+                or nameof(FormulaNoteBlock.SourceDraft)
+                or nameof(FormulaNoteBlock.IsLatex)) return;
+
         NoteMutated?.Invoke(note);
     }
 
@@ -889,6 +1106,11 @@ public sealed record ImageInsertionResult(
     TextNoteBlock FocusTarget,
     string[] EvictedAssets);
 public sealed record ImageDeletionResult(string AssetFileName, string[] EvictedAssets);
+public sealed record FormulaInsertionResult(
+    NoteDocument Note,
+    FormulaNoteBlock Block,
+    ActiveNoteEditor.NoteUndoRecord InsertionRecord,
+    string[] EvictedAssets);
 public sealed record ImageResizeCommitResult(string[] EvictedAssets);
 public sealed record LinkListBlockInsertionResult(
     NoteDocument Note,

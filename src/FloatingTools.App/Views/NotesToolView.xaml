@@ -243,6 +243,9 @@
             <MenuItem Header="Add link block"
                       Style="{StaticResource NotesActionMenuItemStyle}"
                       Click="InsertionAddLinkListMenuItem_OnClick" />
+            <MenuItem Header="Insert formula"
+                      Style="{StaticResource NotesActionMenuItemStyle}"
+                      Click="InsertionInsertFormulaMenuItem_OnClick" />
             <MenuItem Header="Capture image"
                       Style="{StaticResource NotesActionMenuItemStyle}"
                       Click="InsertionCaptureImageMenuItem_OnClick" />
@@ -331,6 +334,9 @@
                                       Tag="BlockAction"
                                       Style="{StaticResource NotesActionMenuItemStyle}"
                                       Click="TextBlockDeleteMenuItem_OnClick" />
+                            <MenuItem Header="Insert formula"
+                                      Style="{StaticResource NotesActionMenuItemStyle}"
+                                      Click="TextBlockInsertFormulaMenuItem_OnClick" />
                             <MenuItem Header="Capture image"
                                       Style="{StaticResource NotesActionMenuItemStyle}"
                                       Click="TextBlockCaptureImageMenuItem_OnClick" />
@@ -350,6 +356,153 @@
                     ClampBoundsElement="{Binding NotesContentSurfaceElement, RelativeSource={RelativeSource AncestorType={x:Type views:NotesToolView}}}"
                     PopupHost="{Binding NotesPopupHostElement, RelativeSource={RelativeSource AncestorType={x:Type views:NotesToolView}}}" />
             </StackPanel>
+        </DataTemplate>
+
+        <!-- A formula block. Its source is the content; the drawing is derived. Formula
+             surfaces are always left-to-right, inside Hebrew notes too. -->
+        <DataTemplate DataType="{x:Type models:FormulaNoteBlock}">
+            <StackPanel>
+                <Border x:Name="InsertionZone"
+                        Style="{StaticResource NotesIntermediateInsertionZoneStyle}"
+                        Tag="{Binding}" />
+                <Grid x:Name="FormulaBlockSurface"
+                      FlowDirection="LeftToRight"
+                      Margin="16,3,16,3"
+                      MouseLeftButtonDown="FormulaBlock_OnMouseLeftButtonDown"
+                      MouseRightButtonDown="FormulaBlock_OnMouseRightButtonDown">
+                    <Grid.ContextMenu>
+                        <ContextMenu Style="{StaticResource NotesContextMenuStyle}"
+                                     DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                            <MenuItem Header="Edit formula" Style="{StaticResource NotesActionMenuItemStyle}"
+                                      Click="FormulaEditMenuItem_OnClick" />
+                            <MenuItem Header="Copy" Style="{StaticResource NotesActionMenuItemStyle}"
+                                      Click="FormulaCopyMenuItem_OnClick" />
+                            <MenuItem Header="Cut" Style="{StaticResource NotesActionMenuItemStyle}"
+                                      Click="FormulaCutMenuItem_OnClick" />
+                            <MenuItem Header="Delete" Style="{StaticResource NotesActionMenuItemStyle}"
+                                      Click="FormulaDeleteMenuItem_OnClick" />
+                        </ContextMenu>
+                    </Grid.ContextMenu>
+
+                    <!-- Display: the rendered formula, centered; a wide formula scrolls
+                         horizontally inside its own block, never the page. -->
+                    <Border x:Name="FormulaDisplay"
+                            HorizontalAlignment="Center"
+                            Padding="6,4"
+                            BorderThickness="1"
+                            BorderBrush="Transparent"
+                            CornerRadius="{StaticResource FloatingToolsRadiusSmall}"
+                            Background="Transparent"
+                            AutomationProperties.Name="{Binding Source, StringFormat='Formula: {0}'}"
+                            AutomationProperties.HelpText="{Binding RenderMessage, ElementName=FormulaDisplayView}">
+                        <ScrollViewer x:Name="FormulaScroller"
+                                      HorizontalScrollBarVisibility="Auto"
+                                      VerticalScrollBarVisibility="Disabled"
+                                      Focusable="False">
+                            <Grid>
+                                <controls:FormulaView x:Name="FormulaDisplayView"
+                                                      Source="{Binding Source}"
+                                                      Syntax="{Binding Syntax}"
+                                                      Foreground="{StaticResource NotesPaperInk}"
+                                                      HorizontalAlignment="Center"
+                                                      Margin="0,2" />
+                                <!-- Unrenderable source stays visible exactly as written. -->
+                                <StackPanel x:Name="FormulaSourceFallback"
+                                            Orientation="Horizontal"
+                                            Visibility="Collapsed">
+                                    <TextBlock Text="&#xE7BA;"
+                                               FontFamily="Segoe MDL2 Assets"
+                                               FontSize="12"
+                                               Margin="0,1,6,0"
+                                               VerticalAlignment="Top"
+                                               Foreground="{DynamicResource FloatingToolsBrushStatusWarning}"
+                                               ToolTip="{Binding RenderMessage, ElementName=FormulaDisplayView}" />
+                                    <TextBlock x:Name="FormulaSourceText"
+                                               Text="{Binding Source}"
+                                               FontFamily="{StaticResource FloatingToolsFontFamilyCode}"
+                                               FontSize="13"
+                                               Foreground="{StaticResource NotesPaperInk}"
+                                               TextWrapping="NoWrap" />
+                                </StackPanel>
+                            </Grid>
+                        </ScrollViewer>
+                    </Border>
+
+                    <!-- Edit: a draft source editor with a live preview below it, one centered
+                         column no wider than 320 that clamps to narrow hosts. -->
+                    <StackPanel x:Name="FormulaEditor" Visibility="Collapsed"
+                                HorizontalAlignment="Center" MaxWidth="320"
+                                Width="{Binding ActualWidth, ElementName=FormulaBlockSurface}">
+                        <TextBox x:Name="FormulaSourceEditor"
+                                 Style="{StaticResource FloatingToolsInputBaseStyle}"
+                                 Text="{Binding SourceDraft, UpdateSourceTrigger=PropertyChanged}"
+                                 FontFamily="{StaticResource FloatingToolsFontFamilyCode}"
+                                 FontSize="13"
+                                 FlowDirection="LeftToRight"
+                                 TextAlignment="Left"
+                                 AcceptsReturn="True"
+                                 AcceptsTab="False"
+                                 TextWrapping="Wrap"
+                                 Height="Auto"
+                                 MinHeight="28"
+                                 VerticalContentAlignment="Top"
+                                 VerticalScrollBarVisibility="Disabled"
+                                 textHistory:GroupedTextHistory.IsEnabled="True"
+                                 AutomationProperties.Name="Formula source (LaTeX)"
+                                 AutomationProperties.HelpText="{Binding RenderMessage, ElementName=FormulaPreviewView}"
+                                 PreviewKeyDown="FormulaSourceEditor_OnPreviewKeyDown"
+                                 LostKeyboardFocus="FormulaSourceEditor_OnLostKeyboardFocus"
+                                 Loaded="FormulaSourceEditor_OnLoaded"
+                                 IsVisibleChanged="FormulaSourceEditor_OnIsVisibleChanged" />
+                        <ScrollViewer x:Name="FormulaPreviewScroller"
+                                      HorizontalScrollBarVisibility="Auto"
+                                      VerticalScrollBarVisibility="Disabled"
+                                      Focusable="False"
+                                      Margin="0,6,0,0">
+                            <controls:FormulaView x:Name="FormulaPreviewView"
+                                                  Source="{Binding SourceDraft}"
+                                                  Syntax="{Binding Syntax}"
+                                                  Foreground="{StaticResource NotesPaperInk}"
+                                                  KeepsLastRendered="True"
+                                                  HorizontalAlignment="Center"
+                                                  Margin="0,2" />
+                        </ScrollViewer>
+                        <TextBlock x:Name="FormulaEditorMessage"
+                                   Text="{Binding RenderMessage, ElementName=FormulaPreviewView}"
+                                   FontSize="11"
+                                   Margin="0,2,0,0"
+                                   HorizontalAlignment="Center"
+                                   Foreground="{DynamicResource FloatingToolsBrushStatusWarning}"
+                                   Visibility="Collapsed" />
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding HasRenderError, ElementName=FormulaDisplayView}" Value="True">
+                    <Setter TargetName="FormulaSourceFallback" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <!-- A formula with no source still has a visible, selectable surface. -->
+                <DataTrigger Binding="{Binding Source}" Value="">
+                    <Setter TargetName="FormulaSourceFallback" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="FormulaSourceText" Property="Text" Value="Empty formula" />
+                    <Setter TargetName="FormulaSourceText" Property="Opacity" Value="0.55" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                    <Setter TargetName="FormulaDisplay"
+                            Property="BorderBrush"
+                            Value="{DynamicResource FloatingToolsBrushSelection}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding HasRenderError, ElementName=FormulaPreviewView}" Value="True">
+                    <Setter TargetName="FormulaEditorMessage" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsShowingStale, ElementName=FormulaPreviewView}" Value="True">
+                    <Setter TargetName="FormulaPreviewView" Property="Opacity" Value="0.35" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsEditing}" Value="True">
+                    <Setter TargetName="FormulaDisplay" Property="Visibility" Value="Collapsed" />
+                    <Setter TargetName="FormulaEditor" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
         </DataTemplate>
 
         <DataTemplate DataType="{x:Type models:ImageNoteBlock}">
@@ -623,6 +776,18 @@
                        FontSize="11"
                        VerticalAlignment="Center"
                        Visibility="{Binding IsTemporary, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            <!-- The notes file could not be read: it was left unchanged and nothing is saved. -->
+            <TextBlock x:Name="NotesLoadFailureNotice"
+                       Grid.Column="1"
+                       Text="Notes couldn't be opened. Changes won't be saved."
+                       ToolTip="{Binding LoadFailure.PreservedCopyPath, StringFormat='Your notes file was left unchanged. A copy was kept at {0}', TargetNullValue='Your notes file was left unchanged.'}"
+                       AutomationProperties.Name="Notes couldn't be opened. Your notes file was left unchanged and changes won't be saved."
+                       Margin="8,0"
+                       Foreground="{DynamicResource FloatingToolsBrushStatusWarning}"
+                       FontSize="11"
+                       TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center"
+                       Visibility="{Binding HasLoadFailure, Converter={StaticResource BooleanToVisibilityConverter}}" />
             <Button Grid.Column="2"
                     Style="{StaticResource NotesTextActionStyle}"
                     Command="{Binding KeepTemporaryNoteCommand}"

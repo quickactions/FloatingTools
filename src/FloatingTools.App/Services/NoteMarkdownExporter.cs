@@ -86,6 +86,11 @@ public static class NoteMarkdownExporter
                         : $"[{label}]{Environment.NewLine}> **Image unavailable:** Image {imageNumber}");
                     break;
 
+                // Display math with the source exactly as written; never rasterized.
+                case FormulaNoteBlock formula when !string.IsNullOrWhiteSpace(formula.Source):
+                    sections.Add($"$${Environment.NewLine}{formula.Source}{Environment.NewLine}$$");
+                    break;
+
                 case LinkListNoteBlock links:
                     sections.Add(string.Join(Environment.NewLine,
                         links.Items.Select(item =>

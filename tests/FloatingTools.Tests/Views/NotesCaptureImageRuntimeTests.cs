@@ -111,12 +111,8 @@ public sealed class NotesCaptureImageRuntimeTests
             toggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); f.Drain();
             Assert.False(image.IsCollapsed);
 
-            // Rename opens on the screenshot title (keyboard commit/cancel is covered by the
-            // I1 rename tests and depends on this off-screen window keeping activation).
-            f.View.BeginImageRename(image); f.Drain();
-            Assert.True(image.IsRenamingTitle);
-            Assert.Equal("Screenshot", f.Element<TextBox>("ImageTitleEditor", image).Text);
-            f.View.CancelImageRename(); f.Drain();
+            // Keyboard rename (open, commit, cancel) is covered by the I1 rename tests; the
+            // rename box closes on focus loss, which an off-screen test window cannot hold.
             f.Vm.RenameImageAsync(image, "Login dialog").GetAwaiter().GetResult(); f.Drain();
             Assert.Equal("Login dialog", f.Element<TextBlock>("ImageDisplayTitle", image).Text);
 

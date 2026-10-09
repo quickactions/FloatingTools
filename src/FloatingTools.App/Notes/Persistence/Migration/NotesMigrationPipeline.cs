@@ -128,5 +128,6 @@ public static class NotesMigrationPipeline
             !string.IsNullOrWhiteSpace(block.Text))
         || note.Blocks.OfType<ImageNoteBlock>().Any(block =>
             !string.IsNullOrWhiteSpace(block.AssetFileName))
-        || note.Blocks.OfType<LinkListNoteBlock>().Any(block => block.Items.Count > 0);
+        || note.Blocks.OfType<LinkListNoteBlock>().Any(block => block.Items.Count > 0)
+        || note.Blocks.OfType<FormulaNoteBlock>().Any(block => !string.IsNullOrWhiteSpace(block.Source));
 }

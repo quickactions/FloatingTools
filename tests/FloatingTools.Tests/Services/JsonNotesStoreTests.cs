@@ -42,16 +42,46 @@ public sealed class JsonNotesStoreTests : IDisposable
 
     [Theory]
     [InlineData("")]
-    [InlineData("{ broken json")]
-    public async Task EmptyOrMalformedFile_ReturnsEmptyState(string content)
+    [InlineData("  \r\n ")]
+    public async Task BlankFile_IsALegitimateEmptyCollection(string content)
     {
         Directory.CreateDirectory(_directory);
         var path = Path.Combine(_directory, "notes.json");
         await File.WriteAllTextAsync(path, content);
 
-        var state = await new JsonNotesStore(path).LoadAsync();
+        var store = new JsonNotesStore(path);
+        var state = await store.LoadAsync();
 
         Assert.Empty(state.Notes);
+        await store.SaveAsync(new NotesStorageState());
+    }
+
+    public static TheoryData<string> UnreadableFiles => new()
+    {
+        "{ broken json",
+        // A block type from a newer build (or any type this build does not know).
+        """{"notes":[{"id":"6f1c2c8e-8c39-4d43-9a3e-1b1c2d3e4f50","title":"Kept","blocks":[{"$type":"futureBlock","id":"0b9c4a52-5a1e-4f0a-9d2b-3c4d5e6f7a80","payload":"x"}]}]}""",
+    };
+
+    [Theory]
+    [MemberData(nameof(UnreadableFiles))]
+    public async Task UnreadableFile_FailsLoudlyKeepsOriginalAndBlocksSaves(string content)
+    {
+        Directory.CreateDirectory(_directory);
+        var path = Path.Combine(_directory, "notes.json");
+        await File.WriteAllTextAsync(path, content);
+        var original = await File.ReadAllBytesAsync(path);
+        var store = new JsonNotesStore(path);
+
+        var failure = await Assert.ThrowsAsync<NotesLoadException>(() => store.LoadAsync());
+
+        Assert.Equal(original, await File.ReadAllBytesAsync(path));
+        Assert.NotNull(failure.PreservedCopyPath);
+        Assert.NotEqual(path, failure.PreservedCopyPath);
+        Assert.Equal(original, await File.ReadAllBytesAsync(failure.PreservedCopyPath!));
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => store.SaveAsync(new NotesStorageState()));
+        Assert.Equal(original, await File.ReadAllBytesAsync(path));
     }
 
     [Fact]

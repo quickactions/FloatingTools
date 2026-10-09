@@ -163,7 +163,7 @@ public sealed class NotesToolViewContractTests
         var insertionHeaders = insertionMenu.Descendants(presentation + "MenuItem")
             .Select(item => (string?)item.Attribute("Header") ?? string.Empty)
             .ToArray();
-        Assert.Equal(["Add text block", "Add link block", "Capture image"], insertionHeaders);
+        Assert.Equal(["Add text block", "Add link block", "Insert formula", "Capture image"], insertionHeaders);
         Assert.DoesNotContain("Make link", document.ToString());
         Assert.DoesNotContain("ConfirmTextLinkEditorAsync", code);
     }

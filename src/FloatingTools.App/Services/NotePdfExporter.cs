@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using FloatingTools.App.Models;
+using FloatingTools.App.Notes;
 using PdfSharp;
 using PdfSharp.Drawing;
 using PdfSharp.Fonts;
@@ -71,6 +72,17 @@ public static class NotePdfExporter
                     {
                         hadImageError = true;
                         DrawImagePlaceholder(document, ref context);
+                    }
+                    break;
+
+                case FormulaNoteBlock formula:
+                    EnsureBlockSpacing(document, ref context);
+                    if (!TryDrawFormula(document, ref context, formula)
+                        && !string.IsNullOrWhiteSpace(formula.Source))
+                    {
+                        // A formula that cannot render keeps its source readable.
+                        using var source = RenderText(formula.Source, context.ContentWidth, BodyFontSize, FormulaSourceTypeface);
+                        DrawBitmapAcrossPages(document, ref context, source.Bitmap, source.PointHeight);
                     }
                     break;
 
@@ -230,6 +242,35 @@ public static class NotePdfExporter
             new XRect(PageMargin, context.CursorY, context.ContentWidth, height),
             XStringFormats.CenterLeft);
         context.CursorY += height;
+    }
+
+    private const double FormulaExportDpi = 300;
+    private static readonly Typeface FormulaSourceTypeface = new("Consolas");
+
+    // A print-resolution bitmap of the formula, centered, at its on-screen size
+    // (scaled down only to fit the page). Export-only; never stored in the note.
+    private static bool TryDrawFormula(
+        PdfDocument document,
+        ref PageContext context,
+        FormulaNoteBlock formula)
+    {
+        if (FormulaRendering.RenderBitmap(formula, FormulaExportDpi) is not { } bitmap) return false;
+
+        using var image = XImage.FromBitmapSource(bitmap);
+        var width = bitmap.PixelWidth * 72d / bitmap.DpiX;
+        var height = bitmap.PixelHeight * 72d / bitmap.DpiY;
+        var scale = Math.Min(1, Math.Min(context.ContentWidth / width, (context.Bottom - PageMargin) / height));
+        width *= scale;
+        height *= scale;
+        if (context.CursorY + height > context.Bottom)
+        {
+            context.Dispose();
+            context = AddPage(document);
+        }
+
+        context.Graphics.DrawImage(image, CenterImageX(context.ContentWidth, width), context.CursorY, width, height);
+        context.CursorY += height;
+        return true;
     }
 
     private static RenderedText RenderText(

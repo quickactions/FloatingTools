@@ -85,6 +85,8 @@ public partial class NotesToolView : UserControl
 
     private void OnNotesPreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
+        if (OpenFormulaFromRepeatPress(e) || CommitEditingFormulaOnPress(e)) return;
+
         var owner = PressOwner(e.OriginalSource as DependencyObject);
         IsRepeatPressGenuine = e.ClickCount <= 1
             || (!_scrolledSinceLastPress && ReferenceEquals(owner, _lastPressOwner));
@@ -95,7 +97,110 @@ public partial class NotesToolView : UserControl
     private static object? PressOwner(DependencyObject? source) =>
         (object?)FindAncestor<TextBoxBase>(source)
         ?? (object?)FindDataContext<ImageNoteBlock>(source)
+        ?? (object?)FindDataContext<FormulaNoteBlock>(source)
         ?? source;
+
+    // The formula a press landed on while closing another formula's editor. Closing an
+    // editor can move the blocks below it, so the second press of that double-click may
+    // arrive over different content; it still belongs to this formula.
+    private FormulaNoteBlock? _formulaPressedWhileClosingEditor;
+
+    private bool OpenFormulaFromRepeatPress(MouseButtonEventArgs e)
+    {
+        var formula = _formulaPressedWhileClosingEditor;
+        _formulaPressedWhileClosingEditor = null;
+        if (formula is null
+            || e is not { ChangedButton: MouseButton.Left, ClickCount: 2 }
+            || DataContext is not NotesToolViewModel viewModel
+            || !viewModel.ActiveBlocks.Contains(formula)
+            || formula.IsEditing)
+        {
+            return false;
+        }
+
+        e.Handled = true;
+        _lastPressOwner = formula;
+        _scrolledSinceLastPress = false;
+        IsRepeatPressGenuine = true;
+        viewModel.BeginFormulaEdit(formula);
+        return true;
+    }
+
+    /// <summary>
+    /// Any press in Notes outside the editing formula's source editor (or that editor's
+    /// context menu) commits it first; the press then continues to what was clicked.
+    /// Leaving the app is not a press here, so the draft stays open.
+    /// </summary>
+    private bool CommitEditingFormulaOnPress(MouseButtonEventArgs e)
+    {
+        var source = e.OriginalSource as DependencyObject;
+        if (DataContext is not NotesToolViewModel viewModel
+            || viewModel.ActiveBlocks.OfType<FormulaNoteBlock>().FirstOrDefault(block => block.IsEditing) is not { } editing
+            || FindAncestor<TextBox>(source) is { Name: "FormulaSourceEditor" } pressedEditor
+                && ReferenceEquals(pressedEditor.DataContext, editing)
+            || source is not null && IsWithinContextMenu(source))
+        {
+            return false;
+        }
+
+        var target = FindDataContext<FormulaNoteBlock>(source);
+        var pressedText = FindAncestor<TextBox>(source) is { DataContext: TextNoteBlock text } textEditor
+            ? new PressedText(text, text.Text, textEditor.GetCharacterIndexFromPoint(e.GetPosition(textEditor), true),
+                PreviousTextBlock(viewModel, text))
+            : null;
+        var editorHadFocus = FindDescendants<FrameworkElement>(NoteBlocksItemsControl).OfType<TextBox>()
+            .Any(box => box is { Name: "FormulaSourceEditor", IsKeyboardFocusWithin: true }
+                && ReferenceEquals(box.DataContext, editing));
+
+        // The model changes synchronously (the save completes later), so the rest of this
+        // press already sees the committed or discarded formula.
+        _ = viewModel.CommitFormulaEditAsync(editing);
+        if (e.ChangedButton == MouseButton.Left && target is not null) _formulaPressedWhileClosingEditor = target;
+
+        if (pressedText is not null && !viewModel.ActiveBlocks.Contains(pressedText.Block)
+            && FocusAbsorbedText(viewModel, pressedText))
+        {
+            e.Handled = true;
+            return true;
+        }
+
+        // The closed editor may still hold keyboard focus; Notes takes it unless the
+        // pressed element takes it itself.
+        if (editorHadFocus) Focus();
+        return false;
+    }
+
+    private sealed record PressedText(TextNoteBlock Block, string Text, int CaretIndex, TextNoteBlock? Previous);
+
+    private static TextNoteBlock? PreviousTextBlock(NotesToolViewModel viewModel, TextNoteBlock block)
+    {
+        var blocks = viewModel.ActiveBlocks;
+        for (var index = blocks.IndexOf(block) - 1; index >= 0; index--)
+        {
+            if (blocks[index] is TextNoteBlock previous) return previous;
+        }
+
+        return null;
+    }
+
+    // Discarding an empty formula that split a text block joins the halves again. A
+    // press on the second half then places the caret at the same text in the joined block.
+    private bool FocusAbsorbedText(NotesToolViewModel viewModel, PressedText pressed)
+    {
+        if (pressed.Previous is not { } joined
+            || !viewModel.ActiveBlocks.Contains(joined)
+            || !joined.Text.EndsWith(pressed.Text, StringComparison.Ordinal)
+            || FindDescendants<FrameworkElement>(NoteBlocksItemsControl).OfType<TextBox>()
+                .FirstOrDefault(box => box.Name == "TextBlockEditor" && ReferenceEquals(box.DataContext, joined))
+                is not { } editor)
+        {
+            return false;
+        }
+
+        var offset = joined.Text.Length - pressed.Text.Length;
+        FocusTextEditor(editor, offset + (pressed.CaretIndex < 0 ? pressed.Text.Length : pressed.CaretIndex));
+        return true;
+    }
 
     internal void CaptureDockTransitionScroll()
     {
@@ -211,7 +316,19 @@ public partial class NotesToolView : UserControl
                 return;
             }
         }
-        if (focusedTextBox is TextBox { Name: "ImageTitleEditor" }) return;
+        if (focusedTextBox is TextBox { Name: "ImageTitleEditor" or "FormulaSourceEditor" }) return;
+
+        // A selected formula is a structural block, like a selected image.
+        if (focusedTextBox is null && viewModel.SelectedFormulaBlock is not null)
+        {
+            var handled = HandleSelectedFormulaKeyAsync(e.Key, Keyboard.Modifiers);
+            if (!handled.IsCompleted || handled.Result)
+            {
+                e.Handled = true; // claimed before any save awaits
+                await handled;
+                return;
+            }
+        }
 
         if (e.Key == Key.C
             && Keyboard.Modifiers == ModifierKeys.Control
@@ -375,6 +492,7 @@ public partial class NotesToolView : UserControl
             || FindAncestor<ScrollBar>(source) is not null
             || FindDataContext<ImageNoteBlock>(source) is not null
             || FindDataContext<LinkListNoteBlock>(source) is not null
+            || FindDataContext<FormulaNoteBlock>(source) is not null
             || DataContext is not NotesToolViewModel viewModel)
         {
             return;
@@ -628,6 +746,243 @@ public partial class NotesToolView : UserControl
 
         FocusTextBlock(await viewModel.InsertTextBlockBeforeAsync(zone.Tag as NoteBlock));
     }
+
+    private async void InsertionInsertFormulaMenuItem_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (GetInsertionZone(sender) is not { } zone || DataContext is not NotesToolViewModel viewModel) return;
+        await viewModel.InsertFormulaBeforeAsync(zone.Tag as NoteBlock);
+    }
+
+    private async void TextBlockInsertFormulaMenuItem_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (GetContextTextBox(sender) is not { DataContext: TextNoteBlock block } textBox
+            || DataContext is not NotesToolViewModel viewModel)
+        {
+            return;
+        }
+
+        await viewModel.InsertFormulaIntoTextAsync(block, textBox.SelectionStart, textBox.SelectionLength);
+    }
+
+    // A click selects the formula with Notes focused (Delete, Cut, Copy, Enter, F2 and
+    // Ctrl+Z act on it); a genuine double-click opens its source editor.
+    private void FormulaBlock_OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        var source = e.OriginalSource as DependencyObject;
+        if (FindAncestor<TextBoxBase>(source) is not null
+            || FindAncestor<ScrollBar>(source) is not null
+            || DataContext is not NotesToolViewModel viewModel
+            || FindDataContext<FormulaNoteBlock>(source) is not { IsEditing: false } formula)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        if (e.ClickCount == 2 && IsRepeatPressGenuine)
+        {
+            viewModel.BeginFormulaEdit(formula);
+            return;
+        }
+
+        viewModel.SelectFormula(formula);
+        Focus();
+    }
+
+    private void FormulaBlock_OnMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        var source = e.OriginalSource as DependencyObject;
+        if (FindAncestor<TextBoxBase>(source) is not null
+            || DataContext is not NotesToolViewModel viewModel
+            || FindDataContext<FormulaNoteBlock>(source) is not { IsEditing: false } formula)
+        {
+            return;
+        }
+
+        viewModel.SelectFormula(formula);
+        Focus();
+    }
+
+    private void FormulaEditMenuItem_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is NotesToolViewModel viewModel && GetContextFormula(sender) is { } formula)
+            viewModel.BeginFormulaEdit(formula);
+    }
+
+    private void FormulaCopyMenuItem_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is NotesToolViewModel viewModel && GetContextFormula(sender) is { } formula)
+            viewModel.CopyFormula(formula);
+    }
+
+    private async void FormulaCutMenuItem_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not NotesToolViewModel viewModel || GetContextFormula(sender) is not { } formula) return;
+        Focus();
+        await viewModel.CutFormulaAsync(formula);
+    }
+
+    private async void FormulaDeleteMenuItem_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not NotesToolViewModel viewModel || GetContextFormula(sender) is not { } formula) return;
+        Focus();
+        await viewModel.DeleteFormulaAsync(formula);
+    }
+
+    private static FormulaNoteBlock? GetContextFormula(object sender) =>
+        (sender as MenuItem)?.DataContext as FormulaNoteBlock;
+
+    // Enter and Ctrl+Enter commit, Shift+Enter is a new line, Esc cancels the draft.
+    private async void FormulaSourceEditor_OnPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (sender is not TextBox { DataContext: FormulaNoteBlock formula }
+            || DataContext is not NotesToolViewModel viewModel)
+        {
+            return;
+        }
+
+        if (ResolveFormulaEditorKey(e.Key, Keyboard.Modifiers) == FormulaEditorKeyAction.None) return;
+        e.Handled = true;
+        await HandleFormulaEditorKeyAsync(viewModel, formula, e.Key, Keyboard.Modifiers);
+    }
+
+    /// <summary>
+    /// Enter/F2 edit, Delete/Backspace delete, Ctrl+C copies the source, Ctrl+X cuts.
+    /// True when the key belongs to the selected formula.
+    /// </summary>
+    internal async Task<bool> HandleSelectedFormulaKeyAsync(Key key, ModifierKeys modifiers)
+    {
+        if (DataContext is not NotesToolViewModel viewModel
+            || viewModel.SelectedFormulaBlock is not { } formula)
+        {
+            return false;
+        }
+
+        switch (key, modifiers)
+        {
+            case (Key.Enter or Key.F2, ModifierKeys.None):
+                viewModel.BeginFormulaEdit(formula);
+                return true;
+            case (Key.Delete or Key.Back, ModifierKeys.None):
+                await viewModel.DeleteFormulaAsync(formula);
+                Focus();
+                return true;
+            case (Key.C, ModifierKeys.Control):
+                viewModel.CopyFormula(formula);
+                return true;
+            case (Key.X, ModifierKeys.Control):
+                await viewModel.CutFormulaAsync(formula);
+                Focus();
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    internal async Task HandleFormulaEditorKeyAsync(
+        NotesToolViewModel viewModel,
+        FormulaNoteBlock formula,
+        Key key,
+        ModifierKeys modifiers)
+    {
+        switch (ResolveFormulaEditorKey(key, modifiers))
+        {
+            case FormulaEditorKeyAction.Cancel:
+                await viewModel.CancelFormulaEditAsync(formula);
+                FinishFormulaEditing(viewModel, formula);
+                break;
+            case FormulaEditorKeyAction.Commit:
+                await viewModel.CommitFormulaEditAsync(formula);
+                FinishFormulaEditing(viewModel, formula);
+                break;
+        }
+    }
+
+    internal enum FormulaEditorKeyAction { None, Commit, Cancel }
+
+    /// <summary>Esc cancels; Enter and Ctrl+Enter commit; Shift+Enter stays a new line.</summary>
+    internal static FormulaEditorKeyAction ResolveFormulaEditorKey(Key key, ModifierKeys modifiers) => key switch
+    {
+        Key.Escape when modifiers == ModifierKeys.None => FormulaEditorKeyAction.Cancel,
+        Key.Enter when modifiers is ModifierKeys.None or ModifierKeys.Control => FormulaEditorKeyAction.Commit,
+        _ => FormulaEditorKeyAction.None
+    };
+
+    // After the editor closes by keyboard, the formula stays selected with Notes
+    // focused, so Ctrl+Z undoes the edit as one document step.
+    private void FinishFormulaEditing(NotesToolViewModel viewModel, FormulaNoteBlock formula)
+    {
+        if (viewModel.ActiveBlocks.Contains(formula)) viewModel.SelectFormula(formula);
+        Focus();
+    }
+
+    // Tabbing away inside Notes commits (presses commit in OnNotesPreviewMouseDown). Focus
+    // that leaves the window (another app or another FloatingTools window) or enters the
+    // editor's own context menu keeps the draft open.
+    private async void FormulaSourceEditor_OnLostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (sender is not TextBox { DataContext: FormulaNoteBlock { IsEditing: true } formula } editor
+            || DataContext is not NotesToolViewModel viewModel
+            || e.NewFocus is not DependencyObject newFocus
+            || IsWithinContextMenu(newFocus)
+            || IsAncestorOrSelf(editor, newFocus)
+            || !ReferenceEquals(Window.GetWindow(newFocus), Window.GetWindow(editor)))
+        {
+            return;
+        }
+
+        await viewModel.CommitFormulaEditAsync(formula);
+    }
+
+    private static bool IsWithinContextMenu(DependencyObject element)
+    {
+        for (DependencyObject? current = element; current is not null; current = GetParent(current))
+        {
+            if (current is ContextMenu) return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsAncestorOrSelf(DependencyObject ancestor, DependencyObject element)
+    {
+        for (DependencyObject? current = element; current is not null; current = GetParent(current))
+        {
+            if (ReferenceEquals(current, ancestor)) return true;
+        }
+
+        return false;
+    }
+
+    // An opened editor takes focus once it is laid out: when its trigger shows it, or
+    // when a new formula's template is created already in edit mode.
+    private void FormulaSourceEditor_OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is true && sender is TextBox editor) FocusFormulaEditorWhenReady(editor);
+    }
+
+    private void FormulaSourceEditor_OnLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is TextBox { IsVisible: true } editor) FocusFormulaEditorWhenReady(editor);
+    }
+
+    private void FocusFormulaEditorWhenReady(TextBox editor) =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            if (!editor.IsVisible
+                || editor.DataContext is not FormulaNoteBlock { IsEditing: true }
+                || editor.IsKeyboardFocusWithin
+                || ReferenceEquals(FocusManager.GetFocusedElement(Window.GetWindow(editor)), editor))
+            {
+                return;
+            }
+
+            // If the window is not active right now, keyboard focus cannot move; make the
+            // editor the window's focused element so activation returns straight to it.
+            if (!editor.Focus())
+                FocusManager.SetFocusedElement(FocusManager.GetFocusScope(editor), editor);
+            editor.CaretIndex = editor.Text.Length;
+            GroupedTextHistory.Reset(editor);
+        });
 
     private async void InsertionCaptureImageMenuItem_OnClick(object sender, RoutedEventArgs e)
     {

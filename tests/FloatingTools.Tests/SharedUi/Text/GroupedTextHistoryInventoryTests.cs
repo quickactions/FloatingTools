@@ -36,7 +36,7 @@ public sealed class GroupedTextHistoryInventoryTests
             }
         }
 
-        Assert.Equal(13, grouped);
+        Assert.Equal(14, grouped);
     }
 
     private static bool IsAuthoredTextBox(XElement element) =>
