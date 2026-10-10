@@ -3,6 +3,7 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using FloatingTools.App.Models;
+using FloatingTools.App.Notes.MathInput;
 using FloatingTools.App.Services;
 
 namespace FloatingTools.App.Notes;
@@ -99,7 +100,7 @@ public sealed class ActiveNoteEditor
                 && note.Blocks[index] is TextNoteBlock current
                 && !current.PreserveBoundaryBefore)
             {
-                previous.Text += current.Text;
+                InlineMathText.Join(previous, current);
                 note.Blocks.RemoveAt(index);
                 changed = true;
                 continue;
@@ -138,7 +139,9 @@ public sealed class ActiveNoteEditor
         {
             Id = text.Id,
             Text = text.Text,
-            PreserveBoundaryBefore = text.PreserveBoundaryBefore
+            PreserveBoundaryBefore = text.PreserveBoundaryBefore,
+            MathInputs = text.MathInputs?.ToList(),
+            MathEscapes = text.MathEscapes
         },
         ImageNoteBlock image => new ImageNoteBlock
         {
@@ -332,16 +335,20 @@ public sealed class ActiveNoteEditor
         var index = note.Blocks.IndexOf(target);
         var evictedAssets = PushUndoSnapshot(note, maximumUndoOperations);
 
+        // Original inputs follow their formulas into whichever part they end up in.
+        var (beforeInputs, afterInputs) = InlineMathText.SplitInputs(before, after, target.MathInputs, target.MathEscapes);
         using (SuppressChangeTracking())
         {
             if (before.Length == 0 && after.Length > 0)
             {
                 target.Text = after;
+                target.MathInputs = afterInputs;
                 note.Blocks.Insert(index, block);
             }
             else
             {
                 target.Text = before;
+                target.MathInputs = beforeInputs;
                 note.Blocks.Insert(index + 1, block);
                 // A nonempty suffix is document content, not an automatic editor.
                 if (after.Length > 0)
@@ -349,7 +356,9 @@ public sealed class ActiveNoteEditor
                     focusTarget = new TextNoteBlock
                     {
                         Text = after,
-                        PreserveBoundaryBefore = consumedSplitBoundary
+                        PreserveBoundaryBefore = consumedSplitBoundary,
+                        MathInputs = afterInputs,
+                        MathEscapes = target.MathEscapes
                     };
                     note.Blocks.Insert(index + 2, focusTarget);
                 }
@@ -571,6 +580,8 @@ public sealed class ActiveNoteEditor
             case (TextNoteBlock text, TextNoteBlock savedText):
                 text.Text = savedText.Text;
                 text.PreserveBoundaryBefore = savedText.PreserveBoundaryBefore;
+                text.MathInputs = savedText.MathInputs?.ToList();
+                text.MathEscapes = savedText.MathEscapes;
                 AutomaticPlaceholders.Remove(text);
                 if (AutomaticPlaceholders.TryGetValue(savedText, out _)) AutomaticPlaceholders.Add(text, new object());
                 return true;

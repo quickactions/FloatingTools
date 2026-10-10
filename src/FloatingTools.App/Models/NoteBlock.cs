@@ -25,6 +25,37 @@ public partial class TextNoteBlock : NoteBlock
     [JsonPropertyName("links")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<NoteHyperlink>? LegacyLinks { get; set; }
+
+    /// <summary>
+    /// What the user typed for inline formulas whose source is not their LaTeX (for example
+    /// shorthand). The formulas themselves live in <see cref="Text"/> as $latex$ spans;
+    /// entries are matched to them by LaTeX in order (see InlineMathText). Absent for
+    /// text without such formulas; older builds ignore it and keep the LaTeX.
+    /// </summary>
+    [JsonPropertyName("mathInputs")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<InlineMathInput>? MathInputs { get; set; }
+
+    /// <summary>
+    /// True when <see cref="Text"/> uses inline-math escape semantics (a backslash run before
+    /// '$' or '(' means literal backslashes, an odd leftover escapes). Written only when plain
+    /// text cannot represent the content; all older text is read literally.
+    /// </summary>
+    [JsonPropertyName("mathEscapes")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool MathEscapes { get; set; }
+}
+
+/// <summary>
+/// One inline formula's original input. <see cref="Kind"/> is a string so inputs written
+/// by a newer build (for example a future "ai" kind) load and round-trip unchanged.
+/// </summary>
+public sealed record InlineMathInput(string Latex, string Input, string Kind = InlineMathInput.ShorthandKind)
+{
+    public const string ShorthandKind = "shorthand";
+
+    /// <summary>Placeholder for a LaTeX-typed formula that precedes an identical one with an input.</summary>
+    public const string LatexKind = "latex";
 }
 
 public sealed class NoteHyperlink

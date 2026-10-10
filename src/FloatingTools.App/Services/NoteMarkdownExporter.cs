@@ -4,6 +4,7 @@ using System.Text;
 using System.Windows.Media.Imaging;
 using FloatingTools.App.Models;
 using FloatingTools.App.Notes;
+using FloatingTools.App.Notes.MathInput;
 
 namespace FloatingTools.App.Services;
 
@@ -73,7 +74,7 @@ public static class NoteMarkdownExporter
             switch (block)
             {
                 case TextNoteBlock text:
-                    sections.Add(EscapeTextBlock(text.Text));
+                    sections.Add(EscapeTextBlock(text.Text, text.MathEscapes));
                     break;
 
                 case ImageNoteBlock image:
@@ -103,14 +104,14 @@ public static class NoteMarkdownExporter
             + Environment.NewLine;
     }
 
-    private static string EscapeTextBlock(string text)
+    private static string EscapeTextBlock(string text, bool escapes)
     {
         var normalized = text.Replace("\r\n", "\n").Replace('\r', '\n');
         var lines = normalized.Split('\n');
         var result = new StringBuilder();
         for (var index = 0; index < lines.Length; index++)
         {
-            var line = EscapeInline(lines[index]);
+            var line = EscapeProseLine(lines[index], escapes);
             result.Append(line);
             if (index == lines.Length - 1)
             {
@@ -128,12 +129,35 @@ public static class NoteMarkdownExporter
         return result.ToString();
     }
 
-    private static string EscapeInline(string value)
+    // A text line is prose and inline formulas: prose is escaped (including '$', so a price
+    // never reads as math); formula LaTeX is written as-is between math delimiters.
+    private static string EscapeProseLine(string line, bool escapes)
+    {
+        var spans = InlineMathText.Parse(line, null, escapes);
+        if (spans.All(span => span is InlineTextSpan)) return EscapeInline(line); // unchanged for text without formulas
+
+        var result = new StringBuilder(line.Length + 8);
+        for (var index = 0; index < spans.Count; index++)
+        {
+            result.Append(spans[index] switch
+            {
+                InlineTextSpan text => EscapeCharacters(text.Text, escapeDollar: true),
+                InlineFormulaSpan => InlineMathText.WriteFormula(spans, index),
+                _ => string.Empty
+            });
+        }
+
+        return EscapeOrderedListMarker(result.ToString());
+    }
+
+    private static string EscapeInline(string value) => EscapeOrderedListMarker(EscapeCharacters(value, escapeDollar: false));
+
+    private static string EscapeCharacters(string value, bool escapeDollar)
     {
         var result = new StringBuilder(value.Length);
         foreach (var character in value)
         {
-            if (MarkdownPunctuation.Contains(character))
+            if (MarkdownPunctuation.Contains(character) || escapeDollar && character == '$')
             {
                 result.Append('\\');
             }
@@ -141,7 +165,7 @@ public static class NoteMarkdownExporter
             result.Append(character);
         }
 
-        return EscapeOrderedListMarker(result.ToString());
+        return result.ToString();
     }
 
     private static string EscapeOrderedListMarker(string line)
