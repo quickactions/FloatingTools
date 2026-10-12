@@ -6,6 +6,7 @@
               xmlns:views="clr-namespace:FloatingTools.App.Views"
               xmlns:converters="clr-namespace:FloatingTools.App.Converters"
               xmlns:controls="clr-namespace:FloatingTools.App.Controls"
+              xmlns:richText="clr-namespace:FloatingTools.App.Controls.NoteRichText"
               xmlns:sharedControls="clr-namespace:FloatingTools.App.SharedUi.Controls"
               xmlns:textHistory="clr-namespace:FloatingTools.App.SharedUi.Text"
               xmlns:popups="clr-namespace:FloatingTools.App.SharedUi.Popups"
@@ -18,6 +19,7 @@
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
         <!-- Notes keeps a white paper surface in both themes; use its existing body ink. -->
         <SolidColorBrush x:Key="NotesPaperInk" Color="#FF202124" />
+        <SolidColorBrush x:Key="NotesTextSelectionBrush" Color="#FFB8BCC4" />
         <converters:NoteTitleDirectionConverter x:Key="NoteTitleDirectionConverter" />
         <converters:LocalImagePathConverter x:Key="LocalImagePathConverter" />
         <converters:ResponsiveImageDimensionConverter x:Key="ResponsiveImageDimensionConverter" />
@@ -302,7 +304,7 @@
                     Background="White"
                     Foreground="{StaticResource NotesPaperInk}"
                     CaretBrush="#FF202124"
-                    SelectionBrush="#FFB8BCC4"
+                    SelectionBrush="{StaticResource NotesTextSelectionBrush}"
                     SelectionOpacity="0.65"
                     IsInactiveSelectionHighlightEnabled="True"
                     BorderThickness="0"
@@ -345,6 +347,61 @@
                 </controls:NoteDirectionalTextBox>
             </StackPanel>
         </DataTemplate>
+
+        <!-- F2-B: the same text block with the rich text editor (inline formulas rendered).
+             Chosen by NoteBlockTemplateSelector only when NoteEditorFeatures says so. -->
+        <DataTemplate x:Key="RichTextNoteBlockTemplate">
+            <StackPanel>
+                <Border x:Name="InsertionZone"
+                        Style="{StaticResource NotesIntermediateInsertionZoneStyle}"
+                        Tag="{Binding}" />
+                <richText:NoteRichTextEditor
+                    x:Name="TextBlockEditor"
+                    Tag="{Binding Id}"
+                    Margin="0"
+                    Padding="16,5"
+                    MinHeight="31"
+                    Background="White"
+                    Foreground="{StaticResource NotesPaperInk}"
+                    CaretBrush="{StaticResource NotesPaperInk}"
+                    SelectionBrush="{StaticResource NotesTextSelectionBrush}"
+                    SelectionOpacity="0.65"
+                    IsInactiveSelectionHighlightEnabled="True"
+                    BorderThickness="0"
+                    FontFamily="Segoe UI"
+                    FontSize="15"
+                    FocusVisualStyle="{x:Null}"
+                    GotKeyboardFocus="TextBlockEditor_OnGotKeyboardFocus"
+                    LostKeyboardFocus="TextBlockEditor_OnLostKeyboardFocus"
+                    PreviewMouseLeftButtonDown="TextBlockEditor_OnPreviewMouseLeftButtonDown">
+                    <richText:NoteRichTextEditor.ContextMenu>
+                        <ContextMenu Style="{StaticResource NotesContextMenuStyle}">
+                            <MenuItem Header="Copy block"
+                                      Tag="BlockAction"
+                                      Style="{StaticResource NotesActionMenuItemStyle}"
+                                      Click="TextBlockCopyMenuItem_OnClick" />
+                            <MenuItem Header="Cut block"
+                                      Tag="BlockAction"
+                                      Style="{StaticResource NotesActionMenuItemStyle}"
+                                      Click="TextBlockCutMenuItem_OnClick" />
+                            <MenuItem Header="Delete block"
+                                      Tag="BlockAction"
+                                      Style="{StaticResource NotesActionMenuItemStyle}"
+                                      Click="TextBlockDeleteMenuItem_OnClick" />
+                            <MenuItem Header="Insert formula"
+                                      Style="{StaticResource NotesActionMenuItemStyle}"
+                                      Click="TextBlockInsertFormulaMenuItem_OnClick" />
+                            <MenuItem Header="Capture image"
+                                      Style="{StaticResource NotesActionMenuItemStyle}"
+                                      Click="TextBlockCaptureImageMenuItem_OnClick" />
+                        </ContextMenu>
+                    </richText:NoteRichTextEditor.ContextMenu>
+                </richText:NoteRichTextEditor>
+            </StackPanel>
+        </DataTemplate>
+
+        <views:NoteBlockTemplateSelector x:Key="NoteBlockTemplateSelector"
+                                         RichTextTemplate="{StaticResource RichTextNoteBlockTemplate}" />
 
         <DataTemplate DataType="{x:Type models:LinkListNoteBlock}">
             <StackPanel>
@@ -735,6 +792,7 @@
                     <ItemsControl x:Name="NoteBlocksItemsControl"
                                   Grid.Row="0"
                                   ItemsSource="{Binding ActiveBlocks}"
+                                  ItemTemplateSelector="{StaticResource NoteBlockTemplateSelector}"
                                   Background="White"
                                   HorizontalContentAlignment="Stretch">
                         <ItemsControl.ItemsPanel>

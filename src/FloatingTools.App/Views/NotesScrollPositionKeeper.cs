@@ -129,11 +129,10 @@ internal sealed class NotesScrollPositionKeeper
         double documentY;
         if (anchor.CharacterIndex is { } index)
         {
-            var editor = Descendants(container).OfType<NoteDirectionalTextBox>().FirstOrDefault();
-            if (editor is null) return;
-            var rect = editor.GetRectFromCharacterIndex(Math.Clamp(index, 0, editor.Text.Length), true);
+            if (TextEditorIn(container) is not { } editor) return;
+            var rect = editor.Text.GetRectFromCharacterIndex(Math.Clamp(index, 0, editor.Text.Text.Length), true);
             if (rect.IsEmpty) return;
-            documentY = editor.TranslatePoint(new Point(0, rect.Top), _content).Y;
+            documentY = editor.View.TranslatePoint(new Point(0, rect.Top), _content).Y;
         }
         else
         {
@@ -145,14 +144,14 @@ internal sealed class NotesScrollPositionKeeper
         var offset = Math.Clamp(documentY - anchor.ViewportY, 0, _viewer.ScrollableHeight);
         if (anchor.CaretWasVisible && anchor.CaretBlockId is { } caretBlockId
             && FindBlock(caretBlockId) is { } caretContainer
-            && Descendants(caretContainer).OfType<NoteDirectionalTextBox>().FirstOrDefault() is { } focused
-            && focused.IsKeyboardFocusWithin)
+            && TextEditorIn(caretContainer) is { } focused
+            && focused.View.IsKeyboardFocusWithin)
         {
-            var caret = focused.GetRectFromCharacterIndex(
-                Math.Clamp(anchor.CaretIndex, 0, focused.Text.Length), true);
+            var caret = focused.Text.GetRectFromCharacterIndex(
+                Math.Clamp(anchor.CaretIndex, 0, focused.Text.Text.Length), true);
             if (!caret.IsEmpty)
             {
-                var top = focused.TranslatePoint(new Point(0, caret.Top), _content).Y;
+                var top = focused.View.TranslatePoint(new Point(0, caret.Top), _content).Y;
                 var bottom = top + caret.Height;
                 if (bottom < offset || top > offset + _viewer.ViewportHeight)
                 {
@@ -187,15 +186,13 @@ internal sealed class NotesScrollPositionKeeper
             foreach (var textBlock in note.Blocks.OfType<TextNoteBlock>())
             {
                 if (FindBlock(textBlock.Id) is not { } textContainer) continue;
-                var textEditor = Descendants(textContainer).OfType<NoteDirectionalTextBox>()
-                    .FirstOrDefault();
-                if (textEditor is null || !textEditor.IsKeyboardFocusWithin) continue;
+                if (TextEditorIn(textContainer) is not { } textEditor || !textEditor.View.IsKeyboardFocusWithin) continue;
                 caretBlockId = textBlock.Id;
-                caretIndex = textEditor.CaretIndex;
-                var caretRect = textEditor.GetRectFromCharacterIndex(caretIndex, true);
+                caretIndex = textEditor.Text.CaretIndex;
+                var caretRect = textEditor.Text.GetRectFromCharacterIndex(caretIndex, true);
                 if (!caretRect.IsEmpty)
                 {
-                    var caretY = textEditor.TranslatePoint(new Point(0, caretRect.Top), _content).Y;
+                    var caretY = textEditor.View.TranslatePoint(new Point(0, caretRect.Top), _content).Y;
                     caretVisible = caretY + caretRect.Height > viewportTop
                         && caretY < viewportTop + _viewer.ViewportHeight;
                 }
@@ -203,17 +200,16 @@ internal sealed class NotesScrollPositionKeeper
             }
 
             if (block is TextNoteBlock
-                && Descendants(container).OfType<NoteDirectionalTextBox>().FirstOrDefault() is { } editor)
+                && TextEditorIn(container) is { } editor)
             {
                 var editorPoint = _content.TranslatePoint(
-                    new Point(0, Math.Max(viewportTop, top) + 0.5), editor);
-                var index = editor.GetCharacterIndexFromPoint(
-                    new Point(Math.Max(editor.Padding.Left + 1, 1), editorPoint.Y), true);
+                    new Point(0, Math.Max(viewportTop, top) + 0.5), editor.View);
+                var index = editor.Text.GetCharacterIndexFromPoint(
+                    new Point(Math.Max(editor.View.Padding.Left + 1, 1), editorPoint.Y), true);
                 if (index < 0) index = 0;
-                var line = editor.GetLineIndexFromCharacterIndex(index);
-                if (line >= 0) index = editor.GetCharacterIndexFromLineIndex(line);
-                var rect = editor.GetRectFromCharacterIndex(index, true);
-                var lineY = rect.IsEmpty ? top : editor.TranslatePoint(new Point(0, rect.Top), _content).Y;
+                index = editor.Text.GetLineStartIndex(index);
+                var rect = editor.Text.GetRectFromCharacterIndex(index, true);
+                var lineY = rect.IsEmpty ? top : editor.View.TranslatePoint(new Point(0, rect.Top), _content).Y;
                 return new Anchor(note.Id, block.Id, index, lineY - viewportTop, 0,
                     caretBlockId, caretIndex, caretVisible);
             }
@@ -274,6 +270,12 @@ internal sealed class NotesScrollPositionKeeper
     }
 
     private void OnBlocksChanged(object? sender, NotifyCollectionChangedEventArgs e) => Cancel();
+
+    // A text block's editor, TextBox or rich text editor, in TextNoteBlock.Text offsets.
+    private static (Control View, INoteTextEditor Text)? TextEditorIn(DependencyObject container) =>
+        Descendants(container).OfType<Control>().FirstOrDefault(element => element is INoteTextEditor) is { } view
+            ? (view, (INoteTextEditor)view)
+            : null;
 
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {

@@ -48,11 +48,28 @@ public partial class PanelWindow : Window
     {
         if (Keyboard.FocusedElement is TextBoxBase input
             && panel.IsAncestorOf(input)
-            && !ReferenceEquals(input, target)
-            && !input.IsAncestorOf(target))
+            && HostingVisual(target) is { } clicked
+            && !ReferenceEquals(input, clicked)
+            && !input.IsAncestorOf(clicked))
         {
             Keyboard.ClearFocus();
         }
+    }
+
+    // A click in rich text reports a Run, Paragraph or FlowDocument: content elements, not
+    // visuals. Such a click belongs to the visual that hosts the content (its RichTextBox).
+    private static DependencyObject? HostingVisual(DependencyObject target)
+    {
+        var current = target;
+        while (current is not (Visual or System.Windows.Media.Media3D.Visual3D))
+        {
+            current = current is ContentElement content
+                ? ContentOperations.GetParent(content) ?? LogicalTreeHelper.GetParent(content)
+                : null;
+            if (current is null) return null;
+        }
+
+        return current;
     }
 
     internal double EffectiveZoomPercentage { get; private set; } =

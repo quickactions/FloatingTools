@@ -211,6 +211,105 @@ public sealed class InlineMathTextTests
         Assert.Equal((null, null), InlineMathText.SplitInputs("x", "y", null));
     }
 
+    [Theory]
+    [InlineData(@"a \(x\) b", false)]          // not the form Serialize writes ($x$)
+    [InlineData(@"p \\$ q \$ $y$ r", true)]     // escape pairs and an escaped dollar
+    [InlineData(@"C:\dir\ \(z\)", false)]
+    public void Locate_GivesOffsetsOfTheStoredText(string text, bool escapes)
+    {
+        var located = InlineMathText.Locate(text, null, escapes);
+
+        Assert.Equal(InlineMathText.Parse(text, null, escapes), located.Spans);
+        Assert.Equal(text, located.Content.Text);
+        for (var index = 0; index < located.Spans.Count; index++)
+        {
+            var offsets = located.Offsets[index];
+            if (located.Spans[index] is InlineFormulaSpan formula)
+            {
+                // A formula's range is its delimited source in the stored text.
+                Assert.Equal(formula.Latex, InlineMathText.Parse(text[offsets[0]..offsets[1]], null, escapes).OfType<InlineFormulaSpan>().Single().Latex);
+                continue;
+            }
+
+            var prose = ((InlineTextSpan)located.Spans[index]).Text;
+            Assert.Equal(prose.Length + 1, offsets.Length);
+            for (var position = 0; position < prose.Length; position++)
+            {
+                // Each prose character is read from its own stored range (one char, or an escape).
+                Assert.True(offsets[position] < offsets[position + 1]);
+                Assert.Equal(prose[position], text[offsets[position + 1] - 1]);
+            }
+        }
+    }
+
+    [Fact]
+    public void Split_NeverChangesWhatAPartMeans()
+    {
+        // "$a$$b$" is all prose ("$$" is never inline math); alone, each half would be a formula.
+        var (before, after) = InlineMathText.Split("$a$$b$", null, false, 3, 3);
+        Assert.Equal<InlineMathSpan>([new InlineTextSpan("$a$")], InlineMathText.Parse(before.Text, before.Inputs, before.Escapes));
+        Assert.Equal<InlineMathSpan>([new InlineTextSpan("$b$")], InlineMathText.Parse(after.Text, after.Inputs, after.Escapes));
+        Assert.True(before.Escapes && after.Escapes);
+
+        // Between two formulas that touch: each part keeps its stored characters.
+        (before, after) = InlineMathText.Split(@"$a$\(b\)", null, false, 3, 3);
+        Assert.Equal(("$a$", @"\(b\)"), (before.Text, after.Text));
+
+        // An ordinary cut keeps the stored characters, and inputs follow their formulas.
+        IReadOnlyList<InlineMathInput> inputs = [new("x^{2}", "x^2"), new("y", "why")];
+        (before, after) = InlineMathText.Split(@"a \(x^{2}\) b $y$ c", inputs, false, 12, 12);
+        Assert.Equal(@"a \(x^{2}\) ", before.Text);
+        Assert.Equal([new InlineMathInput("x^{2}", "x^2")], before.Inputs);
+        Assert.Equal("b $y$ c", after.Text);
+        Assert.Equal([new InlineMathInput("y", "why")], after.Inputs);
+        Assert.False(before.Escapes || after.Escapes);
+
+        // The removed selection is gone from both parts.
+        (before, after) = InlineMathText.Split("one $x$ two", null, false, 3, 8);
+        Assert.Equal(("one", "two"), (before.Text, after.Text));
+    }
+
+    [Fact]
+    public void Split_InsideAFormulasSourceCutsTheCharactersAsTyped()
+    {
+        // Only the plain TextBox editor can put the caret there: its user sees source text.
+        var (before, after) = InlineMathText.Split("a $x^{2}$ b", [new("x^{2}", "x^2")], false, 5, 5);
+        Assert.Equal(("a $x^", "{2}$ b"), (before.Text, after.Text));
+        Assert.Empty(before.Inputs);
+        Assert.Empty(after.Inputs);
+    }
+
+    [Theory]
+    [InlineData("a $x^{2}$", "$\\sqrt{9}$ b")]   // "$" right after the closing "$" would open nothing
+    [InlineData("ends with \\", "$x$ b")]          // a backslash would escape the next "$"
+    [InlineData("cost $", "$x$")]
+    public void Join_KeepsBothSidesMeaningAtTheSeam(string firstText, string secondText)
+    {
+        var first = new TextNoteBlock { Text = firstText };
+        var second = new TextNoteBlock { Text = secondText };
+        var expected = InlineMathText.Parse(firstText).Concat(InlineMathText.Parse(secondText)).ToList();
+
+        InlineMathText.Join(first, second);
+
+        var joined = InlineMathText.Parse(first.Text, first.MathInputs, first.MathEscapes);
+        Assert.Equal(expected.OfType<InlineFormulaSpan>(), joined.OfType<InlineFormulaSpan>());
+        Assert.Equal(string.Concat(expected.OfType<InlineTextSpan>().Select(span => span.Text)),
+            string.Concat(joined.OfType<InlineTextSpan>().Select(span => span.Text)));
+    }
+
+    [Fact]
+    public void Join_DoesNotMoveAnInputToAnEarlierIdenticalFormula()
+    {
+        var first = new TextNoteBlock { Text = "$x$ and " };
+        var second = new TextNoteBlock { Text = "$x$", MathInputs = [new("x", "איקס")] };
+
+        InlineMathText.Join(first, second);
+
+        var formulas = InlineMathText.Parse(first.Text, first.MathInputs, first.MathEscapes).OfType<InlineFormulaSpan>().ToList();
+        Assert.Null(formulas[0].Input);
+        Assert.Equal("איקס", formulas[1].Input!.Input);
+    }
+
     // ------------------------------------------------------------------ source / rendered mode
 
     private static readonly Func<string, bool> AnyLatexRenders = _ => true;

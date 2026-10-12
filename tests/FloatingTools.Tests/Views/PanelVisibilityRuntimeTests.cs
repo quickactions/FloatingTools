@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using FloatingTools.App.Platform.Windows;
 using FloatingTools.App.Models;
+using FloatingTools.App.Notes;
 using FloatingTools.App.Services;
 using FloatingTools.App.Services.OpenAI;
 using FloatingTools.App.ViewModels;
@@ -2029,10 +2030,12 @@ public sealed partial class PanelVisibilityRuntimeTests
 
         public TranslationToolViewModel Translation { get; } = translation;
 
+        public NotesToolViewModel Notes { get; } = notes;
+
         public WindowCoordinator Coordinator(ToolbarWindow toolbar, FloatingToolbarViewModel vm,
             WindowPlacementService placement, SettingsService store, AppSettings settings,
             GlobalHotkeyService hotkeys, ThemeService theme, ScreenTextCaptureService? capture = null) => new(toolbar, Window, vm,
-                placement, store, settings, notes, new IdleQuickChatSession(), quickChat, calendar,
+                placement, store, settings, Notes, new IdleQuickChatSession(), quickChat, calendar,
                 Translation, hotkeys, theme, capture);
 
         public static PanelFixture Create(
@@ -2040,7 +2043,8 @@ public sealed partial class PanelVisibilityRuntimeTests
             IScreenTextCaptureService? screenTextCaptureService = null,
             ITranslationService? translationService = null,
             ITranslationHistoryStore? historyStore = null,
-            IActiveQuickChatConversation? quickChatSession = null)
+            IActiveQuickChatConversation? quickChatSession = null,
+            bool richNotesEditor = false)
         {
             var savedWords = new SavedWordsService(new InMemorySavedWordsStore());
             savedWords.InitializeAsync().GetAwaiter().GetResult();
@@ -2089,6 +2093,7 @@ public sealed partial class PanelVisibilityRuntimeTests
                 ShowInTaskbar = false,
                 ShowActivated = false
             };
+            if (richNotesEditor) NoteEditorFeatures.SetUseRichTextEditor(window, true);
             window.Show();
             window.UpdateLayout();
             return new PanelFixture(window, translation, notes, quickChat, calendar);

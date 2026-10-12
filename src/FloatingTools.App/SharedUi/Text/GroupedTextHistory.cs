@@ -57,7 +57,7 @@ public static class GroupedTextHistory
     internal static GroupedTextUndoController? GetController(TextBox editor) =>
         editor.GetValue(ControllerProperty) as GroupedTextUndoController;
 
-    internal static GroupedTextEnterMode ResolveEnterMode(TextBox editor) =>
+    internal static GroupedTextEnterMode ResolveEnterMode(TextBoxBase editor) =>
         GetEnterMode(editor) is { } mode && mode != GroupedTextEnterMode.Auto
             ? mode
             : editor.AcceptsReturn ? GroupedTextEnterMode.Newline : GroupedTextEnterMode.Submit;

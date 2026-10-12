@@ -1,10 +1,11 @@
 using System.Windows;
 using System.Windows.Controls;
 using FloatingTools.App.SharedUi.Direction;
+using FloatingTools.App.SharedUi.Text;
 
 namespace FloatingTools.App.Controls;
 
-public sealed class NoteDirectionalTextBox : TextBox
+public sealed class NoteDirectionalTextBox : TextBox, INoteTextEditor
 {
     protected override void OnTextChanged(TextChangedEventArgs e)
     {
@@ -24,4 +25,14 @@ public sealed class NoteDirectionalTextBox : TextBox
                 ? TextAlignment.Right
                 : TextAlignment.Left);
     }
+
+    int INoteTextEditor.GetLineStartIndex(int charIndex)
+    {
+        var line = GetLineIndexFromCharacterIndex(charIndex);
+        return line >= 0 ? GetCharacterIndexFromLineIndex(line) : charIndex;
+    }
+
+    void INoteTextEditor.CloseHistoryGroup() => GroupedTextHistory.CloseGroup(this);
+
+    void INoteTextEditor.ResetHistory() => GroupedTextHistory.Reset(this);
 }

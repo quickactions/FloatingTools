@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -150,7 +151,7 @@ public static class CaretScrollMarginBehavior
 
     private sealed class EditorPress
     {
-        public required TextBox Editor { get; init; }
+        public required TextBoxBase Editor { get; init; }
         public required Point Start { get; init; }
         public bool IsDrag { get; set; }
         public FrameworkElement? PendingTarget { get; set; }
@@ -166,7 +167,7 @@ public static class CaretScrollMarginBehavior
 
         Presses.Remove(content);
         if (e.ChangedButton != MouseButton.Left
-            || FindAncestor<TextBox>(e.OriginalSource as DependencyObject) is not { } editor
+            || FindAncestor<TextBoxBase>(e.OriginalSource as DependencyObject) is not { } editor
             || FindNamedAncestor<ItemsControl>(editor, "NoteBlocksItemsControl") is null
             || FindAncestor<ScrollViewer>(content) is not { } scrollViewer)
         {
@@ -198,7 +199,7 @@ public static class CaretScrollMarginBehavior
 
     private static bool DefersForClick(
         FrameworkElement content,
-        TextBox editor,
+        TextBoxBase editor,
         ScrollViewer scrollViewer,
         RequestBringIntoViewEventArgs e)
     {
@@ -250,7 +251,7 @@ public static class CaretScrollMarginBehavior
         if (sender is not FrameworkElement content
             || e.Handled
             || e.TargetObject is not Visual target
-            || FindAncestor<TextBox>(e.TargetObject) is not { } editor
+            || FindAncestor<TextBoxBase>(e.TargetObject) is not { } editor
             || FindNamedAncestor<ItemsControl>(editor, "NoteBlocksItemsControl") is null
             || FindAncestor<ScrollViewer>(content) is not { } scrollViewer
             || e.TargetRect.IsEmpty
@@ -309,7 +310,7 @@ public static class CaretScrollMarginBehavior
         RequestBringIntoViewEventArgs e)
     {
         if (!e.TargetRect.IsEmpty
-            || e.TargetObject is not TextBox editor
+            || e.TargetObject is not TextBoxBase editor
             || FindNamedAncestor<ItemsControl>(editor, "NoteBlocksItemsControl") is null
             || FindAncestor<ScrollViewer>(content) is not { } scrollViewer)
         {

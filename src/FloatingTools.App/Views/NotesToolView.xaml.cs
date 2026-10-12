@@ -144,8 +144,9 @@ public partial class NotesToolView : UserControl
         }
 
         var target = FindDataContext<FormulaNoteBlock>(source);
-        var pressedText = FindAncestor<TextBox>(source) is { DataContext: TextNoteBlock text } textEditor
-            ? new PressedText(text, text.Text, textEditor.GetCharacterIndexFromPoint(e.GetPosition(textEditor), true),
+        var pressedText = FindTextBlockEditor(source) is { DataContext: TextNoteBlock text } textEditor
+            ? new PressedText(text, text.Text,
+                ((INoteTextEditor)textEditor).GetCharacterIndexFromPoint(e.GetPosition(textEditor), true),
                 PreviousTextBlock(viewModel, text))
             : null;
         var editorHadFocus = FindDescendants<FrameworkElement>(NoteBlocksItemsControl).OfType<TextBox>()
@@ -172,6 +173,15 @@ public partial class NotesToolView : UserControl
 
     private sealed record PressedText(TextNoteBlock Block, string Text, int CaretIndex, TextNoteBlock? Previous);
 
+    // A text block's editor: the TextBox or the rich text editor (both INoteTextEditor),
+    // addressed in TextNoteBlock.Text offsets.
+    private static TextBoxBase? FindTextBlockEditor(DependencyObject? source) =>
+        FindAncestor<TextBoxBase>(source) is { Name: "TextBlockEditor" } editor and INoteTextEditor ? editor : null;
+
+    private IEnumerable<TextBoxBase> TextBlockEditors() =>
+        FindDescendants<FrameworkElement>(NoteBlocksItemsControl).OfType<TextBoxBase>()
+            .Where(editor => editor is INoteTextEditor && editor.Name == "TextBlockEditor");
+
     private static TextNoteBlock? PreviousTextBlock(NotesToolViewModel viewModel, TextNoteBlock block)
     {
         var blocks = viewModel.ActiveBlocks;
@@ -190,8 +200,7 @@ public partial class NotesToolView : UserControl
         if (pressed.Previous is not { } joined
             || !viewModel.ActiveBlocks.Contains(joined)
             || !joined.Text.EndsWith(pressed.Text, StringComparison.Ordinal)
-            || FindDescendants<FrameworkElement>(NoteBlocksItemsControl).OfType<TextBox>()
-                .FirstOrDefault(box => box.Name == "TextBlockEditor" && ReferenceEquals(box.DataContext, joined))
+            || TextBlockEditors().FirstOrDefault(box => ReferenceEquals(box.DataContext, joined))
                 is not { } editor)
         {
             return false;
@@ -250,7 +259,7 @@ public partial class NotesToolView : UserControl
         var focusedTextBox = FindAncestor<TextBoxBase>(Keyboard.FocusedElement as DependencyObject);
         return NotesHistoryShortcutRouter.Route(
             key, modifiers, focusedTextBox is not null,
-            focusedTextBox is NoteDirectionalTextBox { Name: "TextBlockEditor" },
+            focusedTextBox is { Name: "TextBlockEditor" } and INoteTextEditor,
             viewModel.CanUndoDocumentOperation, viewModel.CanRedoDocumentOperation);
     }
 
@@ -274,12 +283,12 @@ public partial class NotesToolView : UserControl
         }
 
         var focusedTextBox = FindAncestor<TextBoxBase>(Keyboard.FocusedElement as DependencyObject);
-        var isNoteEditor = focusedTextBox is NoteDirectionalTextBox { Name: "TextBlockEditor" };
+        var isNoteEditor = focusedTextBox is { Name: "TextBlockEditor" } and INoteTextEditor;
         var historyAction = ResolveHistoryShortcut(e.Key, Keyboard.Modifiers);
         if (historyAction == NotesHistoryAction.NativeRedo
             && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift)
             && isNoteEditor
-            && focusedTextBox is NoteDirectionalTextBox noteTextBox)
+            && focusedTextBox is { } noteTextBox)
         {
             if (ApplicationCommands.Redo.CanExecute(null, noteTextBox))
                 ApplicationCommands.Redo.Execute(null, noteTextBox);
@@ -354,8 +363,8 @@ public partial class NotesToolView : UserControl
 
         if (e.Key == Key.Back
             && Keyboard.Modifiers == ModifierKeys.None
-            && Keyboard.FocusedElement is TextBox { Text.Length: 0, CaretIndex: 0 } editor
-            && editor.DataContext is TextNoteBlock emptyText)
+            && FindTextBlockEditor(Keyboard.FocusedElement as DependencyObject) is { DataContext: TextNoteBlock emptyText } editor
+            && editor is INoteTextEditor { Text.Length: 0, CaretIndex: 0 })
         {
             var previous = await viewModel.MergeEmptyTextBlockBackwardAsync(emptyText);
             if (!viewModel.ActiveBlocks.Contains(emptyText))
@@ -384,7 +393,7 @@ public partial class NotesToolView : UserControl
             var pngBytes = GetClipboardPngBytes();
             if (pngBytes is not null
                 && FindDataContext<TextNoteBlock>(e.OriginalSource as DependencyObject) is { } textBlock
-                && FindAncestor<TextBox>(e.OriginalSource as DependencyObject) is { } textBox)
+                && FindTextBlockEditor(e.OriginalSource as DependencyObject) is INoteTextEditor textBox)
             {
                 e.Handled = true;
                 var next = await viewModel.InsertClipboardImageAsync(
@@ -452,17 +461,17 @@ public partial class NotesToolView : UserControl
         object sender,
         MouseButtonEventArgs e)
     {
-        if (e.ClickCount < 2 || sender is not TextBox textBox)
+        if (e.ClickCount < 2 || sender is not TextBoxBase element || element is not INoteTextEditor textBox)
         {
             return;
         }
 
-        var characterIndex = textBox.GetCharacterIndexFromPoint(e.GetPosition(textBox), true);
+        var characterIndex = textBox.GetCharacterIndexFromPoint(e.GetPosition(element), true);
         if (!IsRepeatPressGenuine)
         {
             // Not a real double/triple click on this text: place the caret like a single
             // click instead of letting TextBox select a word or this view select a line.
-            textBox.Focus();
+            element.Focus();
             textBox.Select(characterIndex < 0 ? textBox.CaretIndex : characterIndex, 0);
             e.Handled = true;
             return;
@@ -476,7 +485,7 @@ public partial class NotesToolView : UserControl
         var selection = NotesTextSelection.GetLogicalLine(
             textBox.Text,
             characterIndex < 0 ? textBox.CaretIndex : characterIndex);
-        textBox.Focus();
+        element.Focus();
         textBox.Select(selection.Start, selection.Length);
         e.Handled = true;
     }
@@ -507,8 +516,7 @@ public partial class NotesToolView : UserControl
             return;
         }
 
-        var editors = FindDescendants<FrameworkElement>(NoteBlocksItemsControl)
-            .OfType<TextBox>()
+        var editors = TextBlockEditors()
             .Where(editor => editor.DataContext is TextNoteBlock)
             .Select(editor => new
             {
@@ -529,7 +537,7 @@ public partial class NotesToolView : UserControl
             editors.Select(item => new EditableTextBounds(
                 item.Top,
                 item.Bottom,
-                item.Editor.Text.Length)).ToArray())!.Value;
+                ((INoteTextEditor)item.Editor).Text.Length)).ToArray())!.Value;
         FocusTextEditor(
             editors[target.BlockIndex].Editor,
             target.CaretIndex);
@@ -755,7 +763,8 @@ public partial class NotesToolView : UserControl
 
     private async void TextBlockInsertFormulaMenuItem_OnClick(object sender, RoutedEventArgs e)
     {
-        if (GetContextTextBox(sender) is not { DataContext: TextNoteBlock block } textBox
+        if (GetContextTextBox(sender) is not { DataContext: TextNoteBlock block } contextEditor
+            || contextEditor is not INoteTextEditor textBox
             || DataContext is not NotesToolViewModel viewModel)
         {
             return;
@@ -992,7 +1001,8 @@ public partial class NotesToolView : UserControl
 
     private async void TextBlockCaptureImageMenuItem_OnClick(object sender, RoutedEventArgs e)
     {
-        if (GetContextTextBox(sender) is not { DataContext: TextNoteBlock block } textBox) return;
+        if (GetContextTextBox(sender) is not { DataContext: TextNoteBlock block } contextEditor
+            || contextEditor is not INoteTextEditor textBox) return;
         await CaptureImageAsync(new NotesImageInsertionTarget.Text(
             block, textBox.SelectionStart, textBox.SelectionLength));
     }
@@ -1219,9 +1229,9 @@ public partial class NotesToolView : UserControl
             ?? viewModel.ActiveBlocks[^1];
         int? textPosition = null;
         if (target is TextNoteBlock
-            && FindAncestor<TextBox>(source) is { } textBox)
+            && FindTextBlockEditor(source) is { } dropEditor && dropEditor is INoteTextEditor textBox)
         {
-            var point = e.GetPosition(textBox);
+            var point = e.GetPosition(dropEditor);
             var characterIndex = textBox.GetCharacterIndexFromPoint(point, true);
             textPosition = characterIndex < 0 ? textBox.Text.Length : characterIndex;
         }
@@ -1396,8 +1406,8 @@ public partial class NotesToolView : UserControl
                 ?.DataContext as ImageNoteBlock;
     }
 
-    private static TextBox? GetContextTextBox(object sender) =>
-        GetContextMenu(sender)?.PlacementTarget as TextBox;
+    private static TextBoxBase? GetContextTextBox(object sender) =>
+        GetContextMenu(sender)?.PlacementTarget as TextBoxBase;
 
     private static TextNoteBlock? GetContextTextBlock(object sender) =>
         GetContextTextBox(sender)?.DataContext as TextNoteBlock;
@@ -1494,15 +1504,13 @@ public partial class NotesToolView : UserControl
             DispatcherPriority.Input,
             () =>
             {
-                var editor = FindDescendants<FrameworkElement>(NoteBlocksItemsControl)
-                    .OfType<TextBox>()
-                    .FirstOrDefault(item => Equals(item.Tag, block.Id));
+                var editor = TextBlockEditors().FirstOrDefault(item => Equals(item.Tag, block.Id));
                 if (editor is null)
                 {
                     return;
                 }
 
-                FocusTextEditor(editor, editor.Text.Length);
+                FocusTextEditor(editor, ((INoteTextEditor)editor).Text.Length);
             });
     }
 
@@ -1518,10 +1526,10 @@ public partial class NotesToolView : UserControl
         });
     }
 
-    private static void FocusTextEditor(TextBox editor, int caretIndex)
+    private static void FocusTextEditor(TextBoxBase editor, int caretIndex)
     {
         editor.Focus();
-        editor.CaretIndex = Math.Clamp(caretIndex, 0, editor.Text.Length);
+        if (editor is INoteTextEditor text) text.CaretIndex = Math.Clamp(caretIndex, 0, text.Text.Length);
     }
 
     private static string? GetSupportedDroppedImage(IDataObject data)

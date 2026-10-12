@@ -335,30 +335,30 @@ public sealed class ActiveNoteEditor
         var index = note.Blocks.IndexOf(target);
         var evictedAssets = PushUndoSnapshot(note, maximumUndoOperations);
 
-        // Original inputs follow their formulas into whichever part they end up in.
-        var (beforeInputs, afterInputs) = InlineMathText.SplitInputs(before, after, target.MathInputs, target.MathEscapes);
+        // Each part keeps its meaning, and original inputs follow their formulas.
+        var (beforePart, afterPart) = InlineMathText.Split(
+            target.Text, target.MathInputs, target.MathEscapes, before.Length, target.Text.Length - after.Length);
         using (SuppressChangeTracking())
         {
             if (before.Length == 0 && after.Length > 0)
             {
-                target.Text = after;
-                target.MathInputs = afterInputs;
+                // Math metadata first: a rich text editor reloads when Text changes.
+                SetContent(target, afterPart);
                 note.Blocks.Insert(index, block);
             }
             else
             {
-                target.Text = before;
-                target.MathInputs = beforeInputs;
+                SetContent(target, beforePart);
                 note.Blocks.Insert(index + 1, block);
                 // A nonempty suffix is document content, not an automatic editor.
                 if (after.Length > 0)
                 {
                     focusTarget = new TextNoteBlock
                     {
-                        Text = after,
+                        Text = afterPart.Text,
                         PreserveBoundaryBefore = consumedSplitBoundary,
-                        MathInputs = afterInputs,
-                        MathEscapes = target.MathEscapes
+                        MathInputs = afterPart.Inputs.Count > 0 ? afterPart.Inputs.ToList() : null,
+                        MathEscapes = afterPart.Escapes
                     };
                     note.Blocks.Insert(index + 2, focusTarget);
                 }
@@ -368,6 +368,13 @@ public sealed class ActiveNoteEditor
         SealStructuralSnapshot(note);
 
         return (focusTarget, evictedAssets);
+
+        static void SetContent(TextNoteBlock text, InlineMathContent content)
+        {
+            text.MathInputs = content.Inputs.Count > 0 ? content.Inputs.ToList() : null;
+            text.MathEscapes = content.Escapes;
+            text.Text = content.Text;
+        }
     }
 
     public ImageInsertionResult? InsertImageAfterBlock(
@@ -578,10 +585,11 @@ public sealed class ActiveNoteEditor
         switch (current, saved)
         {
             case (TextNoteBlock text, TextNoteBlock savedText):
-                text.Text = savedText.Text;
-                text.PreserveBoundaryBefore = savedText.PreserveBoundaryBefore;
+                // Math metadata first: a rich text editor reloads when Text changes.
                 text.MathInputs = savedText.MathInputs?.ToList();
                 text.MathEscapes = savedText.MathEscapes;
+                text.Text = savedText.Text;
+                text.PreserveBoundaryBefore = savedText.PreserveBoundaryBefore;
                 AutomaticPlaceholders.Remove(text);
                 if (AutomaticPlaceholders.TryGetValue(savedText, out _)) AutomaticPlaceholders.Add(text, new object());
                 return true;
