@@ -1,0 +1,236 @@
+<UserControl x:Class="FloatingTools.App.Controls.NoteRichText.FormulaInspector"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:textHistory="clr-namespace:FloatingTools.App.SharedUi.Text"
+             FlowDirection="LeftToRight"
+             FontFamily="{DynamicResource FloatingToolsFontFamilyDefault}"
+             Focusable="False"
+             KeyboardNavigation.TabNavigation="Cycle"
+             KeyboardNavigation.DirectionalNavigation="Contained"
+             SnapsToDevicePixels="True"
+             UseLayoutRounding="True">
+    <UserControl.Resources>
+        <!-- Notes is white paper in both themes, and the Inspector is a piece of that paper:
+             its colours are the page's, never the app theme's. -->
+        <SolidColorBrush x:Key="FormulaInspectorPaper" Color="#FFFFFFFF" />
+        <SolidColorBrush x:Key="FormulaInspectorBorder" Color="#FFDADCE0" />
+        <SolidColorBrush x:Key="FormulaInspectorInk" Color="#FF202124" />
+        <SolidColorBrush x:Key="FormulaInspectorMutedInk" Color="#FF5F6368" />
+        <SolidColorBrush x:Key="FormulaInspectorDisabledInk" Color="#FFA8ABB0" />
+        <SolidColorBrush x:Key="FormulaInspectorSelection" Color="#FFB8BCC4" />
+        <SolidColorBrush x:Key="FormulaInspectorAccent" Color="#99607F9F" />
+        <SolidColorBrush x:Key="FormulaInspectorWarning" Color="#FFB7791F" />
+        <SolidColorBrush x:Key="FormulaInspectorWarningText" Color="#FF8A6D2A" />
+
+        <SolidColorBrush x:Key="FormulaInspectorScrollRail" Color="#14202124" />
+        <SolidColorBrush x:Key="FormulaInspectorScrollThumb" Color="#665F6368" />
+        <SolidColorBrush x:Key="FormulaInspectorScrollThumbHover" Color="#995F6368" />
+        <SolidColorBrush x:Key="FormulaInspectorScrollThumbDragging" Color="#CC5F6368" />
+
+        <!-- The empty parts of the rail page the source sideways; they draw nothing. -->
+        <Style x:Key="FormulaInspectorScrollPageStyle" TargetType="{x:Type RepeatButton}">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type RepeatButton}">
+                        <Border Background="Transparent" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A rounded thumb: subtle at rest, stronger under the pointer, strongest while dragged. -->
+        <Style x:Key="FormulaInspectorScrollThumbStyle" TargetType="{x:Type Thumb}">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="MinWidth" Value="18" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Thumb}">
+                        <Grid Background="Transparent">
+                            <Border x:Name="ThumbBar"
+                                    Height="3"
+                                    VerticalAlignment="Center"
+                                    CornerRadius="1.5"
+                                    Background="{StaticResource FormulaInspectorScrollThumb}" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ThumbBar" Property="Background" Value="{StaticResource FormulaInspectorScrollThumbHover}" />
+                            </Trigger>
+                            <Trigger Property="IsDragging" Value="True">
+                                <Setter TargetName="ThumbBar" Property="Background" Value="{StaticResource FormulaInspectorScrollThumbDragging}" />
+                                <Setter TargetName="ThumbBar" Property="Height" Value="4" />
+                                <Setter TargetName="ThumbBar" Property="CornerRadius" Value="2" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A thin overlay-style bar: no arrows, a nearly invisible rail, only the thumb shows. -->
+        <Style x:Key="FormulaInspectorSourceScrollBarStyle" TargetType="{x:Type ScrollBar}">
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Height" Value="4" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ScrollBar}">
+                        <Grid Background="Transparent">
+                            <Border Height="2"
+                                    VerticalAlignment="Center"
+                                    CornerRadius="1"
+                                    Background="{StaticResource FormulaInspectorScrollRail}" />
+                            <Track x:Name="PART_Track">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageLeftCommand" Style="{StaticResource FormulaInspectorScrollPageStyle}" />
+                                </Track.DecreaseRepeatButton>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageRightCommand" Style="{StaticResource FormulaInspectorScrollPageStyle}" />
+                                </Track.IncreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb x:Name="SourceScrollThumb" Style="{StaticResource FormulaInspectorScrollThumbStyle}" />
+                                </Track.Thumb>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- The source line's own scroller: the bar sits in a fixed 4 DIP row under the text (the
+             room the field always kept below its text), so showing it never changes any height. -->
+        <ControlTemplate x:Key="FormulaInspectorSourceLineTemplate" TargetType="{x:Type ScrollViewer}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="4" />
+                </Grid.RowDefinitions>
+                <ScrollContentPresenter x:Name="PART_ScrollContentPresenter"
+                                        CanContentScroll="{TemplateBinding CanContentScroll}" />
+                <ScrollBar x:Name="PART_HorizontalScrollBar"
+                           Grid.Row="1"
+                           Orientation="Horizontal"
+                           Style="{StaticResource FormulaInspectorSourceScrollBarStyle}"
+                           Minimum="0"
+                           Maximum="{TemplateBinding ScrollableWidth}"
+                           ViewportSize="{TemplateBinding ViewportWidth}"
+                           Value="{TemplateBinding HorizontalOffset}"
+                           Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}" />
+            </Grid>
+        </ControlTemplate>
+
+        <!-- One line: a long source scrolls sideways (caret, thin bar, horizontal wheel or touchpad),
+             the Inspector never grows taller. -->
+        <Style x:Key="FormulaInspectorSourceFieldStyle" TargetType="{x:Type TextBox}">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{StaticResource FormulaInspectorInk}" />
+            <Setter Property="CaretBrush" Value="{StaticResource FormulaInspectorInk}" />
+            <Setter Property="SelectionBrush" Value="{StaticResource FormulaInspectorSelection}" />
+            <Setter Property="SelectionTextBrush" Value="{StaticResource FormulaInspectorInk}" />
+            <Setter Property="SelectionOpacity" Value="0.65" />
+            <Setter Property="BorderBrush" Value="{StaticResource FormulaInspectorAccent}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="TextWrapping" Value="NoWrap" />
+            <Setter Property="AcceptsReturn" Value="False" />
+            <Setter Property="AcceptsTab" Value="False" />
+            <Setter Property="HorizontalScrollBarVisibility" Value="Auto" />
+            <Setter Property="VerticalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type TextBox}">
+                        <Border x:Name="SourceUnderline"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                Padding="{TemplateBinding Padding}">
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          Focusable="False"
+                                          Template="{StaticResource FormulaInspectorSourceLineTemplate}" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A quiet text action: muted ink, darker and underlined on hover or keyboard focus. -->
+        <Style x:Key="FormulaInspectorTextActionStyle" TargetType="{x:Type Button}">
+            <Setter Property="Foreground" Value="{StaticResource FormulaInspectorMutedInk}" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Button}">
+                        <Border Background="Transparent" Padding="0,1">
+                            <TextBlock x:Name="ActionLabel"
+                                       Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
+                                       Foreground="{TemplateBinding Foreground}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsMouseOver" Value="True" />
+                                    <Condition Property="IsEnabled" Value="True" />
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="ActionLabel" Property="Foreground" Value="{StaticResource FormulaInspectorInk}" />
+                                <Setter TargetName="ActionLabel" Property="TextDecorations" Value="Underline" />
+                            </MultiTrigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="ActionLabel" Property="Foreground" Value="{StaticResource FormulaInspectorInk}" />
+                                <Setter TargetName="ActionLabel" Property="TextDecorations" Value="Underline" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="ActionLabel" Property="Foreground" Value="{StaticResource FormulaInspectorDisabledInk}" />
+                                <Setter Property="Cursor" Value="Arrow" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Border x:Name="InspectorSurface"
+            Background="{StaticResource FormulaInspectorPaper}"
+            BorderBrush="{StaticResource FormulaInspectorBorder}"
+            BorderThickness="1"
+            CornerRadius="6"
+            Padding="8,5,8,5"
+            TextElement.Foreground="{StaticResource FormulaInspectorInk}"
+            MouseLeftButtonDown="InspectorSurface_OnMouseLeftButtonDown">
+        <!-- One row per concern, no title bar: the source, its status, then actions. Result rows
+             (F2-D) go between the source and the action row, and their actions join that row. -->
+        <StackPanel x:Name="InspectorRows">
+            <TextBox x:Name="SourceField"
+                     Style="{StaticResource FormulaInspectorSourceFieldStyle}"
+                     AutomationProperties.Name="Formula source"
+                     SpellCheck.IsEnabled="False"
+                     textHistory:GroupedTextHistory.IsEnabled="True"
+                     textHistory:GroupedTextHistory.EnterMode="Submit"
+                     ToolTip="Enter applies, Esc cancels" />
+            <TextBlock x:Name="StatusText"
+                       Margin="0,4,0,0"
+                       FontSize="11"
+                       TextWrapping="Wrap"
+                       Foreground="{StaticResource FormulaInspectorWarningText}"
+                       Visibility="Collapsed" />
+            <StackPanel x:Name="ActionRow"
+                        Margin="0,5,0,0"
+                        Orientation="Horizontal">
+                <Button x:Name="ConvertToTextButton"
+                        Style="{StaticResource FormulaInspectorTextActionStyle}"
+                        Content="Convert to text"
+                        AutomationProperties.Name="Convert to text"
+                        AutomationProperties.HelpText="Turns the formula into ordinary text: the source shown above"
+                        Click="ConvertToTextButton_OnClick" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</UserControl>

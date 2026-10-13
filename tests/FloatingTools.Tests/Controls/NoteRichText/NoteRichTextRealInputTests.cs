@@ -157,14 +157,14 @@ public sealed class NoteRichTextRealInputTests(ITestOutputHelper output)
         }
     }
 
-    private enum Key : ushort
+    internal enum Key : ushort
     {
-        Back = 0x08, Shift = 0x10, Control = 0x11, End = 0x23, Left = 0x25, Right = 0x27, Delete = 0x2E,
-        A = 0x41, C = 0x43, V = 0x56, X = 0x58, Y = 0x59, Z = 0x5A, Space = 0x20,
+        Back = 0x08, Shift = 0x10, Control = 0x11, End = 0x23, Home = 0x24, Left = 0x25, Right = 0x27, Delete = 0x2E,
+        A = 0x41, C = 0x43, V = 0x56, X = 0x58, Y = 0x59, Z = 0x5A, Space = 0x20, Enter = 0x0D, Escape = 0x1B, F2 = 0x71,
     }
 
     /// <summary>Sends input only while the test window is the foreground window under the pointer.</summary>
-    private sealed class Run(Window window, ITestOutputHelper output)
+    internal sealed class Run(Window window, ITestOutputHelper output)
     {
         public List<string> Results { get; } = [];
         public bool Aborted { get; private set; }
@@ -183,6 +183,7 @@ public sealed class NoteRichTextRealInputTests(ITestOutputHelper output)
 
         public void ClickAt(FrameworkElement editor, TextPointer position)
         {
+            if (Aborted || PresentationSource.FromVisual(editor) is null) return; // nothing to aim at once a run has stopped
             var point = ScreenPoint(editor, position);
             if (!Safe(point)) return;
             SetCursorPos(point.X, point.Y);
@@ -196,6 +197,7 @@ public sealed class NoteRichTextRealInputTests(ITestOutputHelper output)
 
         public void Drag(FrameworkElement editor, TextPointer from, TextPointer to)
         {
+            if (Aborted || PresentationSource.FromVisual(editor) is null) return; // nothing to aim at once a run has stopped
             var (start, end) = (ScreenPoint(editor, from), ScreenPoint(editor, to));
             if (!Safe(start) || !Safe(end)) return;
             SetCursorPos(start.X, start.Y);
@@ -225,6 +227,127 @@ public sealed class NoteRichTextRealInputTests(ITestOutputHelper output)
             }
 
             Pump(150);
+        }
+
+        /// <summary>
+        /// Digits as real virtual keys: WM_KEYDOWN, then the WM_CHAR that TranslateMessage makes
+        /// only when the app leaves the key unhandled (Unicode packets skip that step).
+        /// </summary>
+        public void TypeKeys(string digits)
+        {
+            foreach (var digit in digits)
+            {
+                if (!Safe()) return;
+                Send(KeyInput(digit, false), KeyInput(digit, true));
+                Pump(30);
+            }
+
+            Pump(150);
+        }
+
+        /// <summary>A real wheel notch (negative scrolls down) with the pointer over an element's centre.</summary>
+        public void Wheel(FrameworkElement element, int delta)
+        {
+            if (Aborted || PresentationSource.FromVisual(element) is null) return; // nothing to aim at once a run has stopped
+            var centre = element.PointToScreen(new Point(element.ActualWidth / 2, element.ActualHeight / 2));
+            var point = new NativePoint { X = (int)Math.Round(centre.X), Y = (int)Math.Round(centre.Y) };
+            if (!Safe(point)) return;
+            SetCursorPos(point.X, point.Y);
+            Pump(80);
+            if (!Safe(point)) return;
+            Send(new Input { Type = 0, Mouse = new MouseInput { Flags = WheelFlag, Data = unchecked((uint)delta) } });
+            Pump(500);
+        }
+
+        /// <summary>
+        /// A real horizontal wheel notch (MOUSEEVENTF_HWHEEL → WM_MOUSEHWHEEL, positive = right):
+        /// the message a tilt wheel, and a precision touchpad's two-finger horizontal scroll, send.
+        /// </summary>
+        public void HorizontalWheel(FrameworkElement element, int delta, bool shiftVertical = false)
+        {
+            if (Aborted || PresentationSource.FromVisual(element) is null) return; // nothing to aim at once a run has stopped
+            var centre = element.PointToScreen(new Point(element.ActualWidth / 2, element.ActualHeight / 2));
+            var point = new NativePoint { X = (int)Math.Round(centre.X), Y = (int)Math.Round(centre.Y) };
+            if (!Safe(point)) return;
+            SetCursorPos(point.X, point.Y);
+            Pump(80);
+            if (!Safe(point)) return;
+            if (shiftVertical)
+            {
+                // Shift + the vertical wheel: the other common sideways gesture.
+                Send(KeyInput((ushort)Key.Shift, false),
+                    new Input { Type = 0, Mouse = new MouseInput { Flags = WheelFlag, Data = unchecked((uint)-delta) } },
+                    KeyInput((ushort)Key.Shift, true));
+            }
+            else
+            {
+                Send(new Input { Type = 0, Mouse = new MouseInput { Flags = HorizontalWheelFlag, Data = unchecked((uint)delta) } });
+            }
+
+            Pump(400);
+        }
+
+        /// <summary>Presses on an element's centre, drags it <paramref name="dx"/> screen pixels sideways, releases.</summary>
+        public void DragSideways(FrameworkElement element, int dx)
+        {
+            if (Aborted || PresentationSource.FromVisual(element) is null) return; // nothing to aim at once a run has stopped
+            var centre = element.PointToScreen(new Point(element.ActualWidth / 2, element.ActualHeight / 2));
+            var start = new NativePoint { X = (int)Math.Round(centre.X), Y = (int)Math.Round(centre.Y) };
+            if (!Safe(start)) return;
+            SetCursorPos(start.X, start.Y);
+            Pump(80);
+            Mouse(LeftDown);
+            Pump(80);
+            for (var step = 1; step <= 10; step++)
+            {
+                if (!Safe()) { Mouse(LeftUp); return; }
+                SetCursorPos(start.X + dx * step / 10, start.Y);
+                Pump(30);
+            }
+
+            Mouse(LeftUp);
+            Pump(250);
+        }
+
+        /// <summary>Like Alt+Tab: another window takes the foreground (false when Windows refuses).</summary>
+        public bool SwitchTo(Window other)
+        {
+            other.Activate();
+            SetForegroundWindow(new WindowInteropHelper(other).Handle);
+            Pump(300);
+            return GetForegroundWindow() == new WindowInteropHelper(other).Handle;
+        }
+
+        /// <summary>One, two (a double-click) or a right click at the centre of an element.</summary>
+        public void ClickElement(FrameworkElement element, int clicks = 1, bool right = false)
+        {
+            if (Aborted || PresentationSource.FromVisual(element) is null) return; // nothing to aim at once a run has stopped
+            var centre = element.PointToScreen(new Point(element.ActualWidth / 2, element.ActualHeight / 2));
+            var point = new NativePoint { X = (int)Math.Round(centre.X), Y = (int)Math.Round(centre.Y) };
+            if (!Safe(point)) return;
+            SetCursorPos(point.X, point.Y);
+            Pump(80);
+            for (var click = 0; click < clicks; click++)
+            {
+                if (!Safe(point)) return;
+                Mouse(right ? RightDown : LeftDown);
+                Pump(40);
+                Mouse(right ? RightUp : LeftUp);
+                Pump(clicks > 1 ? 60 : 200);
+            }
+
+            Pump(300);
+        }
+
+        /// <summary>Fast typing: all keys in one input batch, before the app handles any.</summary>
+        public void TypeFast(string text)
+        {
+            if (!Safe()) return;
+            Send([.. text.SelectMany(character => character == ' '
+                ? new[] { KeyInput((ushort)Key.Space, false), KeyInput((ushort)Key.Space, true) }
+                : [new Input { Type = 1, Keyboard = new KeyboardInput { Scan = character, Flags = Unicode } },
+                    new Input { Type = 1, Keyboard = new KeyboardInput { Scan = character, Flags = Unicode | KeyUp } }])]);
+            Pump(600);
         }
 
         public void Chord(params Key[] keys)
@@ -285,7 +408,7 @@ public sealed class NoteRichTextRealInputTests(ITestOutputHelper output)
 
         private static void Send(params Input[] inputs) => SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Input>());
 
-        private const uint Extended = 0x0001, KeyUp = 0x0002, Unicode = 0x0004, LeftDown = 0x0002, LeftUp = 0x0004;
+        private const uint Extended = 0x0001, KeyUp = 0x0002, Unicode = 0x0004, LeftDown = 0x0002, LeftUp = 0x0004, RightDown = 0x0008, RightUp = 0x0010, WheelFlag = 0x0800, HorizontalWheelFlag = 0x01000;
     }
 
     [StructLayout(LayoutKind.Sequential)]

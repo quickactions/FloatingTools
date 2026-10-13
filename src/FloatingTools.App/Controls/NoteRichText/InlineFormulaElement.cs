@@ -7,6 +7,7 @@ using System.Windows.Documents;
 using System.Windows.Media;
 using FloatingTools.App.Models;
 using FloatingTools.App.Notes;
+using FloatingTools.App.Notes.MathInput;
 
 namespace FloatingTools.App.Controls.NoteRichText;
 
@@ -43,6 +44,9 @@ public sealed class InlineFormulaElement : FrameworkElement
     /// <summary>The user's original input when it was not the LaTeX (kept for later editing).</summary>
     public InlineMathInput? Input { get; }
 
+    /// <summary>The saved formula this element shows (and keeps while the Inspector edits it).</summary>
+    public InlineFormulaSpan Span => new(Latex, Input);
+
     public double FontSize { get; private set; }
     public InlineFormulaRenderResult Rendered { get; private set; }
     public bool IsFallback => _fallback is not null;
@@ -50,10 +54,20 @@ public sealed class InlineFormulaElement : FrameworkElement
     /// <summary>Distance from this element's top to the math baseline.</summary>
     public double BaselineFromTop => TextBlock.GetBaselineOffset(this);
 
-    public bool IsHighlighted
+    /// <summary>
+    /// Inside the editor's selection. RichTextBox paints the selection itself, so this is
+    /// state only: a second fill here would make formulas darker than the selected prose.
+    /// </summary>
+    public bool IsHighlighted { get; set; }
+
+    /// <summary>
+    /// The formula the Formula Inspector is editing: a subtle outline drawn inside the
+    /// formula's own bounds, so the line never reflows. Distinct from a range selection.
+    /// </summary>
+    public bool IsActive
     {
         get;
-        set
+        internal set
         {
             if (field == value) return;
             field = value;
@@ -61,13 +75,13 @@ public sealed class InlineFormulaElement : FrameworkElement
         }
     }
 
-    public static Brush HighlightBrush { get; } = Freeze(new SolidColorBrush(Color.FromArgb(0x55, 0xB8, 0xBC, 0xC4)));
     private static readonly Brush FallbackBrush = Freeze(new SolidColorBrush(Color.FromArgb(0x30, 0xE0, 0x90, 0x00)));
+    private static readonly Pen ActivePen = Freeze(new Pen(Freeze(new SolidColorBrush(Color.FromArgb(0x99, 0x60, 0x7F, 0x9F))), 1));
 
-    private static Brush Freeze(Brush brush)
+    private static T Freeze<T>(T freezable) where T : Freezable
     {
-        brush.Freeze();
-        return brush;
+        freezable.Freeze();
+        return freezable;
     }
 
     /// <summary>Draws the same formula for a new body font size.</summary>
@@ -114,19 +128,23 @@ public sealed class InlineFormulaElement : FrameworkElement
     protected override void OnRender(DrawingContext context)
     {
         var bounds = new Rect(RenderSize);
-        context.DrawRectangle(IsHighlighted ? HighlightBrush : Brushes.Transparent, null, bounds);
+        context.DrawRectangle(Brushes.Transparent, null, bounds); // hit-testable everywhere
         var foreground = TextElement.GetForeground(this) ?? Brushes.Black;
         if (_fallback is { } text)
         {
             context.DrawRectangle(FallbackBrush, null, bounds);
             text.SetForegroundBrush(foreground);
             context.DrawText(text, new Point(HorizontalPadding, VerticalPadding));
-            return;
+        }
+        else
+        {
+            context.PushTransform(new TranslateTransform(HorizontalPadding, VerticalPadding));
+            context.DrawGeometry(foreground, null, Rendered.Geometry);
+            context.Pop();
         }
 
-        context.PushTransform(new TranslateTransform(HorizontalPadding, VerticalPadding));
-        context.DrawGeometry(foreground, null, Rendered.Geometry);
-        context.Pop();
+        if (IsActive && bounds.Width > 1 && bounds.Height > 1)
+            context.DrawRoundedRectangle(null, ActivePen, new Rect(0.5, 0.5, bounds.Width - 1, bounds.Height - 1), 2, 2);
     }
 
     protected override AutomationPeer OnCreateAutomationPeer() => new FormulaAutomationPeer(this);

@@ -275,6 +275,126 @@ public sealed class NotesRichEditorViewTests(ITestOutputHelper output)
             Assert.InRange(LineY(editor, f.Scroll, editor.CaretIndex), 0, f.Scroll.ViewportHeight);
         }, true, new TextNoteBlock { Text = ReadingText });
 
+    [Fact]
+    public void FormulaInspector_DeepInsideAVisibleLongBlock_DoesNotMoveTheNotesPage()
+        => Run(f =>
+        {
+            var editor = f.Editor(f.First);
+            var formula = editor.FormulaElements.Single(item => item.Latex == "x_{40}");
+            var formulaTop = formula.TranslatePoint(new Point(), f.Scroll).Y;
+            f.Scroll.ScrollToVerticalOffset(
+                f.Scroll.VerticalOffset + formulaTop - f.Scroll.ViewportHeight / 2);
+            f.Drain();
+            var initial = f.Scroll.VerticalOffset;
+            var observed = new List<double> { initial };
+            f.Scroll.ScrollChanged += (_, e) =>
+            {
+                if (e.VerticalChange != 0) observed.Add(f.Scroll.VerticalOffset);
+            };
+            var inspector = editor.FormulaInspector;
+
+            editor.OpenFormulaInspector(formula);
+            f.Drain();
+            Assert.True(inspector.Field.IsKeyboardFocused);
+            // A long source grows the Inspector (it wraps), never the page.
+            inspector.Field.Text = @"\frac{123456789012345678901234567890123456789012345678901234567890}{2}";
+            f.Drain();
+            Assert.True(inspector.Placement.Height > 40);
+            inspector.Cancel(refocus: true);
+            f.Drain();
+
+            Assert.Equal(0, observed.Max(value => Math.Abs(value - initial)));
+        }, true, new TextNoteBlock { Text = ReadingText });
+
+    [Theory]
+    [InlineData(false, 2, 0.15, false)]
+    [InlineData(true, 40, 0.50, true)]
+    [InlineData(false, 65, 0.85, false)]
+    public void VisibleFormula_InspectorOpenAndCloseKeepTheViewportForDirectionFormulaAndCommitPath(
+        bool rtl,
+        int line,
+        double viewportFraction,
+        bool cancel)
+        => Run(f =>
+        {
+            var editor = f.Editor(f.First);
+            var formula = editor.FormulaElements.ElementAt(line);
+            var formulaTop = formula.TranslatePoint(new Point(), f.Scroll).Y;
+            var desiredTop = Math.Min(
+                f.Scroll.ViewportHeight * viewportFraction,
+                f.Scroll.ViewportHeight - formula.RenderSize.Height - 10);
+            f.Scroll.ScrollToVerticalOffset(
+                f.Scroll.VerticalOffset + formulaTop - desiredTop);
+            f.Drain();
+            var initial = f.Scroll.VerticalOffset;
+            var observed = new List<double> { initial };
+            f.Scroll.ScrollChanged += (_, e) =>
+            {
+                if (e.VerticalChange != 0) observed.Add(f.Scroll.VerticalOffset);
+            };
+
+            editor.OpenFormulaInspector(formula);
+            f.Drain();
+            if (cancel) editor.FormulaInspector.Cancel(refocus: true);
+            else Assert.True(editor.FormulaInspector.Commit(refocus: true));
+            f.Drain();
+
+            Assert.Equal(0, observed.Max(value => Math.Abs(value - initial)));
+            Assert.True(editor.IsKeyboardFocused);
+        }, true, new TextNoteBlock { Text = SourceScrollText(rtl) });
+
+    [Fact]
+    public void FormulaAtTheViewportEdge_OpensTheInspectorAboveWithoutScrolling()
+        => Run(f =>
+        {
+            var editor = f.Editor(f.First);
+            var formula = editor.FormulaElements.ElementAt(50);
+            var initialBounds = formula.TransformToAncestor(f.Scroll).TransformBounds(new Rect(formula.RenderSize));
+            f.Scroll.ScrollToVerticalOffset(
+                f.Scroll.VerticalOffset + initialBounds.Top
+                - (f.Scroll.ViewportHeight - formula.RenderSize.Height - 4));
+            f.Drain();
+            var initial = f.Scroll.VerticalOffset;
+
+            // Within the caret's scroll margin of the bottom edge: still not a single pixel.
+            editor.OpenFormulaInspector(formula);
+            f.Drain();
+
+            var anchor = formula.TransformToAncestor(f.Scroll).TransformBounds(new Rect(formula.RenderSize));
+            var placement = editor.FormulaInspector.Placement;
+            Assert.Equal(initial, f.Scroll.VerticalOffset);
+            editor.FormulaInspector.Cancel(refocus: true);
+            f.Drain();
+            Assert.Equal(initial, f.Scroll.VerticalOffset);
+            Assert.True(placement.Bottom <= anchor.Top, $"above the formula: {placement} / {anchor}");
+            Assert.InRange(placement.Top, 0, f.Scroll.ViewportHeight - placement.Height);
+        }, true, new TextNoteBlock { Text = SourceScrollText(false) });
+
+    [Fact]
+    public void InspectorFocus_DoesNotNormalizeAdjacentTextBlocks()
+        => Run(f =>
+        {
+            var blocks = f.Vm.ActiveBlocks.OfType<TextNoteBlock>().ToList();
+            Assert.Equal(2, blocks.Count);
+            var editor = f.Editor(blocks[0]);
+            var formula = Assert.Single(editor.FormulaElements);
+            f.FocusEditor(editor);
+            f.Vm.ActiveBlocks.Remove(f.Vm.ActiveBlocks.OfType<ImageNoteBlock>().Single());
+            f.Drain();
+            Assert.Equal(2, f.Vm.ActiveBlocks.OfType<TextNoteBlock>().Count());
+
+            editor.OpenFormulaInspector(formula);
+            f.Drain();
+
+            Assert.Equal(blocks, f.Vm.ActiveBlocks.OfType<TextNoteBlock>());
+            Assert.Same(formula, editor.EditingFormula);
+            Assert.True(editor.FormulaInspector.Field.IsKeyboardFocused);
+            Assert.Equal("draft remains", blocks[1].Text);
+        }, true,
+            new TextNoteBlock { Text = "before $x$" },
+            Image(),
+            new TextNoteBlock { Text = "draft remains" });
+
     [Theory]
     [InlineData(30, 50)]
     [InlineData(100, 150)]
@@ -289,6 +409,18 @@ public sealed class NotesRichEditorViewTests(ITestOutputHelper output)
             f.FocusEditor(editor);
             editor.CaretIndex = block.Text.IndexOf(" end", StringComparison.Ordinal);
             f.Type(editor, "w"); // JIT warm-up
+
+            var conversionTimes = new List<double>();
+            void FastType(NoteRichTextEditor target, string text)
+            {
+                var source = PresentationSource.FromVisual(target)!;
+                foreach (var character in text)
+                {
+                    if (character == ' ') InputManager.Current.ProcessInput(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.Space) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+                    else TextCompositionManager.StartComposition(new TextComposition(InputManager.Current, target, character.ToString()));
+                }
+                f.Drain();
+            }
 
             double Time(int count, Action step)
             {
@@ -311,9 +443,26 @@ public sealed class NotesRichEditorViewTests(ITestOutputHelper output)
             var scroll = Time(10, () => { f.Scroll.ScrollToVerticalOffset(f.Scroll.VerticalOffset + 300); f.Drain(); });
             var rebuild = Time(1, () => { f.First.Text += " outside"; f.Drain(); });
 
+            // F2-C: the Space that converts a word, measured apart from ordinary typing.
+            f.FocusEditor(editor);
+            editor.CaretIndex = editor.Text.IndexOf(" end", StringComparison.Ordinal);
+            var before = editor.FormulaElements.Count();
+            var conversion = Time(5, () =>
+            {
+                f.Type(editor, "4בחירה2"); // not timed below: only the Space is
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                f.Key(editor, Key.Space);
+                conversionTimes.Add(watch.Elapsed.TotalMilliseconds);
+            });
+            Assert.Equal(before + 5, editor.FormulaElements.Count());
+            var fastStart = System.Diagnostics.Stopwatch.StartNew();
+            FastType(editor, "sqrt9 איקסבריבוע 7איקס ");
+            var fast = fastStart.Elapsed.TotalMilliseconds;
+            Assert.Equal(before + 8, editor.FormulaElements.Count());
+
             output.WriteLine($"{paragraphs} paragraphs / {formulas} formulas (ms): open {open.ElapsedMilliseconds}, type {typing:0.0}/key, "
                 + $"caret {caret:0.0}/move, select {selection:0.0}/step, select all {selectAll:0.0}, undo {undo:0.0}, paste {paste:0.0}, "
-                + $"scroll {scroll:0.0}/step, outside rebuild {rebuild:0.0}");
+                + $"scroll {scroll:0.0}/step, outside rebuild {rebuild:0.0}, conversion Space {conversionTimes.Average():0.0} (max {conversionTimes.Max():0.0}), fast 3-word sequence {fast:0.0}");
             Assert.Equal(f.First.Text, editor.Text);
             Assert.InRange(caret, 0, 100);
             Assert.InRange(selection, 0, 100);
@@ -321,6 +470,7 @@ public sealed class NotesRichEditorViewTests(ITestOutputHelper output)
             Assert.InRange(paste, 0, 500);
             Assert.InRange(scroll, 0, 150);
             Assert.InRange(rebuild, 0, 2000);
+            Assert.InRange(conversionTimes.Average(), 0, 250);
         }, true, 560, block);
     }
 
@@ -507,6 +657,22 @@ public sealed class NotesRichEditorViewTests(ITestOutputHelper output)
 
     private static readonly string ReadingText = string.Join("\n", Enumerable.Range(0, 70).Select(i =>
         $"Line {i} with $x_{{{i}}}$ and words שלום so it wraps in a narrow panel $\\frac{{{i}}}{{2}}$ end."));
+
+    private static string SourceScrollText(bool rtl) => string.Join("\n", Enumerable.Range(0, 72).Select(i =>
+    {
+        var formula = (i % 3) switch
+        {
+            0 => $@"\sqrt{{{i + 1}}}",
+            1 => $@"\frac{{{i + 1}}}{{2}}",
+            _ => $@"\binom{{{i + 2}}}{{2}}",
+        };
+        var prose = i % 2 == 0
+            ? "short"
+            : "a deliberately long wrapped line with more words and Hebrew מילים for layout coverage";
+        return rtl
+            ? $"שורה {i} {prose} ${formula}$ סוף"
+            : $"Line {i} {prose} ${formula}$ end";
+    }));
 
     // Paragraphs of prose with the formulas spread across them (all distinct, so none is cached).
     private static string StressText(int paragraphs, int formulas) => string.Join("\n", Enumerable.Range(0, paragraphs).Select(i =>

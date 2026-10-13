@@ -14,7 +14,7 @@ internal static class WpfTestApplication
 {
     private static readonly Lazy<Dispatcher> AppDispatcher = new(CreateDispatcher);
 
-    public static void Run(Action action)
+    public static void Run(Action action, TimeSpan? timeout = null)
     {
         ArgumentNullException.ThrowIfNull(action);
         var operation = AppDispatcher.Value.InvokeAsync(() =>
@@ -25,7 +25,7 @@ internal static class WpfTestApplication
             try { action(); }
             finally { Keyboard.ClearFocus(); }
         });
-        if (!operation.Task.Wait(TimeSpan.FromSeconds(20)))
+        if (!operation.Task.Wait(timeout ?? TimeSpan.FromSeconds(20)))
         {
             throw new TimeoutException("The shared WPF test dispatcher did not complete in time.");
         }

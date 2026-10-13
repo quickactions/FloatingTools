@@ -86,5 +86,39 @@ internal sealed class RichEditorHost : IDisposable
         Drain();
     }
 
+    /// <summary>Fast typing: every key is sent before RichTextBox applies any of them.</summary>
+    public void TypeFast(string text)
+    {
+        Focus();
+        var source = PresentationSource.FromVisual(Editor)!;
+        foreach (var character in text)
+        {
+            if (character == ' ')
+                InputManager.Current.ProcessInput(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, System.Windows.Input.Key.Space) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            else TextCompositionManager.StartComposition(new TextComposition(InputManager.Current, Editor, character.ToString()));
+        }
+
+        Drain();
+    }
+
+    /// <summary>Typing into whatever has keyboard focus (a formula's source box).</summary>
+    public void TypeIntoFocused(string text)
+    {
+        foreach (var character in text)
+        {
+            TextCompositionManager.StartComposition(new TextComposition(InputManager.Current, (IInputElement)Keyboard.FocusedElement, character.ToString()));
+            Drain();
+        }
+    }
+
+    /// <summary>A key press to whatever has keyboard focus.</summary>
+    public void KeyToFocused(Key key)
+    {
+        var source = PresentationSource.FromVisual((Visual)Keyboard.FocusedElement)!;
+        var args = new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+        InputManager.Current.ProcessInput(args);
+        Drain();
+    }
+
     public void Dispose() => Window.Close();
 }

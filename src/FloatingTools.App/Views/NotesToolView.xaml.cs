@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using FloatingTools.App.Controls;
+using FloatingTools.App.Controls.NoteRichText;
 using FloatingTools.App.Models;
 using FloatingTools.App.Notes;
 using FloatingTools.App.Platform.Windows;
@@ -48,6 +49,12 @@ public partial class NotesToolView : UserControl
     public NotesToolView()
     {
         InitializeComponent();
+        // One Formula Inspector for the whole page, shown over its viewport.
+        NoteRichTextEditor.SetFormulaInspectorHost(this, NotePageScrollViewer);
+        FormulaInspector.For(NotePageScrollViewer).Closed += async (_, backInText) =>
+        {
+            if (!backInText) await NormalizeTextBlocksAsync();
+        };
         _scrollPosition = new NotesScrollPositionKeeper(this,
             NotePageScrollViewer, NotePageContentGrid, NoteBlocksItemsControl);
         IsVisibleChanged += OnIsVisibleChanged;
@@ -450,6 +457,19 @@ public partial class NotesToolView : UserControl
     private async void TextBlockEditor_OnLostKeyboardFocus(
         object sender,
         KeyboardFocusChangedEventArgs e)
+    {
+        // Editing a formula in the Formula Inspector is still editing this block: normalizing
+        // (and possibly merging) it now would replace the formula being edited. The block is
+        // normalized when the Inspector closes without returning to the text.
+        if (FormulaInspector.Contains(e.NewFocus as DependencyObject))
+        {
+            return;
+        }
+
+        await NormalizeTextBlocksAsync();
+    }
+
+    private async Task NormalizeTextBlocksAsync()
     {
         if (DataContext is NotesToolViewModel viewModel)
         {

@@ -25,7 +25,7 @@ namespace FloatingTools.App.Controls.NoteRichText;
 /// Native RichTextBox undo and clipboard cannot keep embedded formulas, so history is
 /// the app's grouped text history over the saved form, and Copy/Cut/Paste/drop are its own.
 /// </summary>
-public sealed class NoteRichTextEditor : RichTextBox, INoteTextEditor
+public sealed partial class NoteRichTextEditor : RichTextBox, INoteTextEditor
 {
     /// <summary>Private clipboard format: an <see cref="InlineMathContent"/> as JSON.</summary>
     public const string ClipboardFormat = "FloatingTools.Notes.InlineText.v1";
@@ -83,15 +83,12 @@ public sealed class NoteRichTextEditor : RichTextBox, INoteTextEditor
         TextCompositionManager.AddPreviewTextInputUpdateHandler(this, (_, _) => _composing = true);
         // RichTextBox marks TextInput handled: listen to handled events too.
         AddHandler(TextCompositionManager.TextInputEvent, new TextCompositionEventHandler((_, _) => EndComposition()), true);
+        PreviewTextInput += (_, e) => NoteTypedText(e);
         PreviewKeyDown += OnEditorPreviewKeyDown;
-        AddHandler(RequestBringIntoViewEvent, new RequestBringIntoViewEventHandler((_, e) =>
-        {
-            // The caret asks to be shown; only a focused editor's caret may move the Notes page,
-            // and never during a rebuild. Explicit BringIntoView calls on the editor still pass.
-            if (!ReferenceEquals(e.TargetObject, this) && (_holdingPage || !IsKeyboardFocusWithin)) e.Handled = true;
-        }));
+        AddHandler(RequestBringIntoViewEvent, new RequestBringIntoViewEventHandler(OnEditorRequestBringIntoView));
         SelectionChanged += (_, _) => UpdateFormulaHighlight();
         DataContextChanged += (_, e) => Attach(e.NewValue as TextNoteBlock);
+        InitializeFormulaEditing();
         // A hidden editor stops listening; shown again, it reloads only if the block changed.
         Unloaded += (_, _) =>
         {
@@ -110,6 +107,22 @@ public sealed class NoteRichTextEditor : RichTextBox, INoteTextEditor
                 _history.Reset();
             }
         };
+    }
+
+    private void OnEditorRequestBringIntoView(object sender, RequestBringIntoViewEventArgs e)
+    {
+        // While the Formula Inspector edits one of this editor's formulas, nothing in the
+        // editor moves the Notes page: the keyboard is in the Inspector, and a request from
+        // inside the RichTextBox then resolves to its origin (a whole-block jump).
+        if (EditingFormula is not null)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        // The caret asks to be shown; only a focused editor's caret may move the Notes page,
+        // and never during a rebuild. Explicit BringIntoView calls on the editor still pass.
+        if (!ReferenceEquals(e.TargetObject, this) && (_holdingPage || !IsKeyboardFocusWithin)) e.Handled = true;
     }
 
     /// <summary>The grouped history (tests and the Notes view's shortcut routing).</summary>
@@ -261,6 +274,10 @@ public sealed class NoteRichTextEditor : RichTextBox, INoteTextEditor
 
     private void Load(IReadOnlyList<InlineMathSpan> spans)
     {
+        // A rebuild (undo, an outside write) replaces every formula: an open Inspector's draft
+        // has nothing left to apply to, and the saved formula is unchanged.
+        if (EditingFormula is not null) FormulaInspector.Cancel(refocus: false);
+        _pendingBoundaries.Clear();
         HoldPageUntilLayout();
         _applying++;
         try
@@ -330,7 +347,12 @@ public sealed class NoteRichTextEditor : RichTextBox, INoteTextEditor
     protected override void OnTextChanged(TextChangedEventArgs e)
     {
         _map = null;
-        if (_applying == 0) WriteBack();
+        if (_applying == 0)
+        {
+            WriteBack();
+            DetectTypedBoundaries(e);
+        }
+
         base.OnTextChanged(e); // the grouped history records after the saved form is current
     }
 
@@ -435,7 +457,10 @@ public sealed class NoteRichTextEditor : RichTextBox, INoteTextEditor
         {
             EditingCommands.EnterParagraphBreak.Execute(null, this);
             e.Handled = true;
+            return;
         }
+
+        if (HandleFormulaKey(e)) e.Handled = true;
     }
 
     // ------------------------------------------------------------------ clipboard
