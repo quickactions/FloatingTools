@@ -616,6 +616,142 @@ public sealed class NotesFormulaRuntimeTests
             Assert.True(view.ActualHeight > singleLine * 1.5, $"{singleLine} -> {view.ActualHeight}");
         });
 
+    [Theory]
+    [InlineData("Light")]
+    [InlineData("Dark")]
+    public void SourceEditor_IsWhiteNotesPaperWithReadableInkSelectionAndFocusInBothThemes(string theme)
+        => RunIn(theme, f =>
+        {
+            f.Vm.BeginFormulaEdit(f.Formula); f.Drain();
+            var editor = f.Element<TextBox>("FormulaSourceEditor");
+
+            Assert.Same(Application.Current.FindResource("NotesPaperTextBoxStyle"), editor.Style);
+            Assert.NotSame(Application.Current.FindResource("FloatingToolsBrushSurfaceInput"), editor.Background);
+            var surface = (Border)editor.Template.FindName("PaperInputSurface", editor);
+            Assert.Equal(Colors.White, ((SolidColorBrush)surface.Background).Color);
+            Assert.Equal(Paper("NotesPaperInk"), ((SolidColorBrush)editor.Foreground).Color);
+            Assert.Equal(Paper("NotesPaperInk"), ((SolidColorBrush)editor.CaretBrush).Color);
+            Assert.Equal(Paper("NotesPaperInk"), ((SolidColorBrush)editor.SelectionTextBrush).Color);
+            Assert.Equal(Paper("NotesTextSelectionBrush"), ((SolidColorBrush)editor.SelectionBrush).Color);
+
+            // WCAG: body text AAA on paper; selected text stays readable on the blended highlight.
+            Assert.True(Contrast(Paper("NotesPaperInk"), Colors.White) >= 7);
+            var highlight = Blend(Paper("NotesTextSelectionBrush"), Colors.White, editor.SelectionOpacity);
+            Assert.True(Contrast(Paper("NotesPaperInk"), highlight) >= 4.5);
+
+            // Focus, caret, name and direction are what they always were; focus shows as an accent border.
+            Assert.Same(editor, FocusManager.GetFocusedElement(f.Window));
+            Assert.Equal(Paper("NotesPaperAccent"), ((SolidColorBrush)surface.BorderBrush).Color);
+            Assert.Equal("Formula source (LaTeX)", AutomationProperties.GetName(editor));
+            Assert.Equal(FlowDirection.LeftToRight, editor.FlowDirection);
+            Assert.True(editor.AcceptsReturn);
+        });
+
+    [Theory]
+    [InlineData("Light")]
+    [InlineData("Dark")]
+    public void InvalidDraftMessage_UsesReadablePaperWarningInBothThemes(string theme)
+        => RunIn(theme, f =>
+        {
+            f.Vm.BeginFormulaEdit(f.Formula); f.Drain();
+            f.Formula.SourceDraft = @"\frac{a}{\nosuchcommand"; f.Drain();
+            var message = f.Element<TextBlock>("FormulaEditorMessage");
+            Assert.Equal(Visibility.Visible, message.Visibility);
+            Assert.Equal(Paper("NotesPaperWarningText"), ((SolidColorBrush)message.Foreground).Color);
+            Assert.True(Contrast(Paper("NotesPaperWarningText"), Colors.White) >= 4.5);
+            Assert.True(f.Element<FormulaView>("FormulaPreviewView").IsShowingStale);
+        });
+
+    [Theory]
+    [InlineData("Dark", 340, false)]
+    [InlineData("Dark", 720, true)]
+    [InlineData("Light", 260, true)]
+    [InlineData("Light", 720, false)]
+    public void PaperStyling_LeavesEnterEscRenderingAcrossResizeAndDockUnchanged(string theme, int width, bool topDocked)
+        => RunIn(theme, f =>
+        {
+            f.Vm.BeginFormulaEdit(f.Formula); f.Drain();
+            f.Window.Width = width; f.View.SetTopDocked(topDocked); f.Drain();
+            var editor = f.Element<TextBox>("FormulaSourceEditor");
+            Assert.Same(Application.Current.FindResource("NotesPaperTextBoxStyle"), editor.Style);
+            Assert.True(editor.TranslatePoint(new Point(editor.ActualWidth, 0), f.Scroll).X <= f.Scroll.ViewportWidth + 0.5);
+
+            editor.Text = @"\sqrt{x}"; f.Drain();
+            Assert.True(f.Element<FormulaView>("FormulaPreviewView").Result.IsRendered);
+            f.View.HandleFormulaEditorKeyAsync(f.Vm, f.Formula, Key.Enter, ModifierKeys.None).GetAwaiter().GetResult(); f.Drain();
+            Assert.Equal(@"\sqrt{x}", f.Formula.Source);
+            Assert.False(f.Formula.IsEditing);
+            Assert.True(f.Element<FormulaView>("FormulaDisplayView").Result.IsRendered);
+
+            f.Vm.BeginFormulaEdit(f.Formula); f.Drain();
+            f.Element<TextBox>("FormulaSourceEditor").Text = "discarded";
+            f.View.HandleFormulaEditorKeyAsync(f.Vm, f.Formula, Key.Escape, ModifierKeys.None).GetAwaiter().GetResult(); f.Drain();
+            Assert.Equal(@"\sqrt{x}", f.Formula.Source);
+            Assert.False(f.Formula.IsEditing);
+        });
+
+    [Fact]
+    public void SearchWatermark_NamesTheWholeNoteScopeAndSearchStillMatchesBodyText()
+        => Run(f =>
+        {
+            var search = (TextBox)f.View.FindName("NotesSearchTextBox");
+            Assert.Equal("Search notes", TextBoxWatermark.GetText(search));
+            Assert.DoesNotContain("title", TextBoxWatermark.GetText(search)!, StringComparison.OrdinalIgnoreCase);
+
+            // Title is "Formula note"; these terms only occur in body text and formula source.
+            f.Vm.SearchQuery = "Following"; f.Drain();
+            Assert.Single(f.Vm.FilteredNotes);
+            f.Vm.SearchQuery = @"\frac"; f.Drain();
+            Assert.Single(f.Vm.FilteredNotes);
+            f.Vm.SearchQuery = "nothing-matches-this"; f.Drain();
+            Assert.Empty(f.Vm.FilteredNotes);
+        });
+
+    [Fact]
+    public void FormulaInspector_KeepsItsOwnAcceptedPaperResources()
+    {
+        // Option B: N2 introduces shared Notes-paper tokens without migrating the accepted Inspector.
+        var inspector = File.ReadAllText(SourcePath("Controls/NoteRichText/FormulaInspector.xaml"));
+        Assert.Contains("x:Key=\"FormulaInspectorPaper\" Color=\"#FFFFFFFF\"", inspector);
+        Assert.Contains("x:Key=\"FormulaInspectorInk\" Color=\"#FF202124\"", inspector);
+        Assert.Contains("x:Key=\"FormulaInspectorAccent\" Color=\"#99607F9F\"", inspector);
+        Assert.DoesNotContain("NotesPaper", inspector);
+    }
+
+    private static Color Paper(string key) => ((SolidColorBrush)Application.Current.FindResource(key)).Color;
+
+    private static Color Blend(Color top, Color bottom, double opacity) => Color.FromRgb(
+        (byte)Math.Round(top.R * opacity + bottom.R * (1 - opacity)),
+        (byte)Math.Round(top.G * opacity + bottom.G * (1 - opacity)),
+        (byte)Math.Round(top.B * opacity + bottom.B * (1 - opacity)));
+
+    private static double Contrast(Color a, Color b)
+    {
+        static double Channel(byte value)
+        {
+            var c = value / 255.0;
+            return c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+        }
+        static double Luminance(Color c) => 0.2126 * Channel(c.R) + 0.7152 * Channel(c.G) + 0.0722 * Channel(c.B);
+        var (l1, l2) = (Luminance(a), Luminance(b));
+        return (Math.Max(l1, l2) + 0.05) / (Math.Min(l1, l2) + 0.05);
+    }
+
+    private static string SourcePath(string relativePath)
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "FloatingTools.sln")))
+            directory = directory.Parent;
+        return Path.Combine(directory?.FullName ?? throw new FileNotFoundException("FloatingTools.sln"),
+            "src", "FloatingTools.App", relativePath.Replace('/', Path.DirectorySeparatorChar));
+    }
+
+    private static void RunIn(string theme, Action<Fixture> test) => WpfTestApplication.RunInTheme(theme, () =>
+    {
+        using var fixture = new Fixture([]);
+        test(fixture);
+    });
+
     private static void PreviewPress(UIElement target, MouseButton button, int clickCount = 1)
     {
         var args = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, button) { RoutedEvent = UIElement.PreviewMouseDownEvent };

@@ -35,15 +35,20 @@ public sealed class C3ToolContentDynamicResourceContractTests
         Assert.DoesNotContain("{StaticResource FloatingToolsBrush", content);
         Assert.Contains("{DynamicResource FloatingToolsBrush", content);
 
-        // The text-block "paper" editor is deliberately theme-invariant
-        // (fixed white surface, fixed dark text/caret/selection) — these 3
-        // literals are the only raw hex expected to remain in this file.
-        var remainingHex = Regex.Matches(content, "#[0-9A-Fa-f]{6,8}")
-            .Select(match => match.Value)
-            .ToHashSet();
-        Assert.Equal(
-            new HashSet<string> { "#FF202124", "#FFB8BCC4" },
-            remainingHex);
+        // The Notes "paper" is deliberately theme-invariant (fixed white surface, fixed dark
+        // text/caret/selection). Its colours live once, in the shared Notes-paper dictionary,
+        // so no raw hex remains in this file.
+        Assert.Empty(Regex.Matches(content, "#[0-9A-Fa-f]{6,8}"));
+        Assert.Contains("{StaticResource NotesPaperInk}", content);
+        Assert.Contains("{StaticResource NotesTextSelectionBrush}", content);
+
+        var paper = System.Xml.Linq.XDocument.Load(FindSourcePath("SharedUi/Styles/NotesPaper.xaml"));
+        var key = System.Xml.Linq.XName.Get("Key", "http://schemas.microsoft.com/winfx/2006/xaml");
+        string Color(string name) => paper.Root!.Elements()
+            .Single(element => (string?)element.Attribute(key) == name).Attribute("Color")!.Value;
+        Assert.Equal("#FF202124", Color("NotesPaperInk"));
+        Assert.Equal("#FFB8BCC4", Color("NotesTextSelectionBrush"));
+        Assert.Equal("#FFFFFFFF", Color("NotesPaperBackground"));
     }
 
     [Fact]

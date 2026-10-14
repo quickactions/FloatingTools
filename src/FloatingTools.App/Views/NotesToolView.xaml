@@ -17,9 +17,8 @@
              PreviewDrop="NotesToolView_OnPreviewDrop">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
-        <!-- Notes keeps a white paper surface in both themes; use its existing body ink. -->
-        <SolidColorBrush x:Key="NotesPaperInk" Color="#FF202124" />
-        <SolidColorBrush x:Key="NotesTextSelectionBrush" Color="#FFB8BCC4" />
+        <!-- Notes keeps a white paper surface in both themes: its ink, selection and input
+             styles are the shared Notes-paper tokens (SharedUi/Styles/NotesPaper.xaml). -->
         <converters:NoteTitleDirectionConverter x:Key="NoteTitleDirectionConverter" />
         <converters:LocalImagePathConverter x:Key="LocalImagePathConverter" />
         <converters:ResponsiveImageDimensionConverter x:Key="ResponsiveImageDimensionConverter" />
@@ -304,7 +303,7 @@
                     MinHeight="31"
                     Background="White"
                     Foreground="{StaticResource NotesPaperInk}"
-                    CaretBrush="#FF202124"
+                    CaretBrush="{StaticResource NotesPaperInk}"
                     SelectionBrush="{StaticResource NotesTextSelectionBrush}"
                     SelectionOpacity="0.65"
                     IsInactiveSelectionHighlightEnabled="True"
@@ -520,7 +519,7 @@
                                 HorizontalAlignment="Center" MaxWidth="320"
                                 Width="{Binding ActualWidth, ElementName=FormulaBlockSurface}">
                         <TextBox x:Name="FormulaSourceEditor"
-                                 Style="{StaticResource FloatingToolsInputBaseStyle}"
+                                 Style="{StaticResource NotesPaperTextBoxStyle}"
                                  Text="{Binding SourceDraft, UpdateSourceTrigger=PropertyChanged}"
                                  FontFamily="{StaticResource FloatingToolsFontFamilyCode}"
                                  FontSize="13"
@@ -558,7 +557,7 @@
                                    FontSize="11"
                                    Margin="0,2,0,0"
                                    HorizontalAlignment="Center"
-                                   Foreground="{DynamicResource FloatingToolsBrushStatusWarning}"
+                                   Foreground="{StaticResource NotesPaperWarningText}"
                                    Visibility="Collapsed" />
                     </StackPanel>
                 </Grid>
@@ -924,9 +923,9 @@
                     Grid.Row="0"
                     Margin="10,2,10,7"
                     Style="{StaticResource NotesSearchTextBoxStyle}"
-                    controls:TextBoxWatermark.Text="Search note titles"
+                    controls:TextBoxWatermark.Text="Search notes"
                     Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
-                    ToolTip="Search note titles" />
+                    ToolTip="Search notes: titles, text, formulas and image titles" />
 
                 <ScrollViewer Grid.Row="1"
                               Style="{StaticResource FloatingToolsSharedScrollViewerStyle}"
