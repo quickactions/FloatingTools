@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace FloatingTools.App.Models;
@@ -60,6 +62,10 @@ public partial class NoteLinkItem : ObservableObject
     private string _displayName = string.Empty;
 
     public string VisibleName => string.IsNullOrWhiteSpace(DisplayName) ? Url : DisplayName;
+
+    /// <summary>Link properties written by a newer build; kept and written back unchanged.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 
     partial void OnUrlChanged(string value) => OnPropertyChanged(nameof(VisibleName));
     partial void OnDisplayNameChanged(string value) => OnPropertyChanged(nameof(VisibleName));

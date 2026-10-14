@@ -3,6 +3,7 @@ using System.Windows.Media.Imaging;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using FloatingTools.App.Models;
+using FloatingTools.App.Notes.Persistence;
 using FloatingTools.App.Notes;
 using A = DocumentFormat.OpenXml.Drawing;
 using DW = DocumentFormat.OpenXml.Drawing.Wordprocessing;
@@ -74,6 +75,10 @@ public static class NoteWordExporter
                             var text = new TextNoteBlock { Text = linkText };
                             body.Append(CreateTextParagraph(mainPart, text, slice, isRtl: false));
                         }
+                        break;
+
+                    case UnknownNoteBlock:
+                        body.Append(CreatePlaceholder(NotesCompatibility.ExportPlaceholder));
                         break;
                 }
             }
@@ -300,7 +305,9 @@ public static class NoteWordExporter
                 DistanceFromRight = 0
             });
 
-    private static W.Paragraph CreateImagePlaceholder() =>
+    private static W.Paragraph CreateImagePlaceholder() => CreatePlaceholder("Image unavailable");
+
+    private static W.Paragraph CreatePlaceholder(string message) =>
         new(
             new W.ParagraphProperties(new W.SpacingBetweenLines { After = "120" }),
             new W.Run(
@@ -308,7 +315,7 @@ public static class NoteWordExporter
                     new W.Italic(),
                     new W.Color { Val = "777777" },
                     new W.FontSize { Val = "18" }),
-                CreateText("Image unavailable")));
+                CreateText(message)));
 
     private static W.ParagraphProperties CreateBodyParagraphProperties(bool isRtl)
     {

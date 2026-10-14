@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using FloatingTools.App.Models;
 using FloatingTools.App.Notes.MathInput;
+using FloatingTools.App.Notes.Persistence;
 using FloatingTools.App.Services;
 
 namespace FloatingTools.App.Notes;
@@ -98,7 +99,7 @@ public sealed class ActiveNoteEditor
         {
             if (note.Blocks[index - 1] is TextNoteBlock previous
                 && note.Blocks[index] is TextNoteBlock current
-                && !current.PreserveBoundaryBefore)
+                && NotesCompatibility.CanJoin(previous, current))
             {
                 InlineMathText.Join(previous, current);
                 note.Blocks.RemoveAt(index);
@@ -133,6 +134,8 @@ public sealed class ActiveNoteEditor
         return clone;
     }
 
+    // Every copy carries what a newer build wrote (preserved properties, unknown blocks):
+    // undo snapshots and restores must never drop it.
     private static NoteBlock CloneBlockCore(NoteBlock block) => block switch
     {
         TextNoteBlock text => new TextNoteBlock
@@ -141,7 +144,8 @@ public sealed class ActiveNoteEditor
             Text = text.Text,
             PreserveBoundaryBefore = text.PreserveBoundaryBefore,
             MathInputs = text.MathInputs?.ToList(),
-            MathEscapes = text.MathEscapes
+            MathEscapes = text.MathEscapes,
+            ExtensionData = NotesCompatibility.Copy(text.ExtensionData)
         },
         ImageNoteBlock image => new ImageNoteBlock
         {
@@ -152,7 +156,8 @@ public sealed class ActiveNoteEditor
             DisplayWidth = image.DisplayWidth,
             Title = image.Title,
             IsCollapsed = image.IsCollapsed,
-            AssetPath = image.AssetPath
+            AssetPath = image.AssetPath,
+            ExtensionData = NotesCompatibility.Copy(image.ExtensionData)
         },
         LinkListNoteBlock links => new LinkListNoteBlock
         {
@@ -161,15 +166,19 @@ public sealed class ActiveNoteEditor
             {
                 Id = item.Id,
                 Url = item.Url,
-                DisplayName = item.DisplayName
-            }))
+                DisplayName = item.DisplayName,
+                ExtensionData = NotesCompatibility.Copy(item.ExtensionData)
+            })),
+            ExtensionData = NotesCompatibility.Copy(links.ExtensionData)
         },
         FormulaNoteBlock formula => new FormulaNoteBlock
         {
             Id = formula.Id,
             Source = formula.Source,
-            Syntax = formula.Syntax
+            Syntax = formula.Syntax,
+            ExtensionData = NotesCompatibility.Copy(formula.ExtensionData)
         },
+        UnknownNoteBlock unknown => new UnknownNoteBlock(unknown),
         _ => throw new NotSupportedException(
             $"Unsupported note block type: {block.GetType().Name}")
     };
@@ -590,21 +599,27 @@ public sealed class ActiveNoteEditor
                 text.MathEscapes = savedText.MathEscapes;
                 text.Text = savedText.Text;
                 text.PreserveBoundaryBefore = savedText.PreserveBoundaryBefore;
+                text.ExtensionData = NotesCompatibility.Copy(savedText.ExtensionData);
                 AutomaticPlaceholders.Remove(text);
                 if (AutomaticPlaceholders.TryGetValue(savedText, out _)) AutomaticPlaceholders.Add(text, new object());
                 return true;
             case (FormulaNoteBlock formula, FormulaNoteBlock savedFormula) when !formula.IsEditing:
                 formula.Source = savedFormula.Source;
                 formula.Syntax = savedFormula.Syntax;
+                formula.ExtensionData = NotesCompatibility.Copy(savedFormula.ExtensionData);
                 return true;
             case (ImageNoteBlock image, ImageNoteBlock savedImage)
                 when string.Equals(image.AssetFileName, savedImage.AssetFileName, StringComparison.Ordinal):
                 image.DisplayWidth = savedImage.DisplayWidth;
                 image.Title = savedImage.Title;
+                image.ExtensionData = NotesCompatibility.Copy(savedImage.ExtensionData);
                 return true;
             case (LinkListNoteBlock links, LinkListNoteBlock savedLinks):
                 return links.Items.Select(item => (item.Id, item.Url, item.DisplayName))
                     .SequenceEqual(savedLinks.Items.Select(item => (item.Id, item.Url, item.DisplayName)));
+            case (UnknownNoteBlock, UnknownNoteBlock):
+                return true; // never edited: the same block is the saved one
+
             default:
                 return false;
         }
@@ -893,6 +908,12 @@ public sealed class ActiveNoteEditor
 
     public IEnumerable<string> GetImageAssetNames(NoteDocument note) =>
         GetImageAssetNames(note.Blocks);
+
+    /// <summary>Every block held by undo and redo history.</summary>
+    public IEnumerable<NoteBlock> GetUndoSnapshotBlocks() =>
+        _undoHistories.Values.Concat(_redoHistories.Values)
+            .SelectMany(history => history)
+            .SelectMany(record => record.Blocks);
 
     public void SelectImage(ImageNoteBlock? image)
     {

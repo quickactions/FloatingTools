@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Windows.Media.Imaging;
 using FloatingTools.App.Models;
+using FloatingTools.App.Notes.Persistence;
 using FloatingTools.App.Notes;
 using FloatingTools.App.Notes.MathInput;
 
@@ -96,6 +97,10 @@ public static class NoteMarkdownExporter
                     sections.Add(string.Join(Environment.NewLine,
                         links.Items.Select(item =>
                             $"- [{EscapeLinkLabel(item.VisibleName)}]({EscapeLinkDestination(item.Url)})")));
+                    break;
+
+                case UnknownNoteBlock:
+                    sections.Add($"> *{NotesCompatibility.ExportPlaceholder}*");
                     break;
             }
         }

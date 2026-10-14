@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Collections.ObjectModel;
 
@@ -34,6 +35,10 @@ public partial class NoteDocument : ObservableObject
     [JsonIgnore]
     [ObservableProperty]
     private bool _isRenaming;
+
+    /// <summary>Note properties written by a newer build; kept and written back unchanged.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public sealed class NotesStorageState
@@ -41,4 +46,19 @@ public sealed class NotesStorageState
     public List<NoteDocument> Notes { get; set; } = [];
 
     public Guid? LastOpenedNoteId { get; set; }
+
+    /// <summary>
+    /// Root properties this build does not understand, kept and written back unchanged.
+    /// The file's format version ("formatVersion") also lives here: the store reads and
+    /// writes it, whatever JSON a newer build used for it (see NotesFormat).
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+
+    /// <summary>
+    /// Set by the store when the file declares a newer major format than this build
+    /// supports: the notes may be read, but nothing is written.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsReadOnlyFutureFormat { get; set; }
 }

@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using FloatingTools.App.Models;
+using FloatingTools.App.Notes.Persistence;
 using FloatingTools.App.Notes;
 using PdfSharp;
 using PdfSharp.Drawing;
@@ -89,6 +90,18 @@ public static class NotePdfExporter
                 case LinkListNoteBlock links when links.Items.Count > 0:
                     using (var rendered = RenderText(
                                string.Join(Environment.NewLine, links.Items.Select(item => item.VisibleName)),
+                               context.ContentWidth,
+                               BodyFontSize,
+                               BodyTypeface))
+                    {
+                        EnsureBlockSpacing(document, ref context);
+                        DrawBitmapAcrossPages(document, ref context, rendered.Bitmap, rendered.PointHeight);
+                    }
+                    break;
+
+                case UnknownNoteBlock:
+                    using (var rendered = RenderText(
+                               $"[{NotesCompatibility.ExportPlaceholder}]",
                                context.ContentWidth,
                                BodyFontSize,
                                BodyTypeface))

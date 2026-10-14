@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FloatingTools.App.Models;
 using FloatingTools.App.Notes;
+using FloatingTools.App.Notes.Persistence;
 using FloatingTools.App.Services;
 
 namespace FloatingTools.App.ViewModels;
@@ -138,7 +139,9 @@ public partial class NotesToolViewModel : ObservableObject
         || note.Blocks.OfType<ImageNoteBlock>().Any(block =>
             !string.IsNullOrWhiteSpace(block.AssetFileName))
         || note.Blocks.OfType<LinkListNoteBlock>().Any(block => block.Items.Count > 0)
-        || note.Blocks.OfType<FormulaNoteBlock>().Any(block => !string.IsNullOrWhiteSpace(block.Source)));
+        || note.Blocks.OfType<FormulaNoteBlock>().Any(block => !string.IsNullOrWhiteSpace(block.Source))
+        // What a newer build wrote is content even when this build cannot see it.
+        || NotesCompatibility.HasPreservedContent(note));
 
     /// <summary>
     /// Set when the notes file exists but could not be read. Nothing is saved for the
@@ -147,6 +150,18 @@ public partial class NotesToolViewModel : ObservableObject
     public NotesLoadException? LoadFailure { get; private set; }
 
     public bool HasLoadFailure => LoadFailure is not null;
+
+    /// <summary>
+    /// The notes file declares a newer major format: the notes are shown, but nothing can
+    /// be changed or saved, and the file is never written.
+    /// </summary>
+    public bool IsReadOnly { get; private set; }
+
+    /// <summary>The inverse of <see cref="IsReadOnly"/> (for enabling edit controls).</summary>
+    public bool CanEdit => !IsReadOnly;
+
+    // Root properties written by a newer build, written back with every save.
+    private Dictionary<string, System.Text.Json.JsonElement>? _rootExtensionData;
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
@@ -161,6 +176,14 @@ public partial class NotesToolViewModel : ObservableObject
             OnPropertyChanged(nameof(LoadFailure));
             OnPropertyChanged(nameof(HasLoadFailure));
             state = new NotesStorageState();
+        }
+
+        _rootExtensionData = state.ExtensionData;
+        if (state.IsReadOnlyFutureFormat)
+        {
+            IsReadOnly = true;
+            OnPropertyChanged(nameof(IsReadOnly));
+            OnPropertyChanged(nameof(CanEdit));
         }
 
         foreach (var note in state.Notes)
@@ -193,14 +216,15 @@ public partial class NotesToolViewModel : ObservableObject
     private void ToggleMenu() => _collection.ToggleMenu();
 
     [RelayCommand]
-    private Task NewNoteAsync() => _collection.NewNoteAsync();
+    private Task NewNoteAsync() => IsReadOnly ? Task.CompletedTask : _collection.NewNoteAsync();
 
     [RelayCommand]
-    private Task NewTemporaryNoteAsync() => _collection.NewTemporaryNoteAsync();
+    private Task NewTemporaryNoteAsync() => IsReadOnly ? Task.CompletedTask : _collection.NewTemporaryNoteAsync();
 
     [RelayCommand]
     private async Task KeepTemporaryNoteAsync()
     {
+        if (IsReadOnly) return; // a newer format: nothing here may change
         await _collection.KeepTemporaryNoteAsync();
         OnPropertyChanged(nameof(IsTemporary));
         OnPropertyChanged(nameof(ActiveTitle));
@@ -210,11 +234,15 @@ public partial class NotesToolViewModel : ObservableObject
     private Task SelectNoteAsync(NoteDocument? note) => _collection.SelectNoteAsync(note);
 
     [RelayCommand]
-    private void BeginRename(NoteDocument? note) => _collection.BeginRename(note);
+    private void BeginRename(NoteDocument? note)
+    {
+        if (!IsReadOnly) _collection.BeginRename(note);
+    }
 
     [RelayCommand]
     private async Task SaveRenameAsync()
     {
+        if (IsReadOnly) return; // a newer format: nothing here may change
         await _collection.SaveRenameAsync();
         OnPropertyChanged(nameof(ActiveTitle));
     }
@@ -223,7 +251,7 @@ public partial class NotesToolViewModel : ObservableObject
     private void CancelRename() => _collection.CancelRename();
 
     [RelayCommand]
-    private Task DeleteNoteAsync(NoteDocument? note) => _collection.DeleteNoteAsync(note);
+    private Task DeleteNoteAsync(NoteDocument? note) => IsReadOnly ? Task.CompletedTask : _collection.DeleteNoteAsync(note);
 
     [RelayCommand]
     private Task ExportNotePdfAsync(NoteDocument? note) =>
@@ -255,6 +283,7 @@ public partial class NotesToolViewModel : ObservableObject
         double availableWidth,
         CancellationToken cancellationToken = default)
     {
+        if (IsReadOnly) return null; // a newer format: nothing here may change
         var image = await Task.Run(
             () => _imageStore.ImportPngAsync(pngBytes, cancellationToken),
             cancellationToken);
@@ -273,6 +302,7 @@ public partial class NotesToolViewModel : ObservableObject
         double availableWidth,
         CancellationToken cancellationToken = default)
     {
+        if (IsReadOnly) return null; // a newer format: nothing here may change
         var image = await Task.Run(
             () => _imageStore.ImportPngAsync(pngBytes, cancellationToken),
             cancellationToken);
@@ -290,6 +320,7 @@ public partial class NotesToolViewModel : ObservableObject
         double availableWidth,
         CancellationToken cancellationToken = default)
     {
+        if (IsReadOnly) return null; // a newer format: nothing here may change
         var image = await Task.Run(
             () => _imageStore.ImportFileAsync(sourcePath, cancellationToken),
             cancellationToken);
@@ -324,6 +355,7 @@ public partial class NotesToolViewModel : ObservableObject
         double availableWidth,
         CancellationToken cancellationToken = default)
     {
+        if (IsReadOnly) return null; // a newer format: nothing here may change
         ArgumentNullException.ThrowIfNull(target);
         if (IsCapturingImage || ActiveNote is not { } note) return null;
 
@@ -363,6 +395,7 @@ public partial class NotesToolViewModel : ObservableObject
 
     public async Task RenameImageAsync(ImageNoteBlock image, string? title)
     {
+        if (IsReadOnly) return; // a newer format: nothing here may change
         if (ActiveNote is not { } note) return;
         var assets = _activeNoteEditor.RenameImage(note, image, title, MaximumUndoOperationsPerNote);
         if (assets is null) return;
@@ -435,6 +468,7 @@ public partial class NotesToolViewModel : ObservableObject
         Func<NoteDocument, FormulaInsertionResult?> insert,
         CancellationToken cancellationToken)
     {
+        if (IsReadOnly) return null; // a newer format: nothing here may change
         if (ActiveNote is not { } note || insert(note) is not { } result) return null;
 
         _newFormula = (result.Block, result.InsertionRecord);
@@ -447,6 +481,7 @@ public partial class NotesToolViewModel : ObservableObject
 
     public void BeginFormulaEdit(FormulaNoteBlock formula)
     {
+        if (IsReadOnly) return; // a newer format: nothing here may change
         if (!ActiveBlocks.Contains(formula)) return;
         SelectImage(null);
         formula.SourceDraft = formula.Source;
@@ -462,6 +497,7 @@ public partial class NotesToolViewModel : ObservableObject
         FormulaNoteBlock formula,
         CancellationToken cancellationToken = default)
     {
+        if (IsReadOnly) return false; // a newer format: nothing here may change
         if (!formula.IsEditing) return false;
         formula.IsEditing = false;
         if (ActiveNote is not { } note || !note.Blocks.Contains(formula)) return false;
@@ -542,6 +578,7 @@ public partial class NotesToolViewModel : ObservableObject
         FormulaNoteBlock formula,
         CancellationToken cancellationToken = default)
     {
+        if (IsReadOnly) return; // a newer format: nothing here may change
         if (ActiveNote is not { } note
             || _activeNoteEditor.DeleteFormula(note, formula, MaximumUndoOperationsPerNote) is not { } evicted)
         {
@@ -560,6 +597,7 @@ public partial class NotesToolViewModel : ObservableObject
         FormulaNoteBlock formula,
         CancellationToken cancellationToken = default)
     {
+        if (IsReadOnly) return; // a newer format: nothing here may change
         CopyFormula(formula);
         await DeleteFormulaAsync(formula, cancellationToken);
     }
@@ -571,6 +609,7 @@ public partial class NotesToolViewModel : ObservableObject
         NoteBlock? anchor,
         CancellationToken cancellationToken = default)
     {
+        if (IsReadOnly) return null; // a newer format: nothing here may change
         if (ActiveNote is not { } note) return null;
         var result = _activeNoteEditor.InsertLinkListBlock(
             note, anchor, MaximumUndoOperationsPerNote);
@@ -584,6 +623,7 @@ public partial class NotesToolViewModel : ObservableObject
 
     public LinkTokenCommitResult CommitLinkTokens(LinkListNoteBlock block, string input)
     {
+        if (IsReadOnly) return new([], input); // a newer format: nothing here may change
         var result = _activeNoteEditor.CommitLinkTokens(
             block, input, MaximumUndoOperationsPerNote);
         return new(result.AcceptedItems, result.InvalidDraft);
@@ -601,6 +641,7 @@ public partial class NotesToolViewModel : ObservableObject
         string url,
         CancellationToken cancellationToken = default)
     {
+        if (IsReadOnly) return false; // a newer format: nothing here may change
         if (_activeNoteEditor.EditLinkItem(
                 block, item, displayName, url, MaximumUndoOperationsPerNote) is null) return false;
         await SaveNowAsync(cancellationToken);
@@ -612,6 +653,7 @@ public partial class NotesToolViewModel : ObservableObject
         NoteLinkItem item,
         CancellationToken cancellationToken = default)
     {
+        if (IsReadOnly) return; // a newer format: nothing here may change
         if (_activeNoteEditor.DeleteLinkItem(block, item, MaximumUndoOperationsPerNote) is null) return;
         await SaveNowAsync(cancellationToken);
     }
@@ -620,6 +662,7 @@ public partial class NotesToolViewModel : ObservableObject
         LinkListNoteBlock block,
         CancellationToken cancellationToken = default)
     {
+        if (IsReadOnly) return false; // a newer format: nothing here may change
         var result = _activeNoteEditor.DeleteLastLinkItemOrBlock(
             block, MaximumUndoOperationsPerNote);
         if (result is null) return false;
@@ -643,12 +686,14 @@ public partial class NotesToolViewModel : ObservableObject
 
     public async Task CutLinkListBlockAsync(LinkListNoteBlock block, CancellationToken cancellationToken = default)
     {
+        if (IsReadOnly) return; // a newer format: nothing here may change
         CopyLinkListBlock(block);
         await DeleteLinkListBlockAsync(block, cancellationToken);
     }
 
     public async Task DeleteLinkListBlockAsync(LinkListNoteBlock block, CancellationToken cancellationToken = default)
     {
+        if (IsReadOnly) return; // a newer format: nothing here may change
         var result = _activeNoteEditor.DeleteLinkListBlock(block, MaximumUndoOperationsPerNote);
         if (result is null) return;
         MarkNoteChanged(result.Note, scheduleSave: false);
@@ -660,6 +705,7 @@ public partial class NotesToolViewModel : ObservableObject
         TextNoteBlock block,
         CancellationToken cancellationToken = default)
     {
+        if (IsReadOnly) return null; // a newer format: nothing here may change
         CopyTextBlock(block);
         return await DeleteTextBlockAsync(block, cancellationToken);
     }
@@ -668,6 +714,7 @@ public partial class NotesToolViewModel : ObservableObject
         TextNoteBlock block,
         CancellationToken cancellationToken = default)
     {
+        if (IsReadOnly) return null; // a newer format: nothing here may change
         if (ActiveNote is not { } note) return null;
         var result = _activeNoteEditor.DeleteTextBlock(note, block, MaximumUndoOperationsPerNote);
         if (result is null) return null;
@@ -681,6 +728,7 @@ public partial class NotesToolViewModel : ObservableObject
         NoteBlock? anchor,
         CancellationToken cancellationToken = default)
     {
+        if (IsReadOnly) return null; // a newer format: nothing here may change
         if (ActiveNote is not { } note) return null;
         var result = _activeNoteEditor.InsertTextBlock(note, anchor, MaximumUndoOperationsPerNote);
         if (result is null) return null;
@@ -693,6 +741,7 @@ public partial class NotesToolViewModel : ObservableObject
 
     public void ResizeImage(ImageNoteBlock image, double requestedWidth, double availableWidth)
     {
+        if (IsReadOnly) return; // a newer format: nothing here may change
         _activeNoteEditor.ResizeImage(image, requestedWidth, availableWidth);
     }
 
@@ -702,6 +751,7 @@ public partial class NotesToolViewModel : ObservableObject
         double availableWidth,
         CancellationToken cancellationToken = default)
     {
+        if (IsReadOnly) return; // a newer format: nothing here may change
         if (ActiveNote is not { } note)
         {
             return;
@@ -736,6 +786,7 @@ public partial class NotesToolViewModel : ObservableObject
     public async Task NormalizeActiveTextBlocksAsync(
         CancellationToken cancellationToken = default)
     {
+        if (IsReadOnly) return; // a newer format: nothing here may change
         if (ActiveNote is not { } note || !_activeNoteEditor.NormalizeActiveTextBlocks(note))
         {
             return;
@@ -752,6 +803,7 @@ public partial class NotesToolViewModel : ObservableObject
         TextNoteBlock emptyBlock,
         CancellationToken cancellationToken = default)
     {
+        if (IsReadOnly) return null; // a newer format: nothing here may change
         if (ActiveNote is not { } note) return null;
         var result = _activeNoteEditor.MergeEmptyTextBlockBackward(note, emptyBlock, MaximumUndoOperationsPerNote);
         if (result is null) return null;
@@ -765,6 +817,7 @@ public partial class NotesToolViewModel : ObservableObject
     public async Task UndoDocumentOperationAsync(
         CancellationToken cancellationToken = default)
     {
+        if (IsReadOnly) return; // a newer format: nothing here may change
         if (ActiveNote is not { } note
             || !_activeNoteEditor.CanUndoDocumentOperation(note))
         {
@@ -787,6 +840,7 @@ public partial class NotesToolViewModel : ObservableObject
 
     public async Task RedoDocumentOperationAsync(CancellationToken cancellationToken = default)
     {
+        if (IsReadOnly) return; // a newer format: nothing here may change
         if (ActiveNote is not { } note || !_activeNoteEditor.CanRedoDocumentOperation(note))
             return;
 
@@ -805,6 +859,7 @@ public partial class NotesToolViewModel : ObservableObject
 
     public async Task DeleteSelectedImageAsync(CancellationToken cancellationToken = default)
     {
+        if (IsReadOnly) return; // a newer format: nothing here may change
         if (ActiveNote is null || SelectedImageBlock is not { } image)
         {
             return;
@@ -1073,7 +1128,7 @@ public partial class NotesToolViewModel : ObservableObject
 
     private async Task SaveSnapshotAsync(CancellationToken cancellationToken = default)
     {
-        if (HasLoadFailure)
+        if (HasLoadFailure || IsReadOnly)
         {
             return;
         }
@@ -1084,7 +1139,8 @@ public partial class NotesToolViewModel : ObservableObject
             Notes = persistedNotes,
             LastOpenedNoteId = ActiveNote is { } note && ShouldPersist(note)
                 ? note.Id
-                : null
+                : null,
+            ExtensionData = _rootExtensionData
         };
         await _store.SaveAsync(state, cancellationToken);
     }
@@ -1139,7 +1195,8 @@ public partial class NotesToolViewModel : ObservableObject
             !string.IsNullOrWhiteSpace(block.Text))
         || note.Blocks.OfType<ImageNoteBlock>().Any()
         || note.Blocks.OfType<LinkListNoteBlock>().Any(block => block.Items.Count > 0)
-        || note.Blocks.OfType<FormulaNoteBlock>().Any(block => !string.IsNullOrWhiteSpace(block.Source));
+        || note.Blocks.OfType<FormulaNoteBlock>().Any(block => !string.IsNullOrWhiteSpace(block.Source))
+        || NotesCompatibility.HasPreservedContent(note);
 
     private HashSet<string> GetReferencedAssetNames(NoteDocument? excludedNote = null) =>
         Notes.Where(note => !ReferenceEquals(note, excludedNote))
@@ -1156,13 +1213,27 @@ public partial class NotesToolViewModel : ObservableObject
         NoteDocument? excludedNote = null)
     {
         var referenced = GetReferencedAssetNames(excludedNote);
+        List<System.Text.Json.JsonElement>? preserved = null;
         foreach (var asset in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            if (!referenced.Contains(asset))
-            {
-                await DeleteImportedAssetAsync(asset, cancellationToken);
-            }
+            if (referenced.Contains(asset)) continue;
+            // Data a newer build wrote may use this file in a way this build cannot see:
+            // keep any asset it mentions. A kept file is only disk space; a deleted one is lost.
+            preserved ??= PreservedJson().ToList();
+            if (NotesCompatibility.MayReferenceAsset(preserved, asset)) continue;
+            await DeleteImportedAssetAsync(asset, cancellationToken);
         }
+    }
+
+    // Everything kept without being understood: root, notes, blocks, links, and the same
+    // in undo history (a restored block brings its data back).
+    private IEnumerable<System.Text.Json.JsonElement> PreservedJson()
+    {
+        var notes = Notes.Append(ActiveNote).OfType<NoteDocument>().Distinct();
+        return NotesCompatibility.Values(_rootExtensionData)
+            .Concat(notes.SelectMany(note =>
+                NotesCompatibility.Values(note.ExtensionData).Concat(NotesCompatibility.PreservedJson(note.Blocks))))
+            .Concat(NotesCompatibility.PreservedJson(_activeNoteEditor.GetUndoSnapshotBlocks()));
     }
 
     private async Task DeleteImportedAssetAsync(

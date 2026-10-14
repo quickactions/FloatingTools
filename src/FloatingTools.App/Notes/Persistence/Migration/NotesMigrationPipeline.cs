@@ -1,5 +1,6 @@
 using FloatingTools.App.Models;
 using FloatingTools.App.Notes.MathInput;
+using FloatingTools.App.Notes.Persistence;
 
 namespace FloatingTools.App.Notes.Persistence.Migration;
 
@@ -8,6 +9,11 @@ namespace FloatingTools.App.Notes.Persistence.Migration;
 /// This is intentionally a small, ordered compatibility pipeline rather than a
 /// version graph: each transformation removes the legacy data it consumes, so
 /// applying the pipeline again is a no-op for already-current documents.
+///
+/// Order: tolerant deserialization first (blocks and properties from a newer build are
+/// kept as JSON), then these migrations, which only read and rewrite known data, then
+/// text-block normalization, which never joins across an unknown block or a text block
+/// carrying a newer build's properties. A note holding such data is never dropped.
 /// </summary>
 public static class NotesMigrationPipeline
 {
@@ -112,7 +118,7 @@ public static class NotesMigrationPipeline
         {
             if (note.Blocks[index - 1] is TextNoteBlock previous
                 && note.Blocks[index] is TextNoteBlock current
-                && !current.PreserveBoundaryBefore)
+                && NotesCompatibility.CanJoin(previous, current))
             {
                 InlineMathText.Join(previous, current);
                 note.Blocks.RemoveAt(index);
@@ -130,5 +136,7 @@ public static class NotesMigrationPipeline
         || note.Blocks.OfType<ImageNoteBlock>().Any(block =>
             !string.IsNullOrWhiteSpace(block.AssetFileName))
         || note.Blocks.OfType<LinkListNoteBlock>().Any(block => block.Items.Count > 0)
-        || note.Blocks.OfType<FormulaNoteBlock>().Any(block => !string.IsNullOrWhiteSpace(block.Source));
+        || note.Blocks.OfType<FormulaNoteBlock>().Any(block => !string.IsNullOrWhiteSpace(block.Source))
+        // What a newer build wrote is content even when this build cannot see it.
+        || NotesCompatibility.HasPreservedContent(note);
 }

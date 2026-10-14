@@ -6,8 +6,8 @@ using FloatingTools.App.ViewModels;
 namespace FloatingTools.Tests.ViewModels;
 
 /// <summary>
-/// A notes file this build cannot read (for example one written by a newer build with
-/// a new block type) must never be replaced by an empty collection.
+/// A notes file this build cannot read (malformed JSON, or a known block that breaks its
+/// contract) must never be replaced by an empty collection.
 /// </summary>
 public sealed class NotesLoadSafetyTests : IDisposable
 {
@@ -32,9 +32,11 @@ public sealed class NotesLoadSafetyTests : IDisposable
         """;
 
     [Fact]
-    public async Task UnknownBlockType_InitializeReportsFailureAndNeverOverwritesTheFile()
+    public async Task MalformedKnownBlock_InitializeReportsFailureAndNeverOverwritesTheFile()
     {
-        var path = await WriteNotesAsync(FutureBlockNotes);
+        // A KNOWN block that breaks its own contract is malformed (an unknown block type is
+        // not: it loads and is kept, see NotesTolerantPersistenceTests).
+        var path = await WriteNotesAsync(FutureBlockNotes.Replace("\"$type\": \"futureBlock\"", "\"$type\": \"text\"").Replace("\"source\": \"x^2\"", "\"text\": 42"));
         var original = await File.ReadAllBytesAsync(path);
         var vm = new NotesToolViewModel(new JsonNotesStore(path), TimeSpan.FromMilliseconds(1));
 

@@ -59,8 +59,9 @@ public sealed class JsonNotesStoreTests : IDisposable
     public static TheoryData<string> UnreadableFiles => new()
     {
         "{ broken json",
-        // A block type from a newer build (or any type this build does not know).
-        """{"notes":[{"id":"6f1c2c8e-8c39-4d43-9a3e-1b1c2d3e4f50","title":"Kept","blocks":[{"$type":"futureBlock","id":"0b9c4a52-5a1e-4f0a-9d2b-3c4d5e6f7a80","payload":"x"}]}]}""",
+        // A KNOWN block type whose data breaks its contract. (A block type this build does
+        // not know is not unreadable: it loads and is kept, see NotesTolerantPersistenceTests.)
+        """{"notes":[{"id":"6f1c2c8e-8c39-4d43-9a3e-1b1c2d3e4f50","title":"Kept","blocks":[{"$type":"text","id":"0b9c4a52-5a1e-4f0a-9d2b-3c4d5e6f7a80","text":42}]}]}""",
     };
 
     [Theory]

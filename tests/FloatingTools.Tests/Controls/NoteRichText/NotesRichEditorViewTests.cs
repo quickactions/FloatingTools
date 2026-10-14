@@ -729,14 +729,14 @@ public sealed class NotesRichEditorViewTests(ITestOutputHelper output)
     {
         private readonly string _assets = Path.Combine(Path.GetTempPath(), $"notes-rich-ui-{Guid.NewGuid():N}");
 
-        internal Fixture(NoteBlock[] blocks, bool rich, double width)
+        internal Fixture(NoteBlock[] blocks, bool rich, double width, bool readOnlyFutureFormat = false)
         {
             var note = new NoteDocument
             {
                 Title = "Rich note",
                 Blocks = new ObservableCollection<NoteBlock>(blocks)
             };
-            Vm = new NotesToolViewModel(new Store(new NotesStorageState { Notes = [note], LastOpenedNoteId = note.Id }),
+            Vm = new NotesToolViewModel(new Store(new NotesStorageState { Notes = [note], LastOpenedNoteId = note.Id, IsReadOnlyFutureFormat = readOnlyFutureFormat }),
                 TimeSpan.FromHours(1), imageStore: new LocalNotesImageStore(_assets),
                 screenImageCaptureService: new NotesCaptureImageRuntimeTests.FakeCapture());
             Vm.InitializeAsync().GetAwaiter().GetResult();

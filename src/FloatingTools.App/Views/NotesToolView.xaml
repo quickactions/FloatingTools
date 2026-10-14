@@ -297,6 +297,7 @@
                     x:Name="TextBlockEditor"
                     textHistory:GroupedTextHistory.IsEnabled="True"
                     Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"
+                    IsReadOnly="{Binding DataContext.IsReadOnly, RelativeSource={RelativeSource AncestorType={x:Type views:NotesToolView}}}"
                     Tag="{Binding Id}"
                     Margin="0"
                     Padding="16,5"
@@ -357,6 +358,7 @@
                         Tag="{Binding}" />
                 <richText:NoteRichTextEditor
                     x:Name="TextBlockEditor"
+                    IsReadOnly="{Binding DataContext.IsReadOnly, RelativeSource={RelativeSource AncestorType={x:Type views:NotesToolView}}}"
                     Tag="{Binding Id}"
                     Margin="0"
                     Padding="16,5"
@@ -412,6 +414,33 @@
                     Owner="{Binding DataContext, RelativeSource={RelativeSource AncestorType={x:Type views:NotesToolView}}}"
                     ClampBoundsElement="{Binding NotesContentSurfaceElement, RelativeSource={RelativeSource AncestorType={x:Type views:NotesToolView}}}"
                     PopupHost="{Binding NotesPopupHostElement, RelativeSource={RelativeSource AncestorType={x:Type views:NotesToolView}}}" />
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- A block written by a newer FloatingTools: kept and saved unchanged, shown as a quiet
+             card on the paper. Its content is never shown or interpreted. -->
+        <DataTemplate DataType="{x:Type models:UnknownNoteBlock}">
+            <StackPanel>
+                <Border x:Name="InsertionZone"
+                        Style="{StaticResource NotesIntermediateInsertionZoneStyle}"
+                        Tag="{Binding}" />
+                <Border x:Name="UnknownBlockCard"
+                        Margin="16,4"
+                        Padding="10,6"
+                        Background="White"
+                        BorderBrush="{StaticResource NotesTextSelectionBrush}"
+                        BorderThickness="1"
+                        CornerRadius="{StaticResource FloatingToolsRadiusSmall}"
+                        ToolTip="{Binding TypeName, StringFormat='Block type: {0}. It is kept unchanged.'}">
+                    <TextBlock x:Name="UnknownBlockText"
+                               Text="This content was created by a newer version of FloatingTools."
+                               AutomationProperties.Name="This content was created by a newer version of FloatingTools. It is kept unchanged."
+                               Foreground="{StaticResource NotesPaperInk}"
+                               Opacity="0.72"
+                               FontFamily="Segoe UI"
+                               FontSize="12.5"
+                               TextWrapping="Wrap" />
+                </Border>
             </StackPanel>
         </DataTemplate>
 
@@ -824,6 +853,7 @@
             <Button Grid.Column="0"
                     Style="{StaticResource NotesTextActionStyle}"
                     Command="{Binding NewNoteCommand}"
+                    IsEnabled="{Binding CanEdit}"
                     ToolTip="New note (Ctrl+N)">
                 <TextBlock Text="+" FontSize="18" />
             </Button>
@@ -846,6 +876,18 @@
                        TextTrimming="CharacterEllipsis"
                        VerticalAlignment="Center"
                        Visibility="{Binding HasLoadFailure, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            <!-- The notes file declares a newer format: shown read-only, never written. -->
+            <TextBlock x:Name="NotesReadOnlyNotice"
+                       Grid.Column="1"
+                       Text="Read-only: created by a newer version of FloatingTools."
+                       ToolTip="These notes were created by a newer version of FloatingTools. Nothing can be changed or saved here, and your notes file is left unchanged."
+                       AutomationProperties.Name="Read-only. These notes were created by a newer version of FloatingTools. Nothing can be changed or saved, and your notes file is left unchanged."
+                       Margin="8,0"
+                       Foreground="{DynamicResource FloatingToolsBrushStatusWarning}"
+                       FontSize="11"
+                       TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center"
+                       Visibility="{Binding IsReadOnly, Converter={StaticResource BooleanToVisibilityConverter}}" />
             <Button Grid.Column="2"
                     Style="{StaticResource NotesTextActionStyle}"
                     Command="{Binding KeepTemporaryNoteCommand}"
@@ -854,6 +896,7 @@
             <Button Grid.Column="3"
                     Style="{StaticResource NotesTextActionStyle}"
                     Command="{Binding NewTemporaryNoteCommand}"
+                    IsEnabled="{Binding CanEdit}"
                     Content="Temporary"
                     ToolTip="Temporary note (Ctrl+Shift+N)" />
         </Grid>

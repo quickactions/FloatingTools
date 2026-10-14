@@ -607,7 +607,7 @@ public partial class NotesToolView : UserControl
     internal void BeginImageRename(ImageNoteBlock image)
     {
         CancelImageRename();
-        if (DataContext is not NotesToolViewModel vm || !vm.ActiveBlocks.Contains(image)) return;
+        if (DataContext is not NotesToolViewModel { IsReadOnly: false } vm || !vm.ActiveBlocks.Contains(image)) return;
         vm.SelectImage(image);
         _renamingImage = image;
         image.TitleDraft = image.DisplayTitle;

@@ -1,8 +1,14 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace FloatingTools.App.Models;
 
+/// <summary>
+/// A note's content unit. Block types this build does not know load as
+/// <see cref="UnknownNoteBlock"/> (see TolerantNoteBlockConverter), so they are not part of
+/// this list.
+/// </summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
 [JsonDerivedType(typeof(TextNoteBlock), "text")]
 [JsonDerivedType(typeof(ImageNoteBlock), "image")]
@@ -12,6 +18,14 @@ namespace FloatingTools.App.Models;
 public abstract partial class NoteBlock : ObservableObject
 {
     public Guid Id { get; set; } = Guid.NewGuid();
+
+    /// <summary>
+    /// Properties written by a newer build that this one does not understand. They are
+    /// kept and written back unchanged; every copy of a block (undo snapshots, restores)
+    /// carries them along. Never edited by this build.
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
 public partial class TextNoteBlock : NoteBlock
