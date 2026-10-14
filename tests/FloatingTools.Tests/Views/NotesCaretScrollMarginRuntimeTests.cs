@@ -87,7 +87,7 @@ public sealed class NotesCaretScrollMarginRuntimeTests
 
     private static void RunWithLongNote(
         bool hebrew,
-        Action<NotesToolView, Grid, ScrollViewer, NoteDirectionalTextBox> assertion)
+        Action<NotesToolView, Grid, ScrollViewer, NoteTextEditorHandle> assertion)
     {
         WpfTestApplication.Run(() =>
         {
@@ -119,8 +119,8 @@ public sealed class NotesCaretScrollMarginRuntimeTests
                     .Single(element => element.Name == "NotePageContentGrid");
                 var viewer = Descendants(view).OfType<ScrollViewer>()
                     .Single(element => element.Name == "NotePageScrollViewer");
-                var editor = Descendants(view).OfType<NoteDirectionalTextBox>()
-                    .Single(element => element.Name == "TextBlockEditor");
+                // N4: whichever editor the product default hosts (rich).
+                var editor = NoteTextEditorHandle.All(view).Single();
                 Assert.True(viewer.ScrollableHeight > 0);
 
                 assertion(view, content, viewer, editor);
@@ -132,25 +132,24 @@ public sealed class NotesCaretScrollMarginRuntimeTests
         });
     }
 
-    private static void RequestCaret(TextBox editor)
+    private static void RequestCaret(NoteTextEditorHandle editor)
     {
         var rect = editor.GetRectFromCharacterIndex(editor.CaretIndex, true);
-        editor.BringIntoView(rect);
+        editor.Control.BringIntoView(rect);
     }
 
-    private static Rect GetCaretInContent(TextBox editor, Visual content)
+    private static Rect GetCaretInContent(NoteTextEditorHandle editor, Visual content)
     {
         var rect = editor.GetRectFromCharacterIndex(editor.CaretIndex, true);
         return editor.TransformToAncestor(content).TransformBounds(rect);
     }
 
-    private static int FindCaretNearestContentTop(TextBox editor, Visual content, double desiredTop)
+    private static int FindCaretNearestContentTop(NoteTextEditorHandle editor, Visual content, double desiredTop)
     {
         var bestIndex = 0;
         var bestDistance = double.MaxValue;
-        for (var line = 0; line < editor.LineCount; line++)
+        foreach (var index in editor.LineStarts())
         {
-            var index = editor.GetCharacterIndexFromLineIndex(line);
             var top = GetCaretInContentAt(editor, content, index).Top;
             var distance = Math.Abs(top - desiredTop);
             if (distance < bestDistance)
@@ -163,7 +162,7 @@ public sealed class NotesCaretScrollMarginRuntimeTests
         return bestIndex;
     }
 
-    private static Rect GetCaretInContentAt(TextBox editor, Visual content, int index) =>
+    private static Rect GetCaretInContentAt(NoteTextEditorHandle editor, Visual content, int index) =>
         editor.TransformToAncestor(content)
             .TransformBounds(editor.GetRectFromCharacterIndex(index, true));
 

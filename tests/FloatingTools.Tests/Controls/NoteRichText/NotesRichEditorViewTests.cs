@@ -729,7 +729,8 @@ public sealed class NotesRichEditorViewTests(ITestOutputHelper output)
     {
         private readonly string _assets = Path.Combine(Path.GetTempPath(), $"notes-rich-ui-{Guid.NewGuid():N}");
 
-        internal Fixture(NoteBlock[] blocks, bool rich, double width, bool readOnlyFutureFormat = false)
+        /// <param name="rich">true/false pins this view's editor; null leaves the product default (N4: rich).</param>
+        internal Fixture(NoteBlock[] blocks, bool? rich, double width, bool readOnlyFutureFormat = false)
         {
             var note = new NoteDocument
             {
@@ -741,7 +742,7 @@ public sealed class NotesRichEditorViewTests(ITestOutputHelper output)
                 screenImageCaptureService: new NotesCaptureImageRuntimeTests.FakeCapture());
             Vm.InitializeAsync().GetAwaiter().GetResult();
             View = new NotesToolView { DataContext = Vm };
-            NoteEditorFeatures.SetUseRichTextEditor(View, rich);
+            if (rich is { } pinned) NoteEditorFeatures.SetUseRichTextEditor(View, pinned);
             Window = new Window { Content = View, Width = width, Height = 420, Left = -10000, Top = -10000,
                 WindowStyle = WindowStyle.None, ShowInTaskbar = false, ShowActivated = false };
             Window.Show();

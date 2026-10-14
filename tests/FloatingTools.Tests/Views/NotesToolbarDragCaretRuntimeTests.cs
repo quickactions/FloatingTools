@@ -29,7 +29,7 @@ public sealed class NotesToolbarDragCaretRuntimeTests
                 Assert.Equal(6, editor.CaretIndex);
             }
 
-            editor.SelectedText = "X";
+            editor.ReplaceSelection("X");
             Assert.Equal("Alpha Xbeta gamma", editor.Text);
         });
 
@@ -66,7 +66,7 @@ public sealed class NotesToolbarDragCaretRuntimeTests
             Assert.Equal(editor.Text.Length, editor.CaretIndex));
     private static void RunWithNote(
         string text,
-        Action<NotesToolView, Window, NoteDirectionalTextBox> assertion)
+        Action<NotesToolView, Window, NoteTextEditorHandle> assertion)
     {
         WpfTestApplication.Run(() =>
         {
@@ -90,8 +90,8 @@ public sealed class NotesToolbarDragCaretRuntimeTests
             {
                 window.Show();
                 Drain();
-                var editor = Descendants(view).OfType<NoteDirectionalTextBox>()
-                    .Single(element => element.Name == "TextBlockEditor");
+                // N4: whichever editor the product default hosts (rich).
+                var editor = NoteTextEditorHandle.All(view).Single();
                 assertion(view, window, editor);
             }
             finally

@@ -80,7 +80,7 @@ public sealed class NotesCaptureImageRuntimeTests
             var offset = f.Scroll.VerticalOffset;
             // Logical focus is what the restored panel hands back to the keyboard; keyboard
             // focus itself also depends on whether this off-screen test window is active.
-            Assert.Same(f.Editor, FocusManager.GetFocusedElement(f.Window));
+            Assert.Same(f.Editor.Control, FocusManager.GetFocusedElement(f.Window));
             f.CaptureService.Next = outcome == "cancel"
                 ? ScreenImageCaptureResult.Cancelled
                 : ScreenImageCaptureResult.Failed;
@@ -88,7 +88,7 @@ public sealed class NotesCaptureImageRuntimeTests
             Assert.Null(f.Capture(new NotesImageInsertionTarget.Text(f.Text, caret, 0)));
 
             Assert.Equal(1, f.CaptureService.Calls);
-            Assert.Same(f.Editor, FocusManager.GetFocusedElement(f.Window));
+            Assert.Same(f.Editor.Control, FocusManager.GetFocusedElement(f.Window));
             Assert.Equal(caret, f.Editor.CaretIndex);
             Assert.Equal(0, f.Editor.SelectionLength);
             Assert.Equal(offset, f.Scroll.VerticalOffset, 1);
@@ -157,8 +157,8 @@ public sealed class NotesCaptureImageRuntimeTests
         internal NotesToolView View { get; }
         internal Window Window { get; }
         internal ScrollViewer Scroll => (ScrollViewer)View.FindName("NotePageScrollViewer");
-        internal TextBox Editor => Descendants(View).OfType<TextBox>()
-            .First(box => box.Name == "TextBlockEditor" && ReferenceEquals(box.DataContext, Text));
+        /// <summary>The text block's editor: the product default (rich), as N4 ships it.</summary>
+        internal NoteTextEditorHandle Editor => NoteTextEditorHandle.For(View, Text);
 
         internal ImageNoteBlock? Capture(NotesImageInsertionTarget target)
         {

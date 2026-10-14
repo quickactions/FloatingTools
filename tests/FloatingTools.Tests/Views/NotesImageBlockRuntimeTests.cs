@@ -510,8 +510,7 @@ public sealed class NotesImageBlockRuntimeTests
         => Run(f =>
         {
             f.Window.Activate(); f.Drain();
-            var editor = Descendants(f.View).OfType<TextBox>()
-                .First(box => box.Name == "TextBlockEditor" && ReferenceEquals(box.DataContext, f.After));
+            var editor = NoteTextEditorHandle.For(f.View, f.After); // N4: the product default editor
             var body = f.Element<Border>("ImageSelectionSurface");
             // Press the image (once, or twice as a real double-click on the image).
             for (var press = 1; press < clickCount; press++)
@@ -536,8 +535,7 @@ public sealed class NotesImageBlockRuntimeTests
         => Run(f =>
         {
             f.Window.Activate(); f.Drain();
-            var editor = Descendants(f.View).OfType<TextBox>()
-                .First(box => box.Name == "TextBlockEditor" && ReferenceEquals(box.DataContext, f.After));
+            var editor = NoteTextEditorHandle.For(f.View, f.After); // N4: the product default editor
             editor.Focus(); f.Drain();
             PressMouse(editor, MouseButton.Left, preview: true, clickCount: 1);
             PressMouse(editor, MouseButton.Left, preview: true, clickCount: 2);
@@ -579,12 +577,10 @@ public sealed class NotesImageBlockRuntimeTests
             f.Image.IsCollapsed = true; f.Drain();
             var imageId = f.Image.Id;
             var beforeText = f.Vm.ActiveBlocks.OfType<TextNoteBlock>().First().Text;
-            var editor = Descendants(f.View).OfType<TextBox>()
-                .First(box => box.Name == "TextBlockEditor"
-                    && ReferenceEquals(box.DataContext, f.Vm.ActiveBlocks[0]));
+            var editor = NoteTextEditorHandle.For(f.View, (TextNoteBlock)f.Vm.ActiveBlocks[0]); // N4: the product default editor
             f.Window.Activate();
             editor.Focus(); f.Drain();
-            Assert.IsAssignableFrom<TextBox>(Keyboard.FocusedElement);
+            Assert.IsAssignableFrom<INoteTextEditor>(Keyboard.FocusedElement);
 
             // Right-click the image, then Delete from its context menu.
             var surface = f.Element<Grid>("ImageBlockSurface");
@@ -597,7 +593,7 @@ public sealed class NotesImageBlockRuntimeTests
                 .RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             f.Drain();
             Assert.Empty(f.Vm.ActiveBlocks.OfType<ImageNoteBlock>());
-            Assert.IsNotAssignableFrom<TextBox>(Keyboard.FocusedElement);
+            Assert.IsNotAssignableFrom<TextBoxBase>(Keyboard.FocusedElement);
 
             // Ctrl+Z belongs to document history now, and restores the image exactly.
             Assert.Equal(NotesHistoryAction.DocumentUndo,
@@ -683,8 +679,7 @@ public sealed class NotesImageBlockRuntimeTests
         {
             f.Window.Activate(); f.Drain();
             // The user was last typing near the top of the long text block below.
-            var editor = Descendants(f.View).OfType<TextBox>()
-                .First(box => box.Name == "TextBlockEditor" && ReferenceEquals(box.DataContext, f.After));
+            var editor = NoteTextEditorHandle.For(f.View, f.After); // N4: the product default editor
             editor.Focus();
             editor.CaretIndex = 3;
             f.Drain();
@@ -715,7 +710,7 @@ public sealed class NotesImageBlockRuntimeTests
                     break;
             }
             f.Drain();
-            Assert.IsNotAssignableFrom<TextBox>(Keyboard.FocusedElement);
+            Assert.IsNotAssignableFrom<TextBoxBase>(Keyboard.FocusedElement);
 
             // Scroll into the middle of the tall text block below the image (wheel or bar),
             // leaving its old caret far above the viewport.
@@ -751,8 +746,7 @@ public sealed class NotesImageBlockRuntimeTests
         => Run(f =>
         {
             f.Window.Activate(); f.Drain();
-            var editor = Descendants(f.View).OfType<TextBox>()
-                .First(box => box.Name == "TextBlockEditor" && ReferenceEquals(box.DataContext, f.After));
+            var editor = NoteTextEditorHandle.For(f.View, f.After); // N4: the product default editor
             PressMouse(f.Element<Border>("ImageSelectionSurface"), MouseButton.Left); f.Drain();
             Assert.Same(f.Image, f.Vm.SelectedImageBlock);
             Assert.False(editor.IsKeyboardFocusWithin);
@@ -872,11 +866,10 @@ public sealed class NotesImageBlockRuntimeTests
         finally { CaretScrollMarginBehavior.PointerPosition = original; }
     });
 
-    private static TextBox LongEditorScrolledBelowTheViewport(Fixture f, bool afterImage)
+    private static NoteTextEditorHandle LongEditorScrolledBelowTheViewport(Fixture f, bool afterImage)
     {
         f.Window.Activate(); f.Drain();
-        var editor = Descendants(f.View).OfType<TextBox>()
-            .First(box => box.Name == "TextBlockEditor" && ReferenceEquals(box.DataContext, f.After));
+        var editor = NoteTextEditorHandle.For(f.View, f.After); // N4: the product default editor
         if (afterImage)
         {
             PressMouse(f.Element<Border>("ImageSelectionSurface"), MouseButton.Left); f.Drain();

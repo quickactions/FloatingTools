@@ -233,7 +233,8 @@ public sealed class NotesScrollPositionRuntimeTests
             viewer.ScrollToVerticalOffset(1000);
             Drain();
             var editor = GetEditor(view);
-            editor.Text += " More text";
+            editor.CaretIndex = editor.Text.Length;
+            editor.ReplaceSelection(" More text");
             Drain();
             Assert.True(viewer.VerticalOffset > 0);
             Assert.False(view.HasPendingScrollRestore);
@@ -284,25 +285,23 @@ public sealed class NotesScrollPositionRuntimeTests
         CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow
     };
 
-    private static (int Index, double Y) TopVisibleCharacter(TextBox editor, ScrollViewer viewer)
+    private static (int Index, double Y) TopVisibleCharacter(NoteTextEditorHandle editor, ScrollViewer viewer)
     {
         var point = viewer.TranslatePoint(new Point(18, 1), editor);
         var index = editor.GetCharacterIndexFromPoint(point, true);
-        var line = editor.GetLineIndexFromCharacterIndex(index);
-        index = editor.GetCharacterIndexFromLineIndex(line);
+        index = editor.Editor.GetLineStartIndex(index);
         return (index, CharacterViewportY(editor, viewer, index));
     }
 
-    private static double CharacterViewportY(TextBox editor, ScrollViewer viewer, int index) =>
+    private static double CharacterViewportY(NoteTextEditorHandle editor, ScrollViewer viewer, int index) =>
         editor.TranslatePoint(new Point(0,
             editor.GetRectFromCharacterIndex(index, true).Top), viewer).Y;
 
     private static double ImageFraction(Image image, ScrollViewer viewer) =>
         -image.TranslatePoint(new Point(), viewer).Y / image.ActualHeight;
 
-    private static NoteDirectionalTextBox GetEditor(NotesToolView view) =>
-        Descendants(view).OfType<NoteDirectionalTextBox>()
-            .Single(item => item.Name == "TextBlockEditor");
+    // N4: whichever editor the product default hosts (rich).
+    private static NoteTextEditorHandle GetEditor(NotesToolView view) => NoteTextEditorHandle.All(view).Single();
 
     private static void Drain() => Dispatcher.CurrentDispatcher.Invoke(
         DispatcherPriority.ApplicationIdle, new Action(() => { }));

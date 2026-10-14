@@ -3,8 +3,10 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using FloatingTools.App.Controls;
 using FloatingTools.App.Controls.NoteRichText;
 using FloatingTools.App.Models;
+using FloatingTools.App.Notes;
 using FloatingTools.App.ViewModels;
 using FloatingTools.App.Views;
 using FloatingTools.App.Platform.Windows;
@@ -438,11 +440,43 @@ public sealed partial class PanelVisibilityRuntimeTests
     }
 
 
+    /// <summary>
+    /// N4: the real PanelWindow, with no editor pinned anywhere, hosts Notes text in the rich editor
+    /// and still types, converts shorthand and splits around images there.
+    /// </summary>
+    internal static void AssertDefaultPanelNotesUseTheRichEditor() => WpfTestApplication.Run(() =>
+    {
+        var toolbar = new FloatingToolbarViewModel(ToolId.Notes);
+        toolbar.SelectToolCommand.Execute(ToolId.Notes);
+        using var panel = PanelFixture.Create(toolbar);
+        Assert.Equal(DependencyProperty.UnsetValue, panel.Window.ReadLocalValue(NoteEditorFeatures.UseRichTextEditorProperty));
+        var blocks = panel.Notes.ActiveNote!.Blocks;
+        blocks.Clear();
+        blocks.Add(new TextNoteBlock { Text = "שלום $x^{2}$ world" });
+        blocks.Add(new ImageNoteBlock { AssetFileName = "missing-image.png" });
+        blocks.Add(new TextNoteBlock { Text = "second" });
+        DrainDispatcher();
+        panel.Window.UpdateLayout();
+
+        var editors = RichEditors(panel);
+        Assert.Equal(2, editors.Count);
+        Assert.DoesNotContain(RichDescendants(panel.Window).OfType<NoteDirectionalTextBox>(), box => box.Name == "TextBlockEditor");
+        Assert.Equal("x^{2}", editors[0].FormulaElements.Single().Latex);
+
+        panel.Window.Activate();
+        editors[1].Focus();
+        DrainDispatcher();
+        editors[1].CaretIndex = editors[1].Text.Length;
+        TypeInto(editors[1], " sqrt9 ");
+        Assert.Equal(@"second $\sqrt{9}$ ", blocks.OfType<TextNoteBlock>().Last().Text);
+        Assert.Single(editors[1].FormulaElements);
+    });
+
     private static PanelFixture RichNotesPanel()
     {
         var toolbar = new FloatingToolbarViewModel(ToolId.Notes);
         toolbar.SelectToolCommand.Execute(ToolId.Notes);
-        var panel = PanelFixture.Create(toolbar, richNotesEditor: true);
+        var panel = PanelFixture.Create(toolbar); // N4: the product default editor, not a pinned one
         var blocks = panel.Notes.ActiveNote!.Blocks;
         blocks.Clear();
         blocks.Add(new TextNoteBlock { Text = @"נחשב $\binom{4}{2}$ ואז $x^{2}$ ונמשיך" });

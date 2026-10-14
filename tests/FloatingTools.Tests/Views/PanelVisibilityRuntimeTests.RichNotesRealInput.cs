@@ -31,7 +31,7 @@ public sealed partial class PanelVisibilityRuntimeTests
         {
             var toolbar = new FloatingToolbarViewModel(ToolId.Notes);
             toolbar.SelectToolCommand.Execute(ToolId.Notes);
-            using var panel = PanelFixture.Create(toolbar, richNotesEditor: true);
+            using var panel = PanelFixture.Create(toolbar); // N4: the product default editor, not a pinned one
             var blocks = panel.Notes.ActiveNote!.Blocks;
             blocks.Clear();
             var typed = new TextNoteBlock { Text = string.Empty };

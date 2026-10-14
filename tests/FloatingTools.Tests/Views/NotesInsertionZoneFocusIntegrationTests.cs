@@ -30,17 +30,18 @@ public sealed class NotesInsertionZoneFocusIntegrationTests
             var window = Show(view);
             try
             {
-                var editor = FindDescendant<TextBox>(view, e => Equals(e.Tag, text.Id))!;
+                // N4: whichever editor the product default hosts (rich).
+                var editor = NoteTextEditorHandle.For(view, text);
                 editor.Focus();
                 if (backspace)
                 {
-                    editor.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+                    editor.Control.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
                         PresentationSource.FromVisual(editor), Environment.TickCount, Key.Back)
                     { RoutedEvent = Keyboard.PreviewKeyDownEvent });
                 }
                 else
                 {
-                    var menu = editor.ContextMenu!;
+                    var menu = editor.Control.ContextMenu!;
                     menu.PlacementTarget = editor;
                     var delete = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "Delete block"));
                     delete.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
@@ -50,7 +51,7 @@ public sealed class NotesInsertionZoneFocusIntegrationTests
                 var replacement = Assert.Single(vm.ActiveBlocks.OfType<TextNoteBlock>());
                 Assert.NotSame(text, replacement);
                 Assert.Empty(replacement.Text);
-                var replacementEditor = FindDescendant<TextBox>(view, e => Equals(e.Tag, replacement.Id));
+                var replacementEditor = NoteTextEditorHandle.All(view).SingleOrDefault(e => ReferenceEquals(e.DataContext, replacement));
                 Assert.NotNull(replacementEditor);
                 Assert.True(replacementEditor.IsKeyboardFocusWithin,
                     FocusDiagnostic(window, replacementEditor));
@@ -73,8 +74,7 @@ public sealed class NotesInsertionZoneFocusIntegrationTests
             try
             {
                 var blocksBefore = viewModel.ActiveBlocks.ToArray();
-                var editor = FindDescendant<TextBox>(
-                    view, element => Equals(element.Tag, text.Id));
+                var editor = NoteTextEditorHandle.All(view).SingleOrDefault(element => ReferenceEquals(element.DataContext, text));
                 var textZone = FindDescendant<Border>(
                     view, element => ReferenceEquals(element.Tag, image));
                 Assert.NotNull(editor);

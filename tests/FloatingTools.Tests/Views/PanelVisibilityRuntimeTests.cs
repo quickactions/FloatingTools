@@ -75,7 +75,8 @@ public sealed partial class PanelVisibilityRuntimeTests
             if (tool == ToolId.Calendar)
                 ((CalendarToolView)host.Content).FocusSearch();
             DrainDispatcher();
-            var editor = EscapeDescendants((DependencyObject)host.Content).OfType<TextBox>()
+            // TextBoxBase: Notes text is the rich editor (N4 default); the other tools use TextBoxes.
+            var editor = EscapeDescendants((DependencyObject)host.Content).OfType<System.Windows.Controls.Primitives.TextBoxBase>()
                 .First(textBox => textBox.IsVisible && textBox.IsEnabled);
             editor.Focus();
             var args = RaiseEscape(editor);
@@ -2044,7 +2045,7 @@ public sealed partial class PanelVisibilityRuntimeTests
             ITranslationService? translationService = null,
             ITranslationHistoryStore? historyStore = null,
             IActiveQuickChatConversation? quickChatSession = null,
-            bool richNotesEditor = false)
+            bool? richNotesEditor = null)
         {
             var savedWords = new SavedWordsService(new InMemorySavedWordsStore());
             savedWords.InitializeAsync().GetAwaiter().GetResult();
@@ -2093,7 +2094,8 @@ public sealed partial class PanelVisibilityRuntimeTests
                 ShowInTaskbar = false,
                 ShowActivated = false
             };
-            if (richNotesEditor) NoteEditorFeatures.SetUseRichTextEditor(window, true);
+            // null keeps the product default (N4: the rich editor); true/false pins this window's Notes editor.
+            if (richNotesEditor is { } pinned) NoteEditorFeatures.SetUseRichTextEditor(window, pinned);
             window.Show();
             window.UpdateLayout();
             return new PanelFixture(window, translation, notes, quickChat, calendar);

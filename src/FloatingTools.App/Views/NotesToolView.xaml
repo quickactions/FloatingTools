@@ -287,6 +287,8 @@
                     Value="{StaticResource NotesInsertionContextMenu}" />
         </Style>
 
+        <!-- N4: the legacy TextBox text block editor. Only used with FLOATINGTOOLS_NOTES_EDITOR=legacy, as a
+             temporary emergency fallback (see NoteEditorFeatures); the rich template below is the product editor. -->
         <DataTemplate DataType="{x:Type models:TextNoteBlock}">
             <StackPanel>
                 <Border x:Name="InsertionZone"
@@ -348,8 +350,8 @@
             </StackPanel>
         </DataTemplate>
 
-        <!-- F2-B: the same text block with the rich text editor (inline formulas rendered).
-             Chosen by NoteBlockTemplateSelector only when NoteEditorFeatures says so. -->
+        <!-- The Notes text block editor (rich text, inline formulas rendered). NoteBlockTemplateSelector
+             chooses it unless NoteEditorFeatures selects the legacy fallback. -->
         <DataTemplate x:Key="RichTextNoteBlockTemplate">
             <StackPanel>
                 <Border x:Name="InsertionZone"

@@ -156,7 +156,7 @@ public sealed class NotesFormulaRuntimeTests
             f.Drain();
             Assert.True(f.Formula.IsEditing);
 
-            editor.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, editor, f.TextEditor(f.After))
+            editor.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, editor, f.TextEditor(f.After).Control)
                 { RoutedEvent = Keyboard.LostKeyboardFocusEvent });
             f.Drain();
             Assert.False(f.Formula.IsEditing);
@@ -595,7 +595,7 @@ public sealed class NotesFormulaRuntimeTests
             Assert.Equal(new NoteBlock[] { f.Before, f.Formula, f.After }, f.Vm.ActiveBlocks);
             Assert.Equal(original, f.After.Text);
             var editor = f.TextEditor(f.After);
-            Assert.Same(editor, FocusManager.GetFocusedElement(f.Window));
+            Assert.Same(editor.Control, FocusManager.GetFocusedElement(f.Window));
             Assert.InRange(editor.CaretIndex, split + 1, original.Length);
             Assert.False(f.Vm.CanUndoDocumentOperation);
         });
@@ -810,8 +810,8 @@ public sealed class NotesFormulaRuntimeTests
             Descendants(View).OfType<T>().Single(element => element.Name == name
                 && ReferenceEquals(element.DataContext, block ?? Formula));
 
-        internal TextBox TextEditor(TextNoteBlock block) =>
-            Descendants(View).OfType<TextBox>().Single(box => box.Name == "TextBlockEditor" && ReferenceEquals(box.DataContext, block));
+        /// <summary>A text block's editor: the product default (rich), as N4 ships it.</summary>
+        internal NoteTextEditorHandle TextEditor(TextNoteBlock block) => NoteTextEditorHandle.For(View, block);
 
         internal NotesHistoryAction ResolveHistoryWhileFocused(TextBox editor)
         {

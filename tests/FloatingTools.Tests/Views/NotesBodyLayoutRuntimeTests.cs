@@ -38,7 +38,7 @@ public sealed class NotesBodyLayoutRuntimeTests
                     window.Width = width;
                     window.UpdateLayout();
                     Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => { }));
-                    var editor = Descendants(view).OfType<NoteDirectionalTextBox>().Single(e => e.Name == "TextBlockEditor");
+                    var editor = NoteTextEditorHandle.All(view).Single(); // N4: the product default editor
                     Assert.Equal(text, editor.Text);
                     Assert.Equal(width - 16, editor.ActualWidth, 1);
                     Assert.True(editor.LineCount >= 3);
@@ -47,8 +47,8 @@ public sealed class NotesBodyLayoutRuntimeTests
                     for (var i = 1; i < text.Length - 1; i++)
                     {
                         if (text[i] != ' ') continue;
-                        var line = editor.GetLineIndexFromCharacterIndex(i);
-                        if (line != editor.GetLineIndexFromCharacterIndex(i + 1)) continue;
+                        var line = editor.Editor.GetLineStartIndex(i);
+                        if (line != editor.Editor.GetLineStartIndex(i + 1)) continue;
                         var before = editor.GetRectFromCharacterIndex(i, false);
                         var after = editor.GetRectFromCharacterIndex(i, true);
                         spaces.Add(Math.Abs(after.X - before.X));
@@ -58,7 +58,7 @@ public sealed class NotesBodyLayoutRuntimeTests
                     Assert.True(spaces.Min() > 0);
                     Assert.True(spaces.Max() - spaces.Min() < .02,
                         $"Panel {width}: space advances varied from {spaces.Min()} to {spaces.Max()} DIP.");
-                    var ink = GetLastLineInk(editor);
+                    var ink = GetLastLineInk(editor.Control);
                     Assert.Equal(hebrew ? FlowDirection.RightToLeft : FlowDirection.LeftToRight, editor.FlowDirection);
                     Assert.True(hebrew ? ink.RightMargin < ink.LeftMargin : ink.LeftMargin < ink.RightMargin,
                         $"Panel {width}, Hebrew={hebrew}: physical ink margins left={ink.LeftMargin}, right={ink.RightMargin}.");

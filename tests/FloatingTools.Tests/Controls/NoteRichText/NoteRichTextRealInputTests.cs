@@ -47,7 +47,7 @@ public sealed class NoteRichTextRealInputTests(ITestOutputHelper output)
             var vm = new NotesToolViewModel(new Store(new NotesStorageState { Notes = [note], LastOpenedNoteId = note.Id }), TimeSpan.FromHours(1));
             vm.InitializeAsync().GetAwaiter().GetResult();
             var view = new NotesToolView { DataContext = vm };
-            NoteEditorFeatures.SetUseRichTextEditor(view, true);
+            // N4: no editor is pinned, so this drives the product default (the rich editor).
             var window = new Window { Content = view, Width = 520, Height = 360, Left = 120, Top = 120,
                 WindowStyle = WindowStyle.None, ShowInTaskbar = false, Topmost = true };
             var run = new Run(window, output);

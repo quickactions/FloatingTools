@@ -245,13 +245,10 @@ public sealed partial class PanelVisibilityRuntimeTests
                 .Single(item => item.Name == "NotePageScrollViewer");
             viewer.ScrollToVerticalOffset(1250);
             DrainDispatcher();
-            var editor = EscapeDescendants(view)
-                .OfType<FloatingTools.App.Controls.NoteDirectionalTextBox>()
-                .Single(item => item.Name == "TextBlockEditor");
+            var editor = NoteTextEditorHandle.All(view).Single(); // N4: the product default editor
             var point = viewer.TranslatePoint(new Point(18, 1), editor);
             var index = editor.GetCharacterIndexFromPoint(point, true);
-            index = editor.GetCharacterIndexFromLineIndex(
-                editor.GetLineIndexFromCharacterIndex(index));
+            index = editor.Editor.GetLineStartIndex(index);
             var before = editor.TranslatePoint(new Point(0,
                 editor.GetRectFromCharacterIndex(index, true).Top), viewer).Y;
 
@@ -439,10 +436,14 @@ public sealed partial class PanelVisibilityRuntimeTests
                     break;
             }
             DrainDispatcher();
-            var editor = EscapeDescendants((DependencyObject)content).OfType<TextBox>()
+            // Notes text is the rich editor (N4 default); the other tools use TextBoxes.
+            var editor = EscapeDescendants((DependencyObject)content).OfType<System.Windows.Controls.Primitives.TextBoxBase>()
                 .First(textBox => textBox.IsVisible && textBox.IsEnabled);
-            editor.CaretIndex = Math.Min(4, editor.Text.Length);
-            var (editorText, caret) = (editor.Text, editor.CaretIndex);
+            string EditorText() => editor is FloatingTools.App.Controls.INoteTextEditor note ? note.Text : ((TextBox)editor).Text;
+            int EditorCaret() => editor is FloatingTools.App.Controls.INoteTextEditor note ? note.CaretIndex : ((TextBox)editor).CaretIndex;
+            if (editor is FloatingTools.App.Controls.INoteTextEditor noteEditor) noteEditor.CaretIndex = Math.Min(4, noteEditor.Text.Length);
+            else ((TextBox)editor).CaretIndex = Math.Min(4, ((TextBox)editor).Text.Length);
+            var (editorText, caret) = (EditorText(), EditorCaret());
             var zoom = vm.PanelZoomPercentage;
             var preset = vm.ActiveToolPanelSize;
             var opening = harness.Settings.WindowPlacement!.TopOpeningDirection;
@@ -464,8 +465,8 @@ public sealed partial class PanelVisibilityRuntimeTests
                 Assert.Equal(preset, vm.ActiveToolPanelSize);
                 Assert.Equal(opening, harness.Settings.WindowPlacement.TopOpeningDirection);
                 Assert.Equal(language, harness.Settings.ApplicationLanguage);
-                Assert.Equal(editorText, editor.Text);
-                Assert.Equal(caret, editor.CaretIndex);
+                Assert.Equal(editorText, EditorText());
+                Assert.Equal(caret, EditorCaret());
                 switch (toolViewModel)
                 {
                     case TranslationToolViewModel translation:
