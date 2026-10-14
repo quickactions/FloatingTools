@@ -44,7 +44,8 @@ public sealed class NotesTolerantPersistenceTests : IDisposable
         Path.GetTempPath(), "FloatingTools.Tests", "n1-" + Guid.NewGuid().ToString("N"));
 
     private string NotesPath => Path.Combine(_directory, "notes.json");
-    private string BackupPath => Path.Combine(_directory, "notes.before-format-1.1.json");
+    // The once-per-upgrade copy made when a file is raised to the current format.
+    private string BackupPath => Path.Combine(_directory, $"notes.before-format-{NotesFormat.Current}.json");
 
     public void Dispose()
     {
@@ -119,7 +120,7 @@ public sealed class NotesTolerantPersistenceTests : IDisposable
         Assert.False(state.IsReadOnlyFutureFormat);
         Assert.Equal("BeforeAfter", ((TextNoteBlock)Assert.Single(Assert.Single(state.Notes).Blocks)).Text);
         await store.SaveAsync(state);
-        Assert.Equal("1.1", (string?)Saved()[NotesFormat.PropertyName]);
+        Assert.Equal(NotesFormat.Current.ToString(), (string?)Saved()[NotesFormat.PropertyName]);
         Assert.Equal("BeforeAfter", (string?)SavedBlocks(Saved())[0]!["text"]);
     }
 
@@ -386,7 +387,7 @@ public sealed class NotesTolerantPersistenceTests : IDisposable
         Assert.True(vm.CanEdit);
         ((TextNoteBlock)vm.ActiveBlocks[0]).Text = "Edited";
         await vm.SaveNowAsync();
-        Assert.Equal("1.1", (string?)Saved()[NotesFormat.PropertyName]);
+        Assert.Equal(NotesFormat.Current.ToString(), (string?)Saved()[NotesFormat.PropertyName]);
         Assert.Equal("Edited", (string?)Block(Saved(), TextAId)["text"]);
     }
 
@@ -397,7 +398,7 @@ public sealed class NotesTolerantPersistenceTests : IDisposable
         var vm = await OpenAsync(Notes(legacyLink, rootExtra: "\"formatVersion\": \"1.0\","));
 
         Assert.Equal("A", vm.ActiveBlocks.OfType<TextNoteBlock>().Single().Text);
-        Assert.Equal("1.1", (string?)Saved()[NotesFormat.PropertyName]); // initialize saved it
+        Assert.Equal(NotesFormat.Current.ToString(), (string?)Saved()[NotesFormat.PropertyName]); // initialize saved it
         Assert.True(File.Exists(BackupPath));
     }
 

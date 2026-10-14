@@ -11,6 +11,8 @@
     <SolidColorBrush x:Key="NotesPaperAccent" Color="#FF607F9F" />
     <SolidColorBrush x:Key="NotesPaperWarning" Color="#FFB7791F" />
     <SolidColorBrush x:Key="NotesPaperWarningText" Color="#FF8A6D2A" />
+    <!-- Inline links in Notes text (N5): the conventional fixed link blue of the link-list chips. -->
+    <SolidColorBrush x:Key="NotesPaperLink" Color="#FF0563C1" />
 
     <!-- A source/text input on Notes paper: white surface, paper ink and caret, the Notes
          selection, a quiet border that turns accent while focused. -->

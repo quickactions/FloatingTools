@@ -5,6 +5,7 @@ using DocumentFormat.OpenXml.Packaging;
 using FloatingTools.App.Models;
 using FloatingTools.App.Notes.Persistence;
 using FloatingTools.App.Notes;
+using FloatingTools.App.Notes.Formatting;
 using A = DocumentFormat.OpenXml.Drawing;
 using DW = DocumentFormat.OpenXml.Drawing.Wordprocessing;
 using PIC = DocumentFormat.OpenXml.Drawing.Pictures;
@@ -43,9 +44,9 @@ public static class NoteWordExporter
                     case TextNoteBlock text:
                         var isRtl = ParagraphDirectionResolver.Resolve(text.Text)
                             == System.Windows.FlowDirection.RightToLeft;
-                        foreach (var slice in EnumerateParagraphs(text.Text))
+                        foreach (var line in FormattedTextExport.Paragraphs(text))
                         {
-                            body.Append(CreateTextParagraph(mainPart, text, slice, isRtl));
+                            body.Append(CreateFormattedParagraph(mainPart, line, isRtl));
                         }
                         break;
 
@@ -109,6 +110,47 @@ public static class NoteWordExporter
         return new W.Paragraph(
             properties,
             new W.Run(runProperties, CreateText(title)));
+    }
+
+    // A text block paragraph with its formatting (N5): bold, italic, size (half-points),
+    // family, links (a hyperlink relationship each) and an explicit physical alignment.
+    // An unformatted paragraph is exactly what this exporter always wrote.
+    private static W.Paragraph CreateFormattedParagraph(
+        MainDocumentPart mainPart,
+        FormattedParagraph source,
+        bool isRtl)
+    {
+        var paragraph = new W.Paragraph(CreateBodyParagraphProperties(isRtl, source.Alignment));
+        W.Hyperlink? link = null;
+        string? linkUrl = null;
+        foreach (var segment in source.Segments)
+        {
+            var run = new W.Run(CreateRunProperties(isRtl, segment.Style), CreateText(segment.Text));
+            if (segment.Style.Link is not { } url)
+            {
+                link = null;
+                paragraph.Append(run);
+                continue;
+            }
+
+            // Consecutive pieces of one link stay one hyperlink.
+            if (link is null || linkUrl != url)
+            {
+                var relationship = mainPart.AddHyperlinkRelationship(new Uri(url, UriKind.Absolute), true);
+                link = new W.Hyperlink { Id = relationship.Id, History = true };
+                linkUrl = url;
+                paragraph.Append(link);
+            }
+
+            link.Append(run);
+        }
+
+        if (!paragraph.Descendants<W.Run>().Any())
+        {
+            paragraph.Append(new W.Run(CreateRunProperties(isRtl), CreateText(string.Empty)));
+        }
+
+        return paragraph;
     }
 
     private static W.Paragraph CreateTextParagraph(
@@ -317,7 +359,12 @@ public static class NoteWordExporter
                     new W.FontSize { Val = "18" }),
                 CreateText(message)));
 
-    private static W.ParagraphProperties CreateBodyParagraphProperties(bool isRtl)
+    private static W.ParagraphProperties CreateBodyParagraphProperties(bool isRtl) =>
+        CreateBodyParagraphProperties(isRtl, NoteParagraphAlignment.Auto);
+
+    // Body paragraphs are never w:bidi, so an explicit alignment is physical left/center/right
+    // in either direction; Auto keeps the validated per-direction defaults.
+    private static W.ParagraphProperties CreateBodyParagraphProperties(bool isRtl, NoteParagraphAlignment alignment)
     {
         var properties = new W.ParagraphProperties();
         if (!isRtl)
@@ -326,9 +373,16 @@ public static class NoteWordExporter
         }
 
         properties.Append(new W.SpacingBetweenLines { After = "120" });
-        if (!isRtl)
+        W.JustificationValues? justification = alignment switch
         {
-            properties.Append(new W.Justification { Val = W.JustificationValues.Left });
+            NoteParagraphAlignment.Left => W.JustificationValues.Left,
+            NoteParagraphAlignment.Center => W.JustificationValues.Center,
+            NoteParagraphAlignment.Right => W.JustificationValues.Right,
+            _ => isRtl ? null : W.JustificationValues.Left
+        };
+        if (justification is { } value)
+        {
+            properties.Append(new W.Justification { Val = value });
         }
 
         return properties;
@@ -348,6 +402,24 @@ public static class NoteWordExporter
             properties.Append(new W.Justification { Val = W.JustificationValues.Left });
         }
 
+        return properties;
+    }
+
+    // Formatted text: Notes' own size and family unless the text has its own; links are
+    // shown as links (color and underline, in the hyperlink element).
+    private static W.RunProperties CreateRunProperties(bool isRtl, CharacterStyle style)
+    {
+        var family = style.Family ?? "Arial";
+        var size = style.Points is { } points
+            ? ((int)Math.Round(NoteFontSizes.Normalize(points) * 2)).ToString(System.Globalization.CultureInfo.InvariantCulture)
+            : "22";
+        var properties = new W.RunProperties(new W.RunFonts { Ascii = family, HighAnsi = family, ComplexScript = family });
+        if (style.Bold) properties.Append(new W.Bold(), new W.BoldComplexScript());
+        if (style.Italic) properties.Append(new W.Italic(), new W.ItalicComplexScript());
+        if (style.Link is not null) properties.Append(new W.Color { Val = "0563C1" });
+        properties.Append(new W.FontSize { Val = size }, new W.FontSizeComplexScript { Val = size });
+        if (style.Link is not null) properties.Append(new W.Underline { Val = W.UnderlineValues.Single });
+        if (isRtl) properties.Append(new W.RightToLeftText());
         return properties;
     }
 

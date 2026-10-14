@@ -5,6 +5,7 @@ using System.Windows.Media.Imaging;
 using FloatingTools.App.Models;
 using FloatingTools.App.Notes.Persistence;
 using FloatingTools.App.Notes;
+using FloatingTools.App.Notes.Formatting;
 using FloatingTools.App.Notes.MathInput;
 
 namespace FloatingTools.App.Services;
@@ -75,7 +76,10 @@ public static class NoteMarkdownExporter
             switch (block)
             {
                 case TextNoteBlock text:
-                    sections.Add(EscapeTextBlock(text.Text, text.MathEscapes));
+                    var formatting = TextBlockFormatting.Resolve(text, out _);
+                    sections.Add(formatting.Marks.Any(IsMarkdownMark)
+                        ? FormattedTextBlock(text, formatting)
+                        : EscapeTextBlock(text.Text, text.MathEscapes));
                     break;
 
                 case ImageNoteBlock image:
@@ -132,6 +136,129 @@ public static class NoteMarkdownExporter
         }
 
         return result.ToString();
+    }
+
+    // N5: standard Markdown for what it can say (bold **…**, italic *…*, links [label](url));
+    // font size, font family and paragraph alignment have no standard Markdown, so they
+    // degrade to the plain, readable text (no HTML, no private syntax).
+    private static bool IsMarkdownMark(NoteTextMark mark) =>
+        mark.Type is NoteMarkKind.Bold or NoteMarkKind.Italic or NoteMarkKind.Link;
+
+    private static string FormattedTextBlock(TextNoteBlock block, TextFormatting formatting)
+    {
+        var spans = InlineMathText.Parse(block.Text, block.MathInputs, block.MathEscapes);
+        var lines = new List<List<(InlineMathSpan Span, int Unit)>> { new() };
+        var unit = 0;
+        foreach (var span in spans)
+        {
+            if (span is InlineFormulaSpan)
+            {
+                lines[^1].Add((span, unit++));
+                continue;
+            }
+
+            var text = ((InlineTextSpan)span).Text;
+            var start = 0;
+            for (var index = 0; index <= text.Length; index++)
+            {
+                var atBreak = index < text.Length && text[index] is '\r' or '\n';
+                if (!atBreak && index < text.Length) continue;
+                if (index > start) lines[^1].Add((new InlineTextSpan(text[start..index]), unit + start));
+                if (!atBreak) break;
+                if (text[index] == '\r' && index + 1 < text.Length && text[index + 1] == '\n') index++;
+                lines.Add([]);
+                start = index + 1;
+            }
+
+            unit += text.Length;
+        }
+
+        var result = new StringBuilder();
+        for (var index = 0; index < lines.Count; index++)
+        {
+            result.Append(FormattedLine(lines[index], formatting));
+            if (index == lines.Count - 1) continue;
+            if (lines[index].Count > 0 && lines[index + 1].Count > 0) result.Append("  ");
+            result.Append(Environment.NewLine);
+        }
+
+        return result.ToString();
+    }
+
+    // Emphasis and links as a stack (a link outermost, then bold, then italic), so overlapping
+    // ranges become properly nested Markdown. Whitespace never opens emphasis and is moved
+    // outside a delimiter ("**a** b", never "**a **b"), which Markdown would not read as bold.
+    private static string FormattedLine(List<(InlineMathSpan Span, int Unit)> pieces, TextFormatting formatting)
+    {
+        var lineSpans = pieces.Select(piece => piece.Span).ToList();
+        var escapeDollar = lineSpans.Any(span => span is InlineFormulaSpan);
+        var output = new StringBuilder();
+        var open = new List<(char Kind, string? Url)>();
+
+        void Close()
+        {
+            var (kind, url) = open[^1];
+            open.RemoveAt(open.Count - 1);
+            var trailing = 0;
+            while (trailing < output.Length && output[output.Length - 1 - trailing] is ' ' or '\t') trailing++;
+            var whitespace = output.ToString(output.Length - trailing, trailing);
+            output.Length -= trailing;
+            output.Append(kind switch { 'L' => $"]({EscapeLinkDestination(url!)})", 'B' => "**", _ => "*" });
+            output.Append(whitespace);
+        }
+
+        void Emit(string text, CharacterStyle style, bool whitespace)
+        {
+            var desired = new List<(char Kind, string? Url)>();
+            if (style.Link is { } link) desired.Add(('L', link));
+            if (style.Bold) desired.Add(('B', null));
+            if (style.Italic) desired.Add(('I', null));
+            if (whitespace)
+            {
+                // Whitespace only continues what is open; it never opens anything.
+                var keep = 0;
+                while (keep < open.Count && keep < desired.Count && open[keep] == desired[keep]) keep++;
+                desired = desired.Take(keep).ToList();
+            }
+
+            var shared = 0;
+            while (shared < open.Count && shared < desired.Count && open[shared] == desired[shared]) shared++;
+            while (open.Count > shared) Close();
+            if (desired.Count > shared)
+            {
+                var lead = 0;
+                while (lead < text.Length && text[lead] is ' ' or '\t') lead++;
+                output.Append(text, 0, lead);
+                text = text[lead..];
+                foreach (var mark in desired.Skip(shared))
+                {
+                    output.Append(mark.Kind switch { 'L' => "[", 'B' => "**", _ => "*" });
+                    open.Add(mark);
+                }
+            }
+
+            output.Append(text);
+        }
+
+        for (var index = 0; index < pieces.Count; index++)
+        {
+            var (span, unit) = pieces[index];
+            if (span is InlineFormulaSpan)
+            {
+                Emit(InlineMathText.WriteFormula(lineSpans, index), formatting.StyleAt(unit), whitespace: false);
+                continue;
+            }
+
+            var text = ((InlineTextSpan)span).Text;
+            foreach (var run in formatting.Runs(unit, unit + text.Length))
+            {
+                var piece = text.Substring(run.Start - unit, run.Length);
+                Emit(EscapeCharacters(piece, escapeDollar), run.Style, string.IsNullOrWhiteSpace(piece));
+            }
+        }
+
+        while (open.Count > 0) Close();
+        return EscapeOrderedListMarker(output.ToString());
     }
 
     // A text line is prose and inline formulas: prose is escaped (including '$', so a price

@@ -1,6 +1,7 @@
 using System.Text;
 using System.Windows.Documents;
 using FloatingTools.App.Models;
+using FloatingTools.App.Notes.Formatting;
 using FloatingTools.App.Notes.MathInput;
 
 namespace FloatingTools.App.Controls.NoteRichText;
@@ -30,6 +31,17 @@ internal sealed class NoteRichTextMap
     public InlineMathLayout Layout { get; }
     public InlineMathContent Content => Layout.Content;
     public IReadOnlyList<InlineMathSpan> Spans => Layout.Spans;
+
+    private SavedUnitMap? _units;
+
+    /// <summary>Saved-text offsets and formatting units of this content (built on first use).</summary>
+    public SavedUnitMap Units => _units ??= SavedUnitMap.From(Layout);
+
+    /// <summary>The formatting unit of a document position.</summary>
+    public int UnitOf(TextPointer position) => Units.ToUnit(OffsetOf(position));
+
+    /// <summary>The document position of a formatting unit offset.</summary>
+    public TextPointer PointerAtUnit(int unit, FlowDocument document) => PointerAt(Units.ToSaved(unit), document);
 
     private abstract record Entry;
     private sealed record TextEntry(TextElement Element, int[] Offsets) : Entry;
@@ -240,15 +252,37 @@ internal sealed class NoteRichTextMap
 /// <summary>Builds the editor document from saved spans.</summary>
 internal static class NoteRichTextDocumentBuilder
 {
-    public static void Load(FlowDocument document, IReadOnlyList<InlineMathSpan> spans, Func<InlineFormulaSpan, InlineUIContainer> createFormula)
+    /// <summary>
+    /// One Paragraph per saved line; prose becomes one Run per style run of
+    /// <paramref name="formatting"/> (made by <paramref name="createRun"/>), never one per character.
+    /// </summary>
+    public static void Load(FlowDocument document, IReadOnlyList<InlineMathSpan> spans,
+        Func<InlineFormulaSpan, InlineUIContainer> createFormula,
+        TextFormatting? formatting = null, Func<string, CharacterStyle, Run>? createRun = null)
     {
         document.Blocks.Clear();
         var paragraph = new Paragraph();
+        var styled = formatting is { Marks.Count: > 0 } && createRun is not null;
+        var unit = 0;
+
+        void AddText(string text, int start)
+        {
+            if (!styled)
+            {
+                paragraph.Inlines.Add(new Run(text));
+                return;
+            }
+
+            foreach (var run in formatting!.Runs(start, start + text.Length))
+                paragraph.Inlines.Add(createRun!(text.Substring(run.Start - start, run.Length), run.Style));
+        }
+
         foreach (var span in spans)
         {
             if (span is InlineFormulaSpan formula)
             {
                 paragraph.Inlines.Add(createFormula(formula));
+                unit++;
                 continue;
             }
 
@@ -258,7 +292,7 @@ internal static class NoteRichTextDocumentBuilder
             {
                 if (text[index] is not ('\n' or '\r')) continue;
                 var breakLength = text[index] == '\r' && index + 1 < text.Length && text[index + 1] == '\n' ? 2 : 1;
-                if (index > start) paragraph.Inlines.Add(new Run(text[start..index]));
+                if (index > start) AddText(text[start..index], unit + start);
                 paragraph.Tag = text.Substring(index, breakLength);
                 document.Blocks.Add(paragraph);
                 paragraph = new Paragraph();
@@ -266,7 +300,8 @@ internal static class NoteRichTextDocumentBuilder
                 start = index + 1;
             }
 
-            if (start < text.Length) paragraph.Inlines.Add(new Run(text[start..]));
+            if (start < text.Length) AddText(text[start..], unit + start);
+            unit += text.Length;
         }
 
         document.Blocks.Add(paragraph);

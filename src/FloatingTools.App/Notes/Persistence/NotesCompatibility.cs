@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.IO;
 using System.Text.Json.Serialization.Metadata;
 using FloatingTools.App.Models;
+using FloatingTools.App.Notes.Formatting;
 
 namespace FloatingTools.App.Notes.Persistence;
 
@@ -63,14 +64,17 @@ public static class NotesCompatibility
 
     /// <summary>
     /// Whether two adjacent text blocks may become one. Never across a kept boundary, and
-    /// never when either carries preserved properties: their meaning may depend on that
-    /// block's own text (a newer build's formatting ranges, for example), which joining
-    /// would silently shift.
+    /// never when either carries preserved properties or formatting this build cannot read:
+    /// their meaning may depend on that block's own text (a newer build's ranges, for
+    /// example), which joining would silently shift. Formatting this build understands is
+    /// joined with the text (TextBlockFormatting.Join).
     /// </summary>
     public static bool CanJoin(TextNoteBlock previous, TextNoteBlock current) =>
         !current.PreserveBoundaryBefore
         && !HasExtensionData(previous.ExtensionData)
-        && !HasExtensionData(current.ExtensionData);
+        && !HasExtensionData(current.ExtensionData)
+        && !TextBlockFormatting.HasOpaqueFormatting(previous)
+        && !TextBlockFormatting.HasOpaqueFormatting(current);
 
     /// <summary>
     /// The JSON this build keeps without understanding: unknown blocks and every preserved

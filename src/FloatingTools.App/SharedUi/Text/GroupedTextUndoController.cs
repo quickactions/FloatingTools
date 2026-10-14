@@ -415,6 +415,18 @@ internal sealed class GroupedTextUndoController
         _history.CloseGroup();
     }
 
+    /// <summary>
+    /// Records the target's current state as one closed step, unless it already is the
+    /// recorded state. For a change the document may not report as a text change (formatting
+    /// of a rich text editor's saved form); one it did report was recorded already.
+    /// </summary>
+    internal void RecordStep(GroupedTextSelection before)
+    {
+        if (_target.HistoryText == _history.CurrentText) return;
+        CloseGroup();
+        _history.RecordChange(_target.HistoryText, before, CurrentSelection(), GroupedTextEditKind.External, Environment.TickCount64);
+    }
+
     private GroupedTextSelection CurrentSelection() =>
         _target.Selection;
 

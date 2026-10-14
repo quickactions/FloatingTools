@@ -1,4 +1,5 @@
 using FloatingTools.App.Models;
+using FloatingTools.App.Notes.Formatting;
 using FloatingTools.App.Notes.MathInput;
 using FloatingTools.App.Notes.Persistence;
 
@@ -120,7 +121,7 @@ public static class NotesMigrationPipeline
                 && note.Blocks[index] is TextNoteBlock current
                 && NotesCompatibility.CanJoin(previous, current))
             {
-                InlineMathText.Join(previous, current);
+                TextBlockFormatting.Join(previous, current);
                 note.Blocks.RemoveAt(index);
                 continue;
             }

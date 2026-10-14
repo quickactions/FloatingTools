@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using FloatingTools.App.Notes;
+using FloatingTools.App.Notes.Formatting;
 using FloatingTools.App.Notes.MathInput;
 using FloatingTools.App.SharedUi.Text;
 
@@ -204,12 +205,13 @@ public sealed partial class NoteRichTextEditor
         // one further on (after the typed space, or text typed since) stays where it is.
         var caretAtEnd = CaretIndex == end;
         var caret = CaretPosition.GetPositionAtOffset(0, LogicalDirection.Forward);
+        var (startUnit, endUnit) = (Map.Units.ToUnit(start), Map.Units.ToUnit(end));
         InlineUIContainer? inserted = null;
         ApplyFormulaStep(() =>
         {
             new TextRange(from, to).Text = string.Empty;
             inserted = NewFormula(formula, from.GetInsertionPosition(LogicalDirection.Forward));
-        });
+        }, new TextEdit(startUnit, endUnit - startUnit, 1));
         if (caretAtEnd) CaretPosition = inserted!.ElementEnd;
         else if (caret is not null) CaretPosition = caret;
         return true;
@@ -218,11 +220,16 @@ public sealed partial class NoteRichTextEditor
     private InlineUIContainer NewFormula(InlineFormulaSpan formula, TextPointer position) =>
         new(new InlineFormulaElement(formula.Latex, formula.Input, FontSize), position) { BaselineAlignment = BaselineAlignment.Baseline };
 
-    /// <summary>One self-contained undo step: the typing before it stays its own step.</summary>
-    private void ApplyFormulaStep(Action change)
+    /// <summary>
+    /// One self-contained undo step: the typing before it stays its own step. <paramref name="edit"/>
+    /// is where the change lands in formatting units (the formula is one unit), so formatting
+    /// follows it exactly: a formula takes the formatting of the text it replaced, and back.
+    /// </summary>
+    private void ApplyFormulaStep(Action change, TextEdit? edit = null)
     {
         _history.CloseGroup();
         _history.PrepareEdit(GroupedTextEditKind.Paste);
+        if (edit is { } declared) _declaredEdit = new DeclaredEdit(declared, null);
         BeginChange();
         try
         {
@@ -416,6 +423,7 @@ public sealed partial class NoteRichTextEditor
         if (formula.Parent is not InlineUIContainer { Parent: Paragraph paragraph } container) return;
         var start = container.ElementStart;
         var caret = container.ElementEnd;
+        var unit = Map.UnitOf(start);
         switch (commit)
         {
             case InlineFormulaCommit.Updated { Formula: var updated }:
@@ -425,12 +433,12 @@ public sealed partial class NoteRichTextEditor
                 {
                     paragraph.Inlines.Remove(container);
                     replacement = NewFormula(updated, start.GetInsertionPosition(LogicalDirection.Forward));
-                });
+                }, new TextEdit(unit, 1, 1));
                 caret = replacement!.ElementEnd;
                 break;
             }
             case InlineFormulaCommit.Removed:
-                ApplyFormulaStep(() => paragraph.Inlines.Remove(container));
+                ApplyFormulaStep(() => paragraph.Inlines.Remove(container), new TextEdit(unit, 1, 0));
                 caret = start;
                 break;
         }
@@ -470,13 +478,14 @@ public sealed partial class NoteRichTextEditor
         if (formula.Parent is not InlineUIContainer container || container.Parent is not Paragraph paragraph) return;
         var source = text ?? formula.Span.EditableSource;
         var start = container.ElementStart.GetPositionAtOffset(0, LogicalDirection.Backward)!;
+        var unit = Map.UnitOf(container.ElementStart);
         TextPointer? end = null;
         ApplyFormulaStep(() =>
         {
             paragraph.Inlines.Remove(container);
             var range = new TextRange(start, start) { Text = source };
             end = range.End;
-        });
+        }, new TextEdit(unit, 1, source.Length));
         Focus();
         if (end is not null) CaretPosition = end;
     }

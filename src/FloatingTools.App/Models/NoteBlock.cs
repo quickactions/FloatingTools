@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using FloatingTools.App.Notes.Formatting;
 
 namespace FloatingTools.App.Models;
 
@@ -28,8 +29,10 @@ public abstract partial class NoteBlock : ObservableObject
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
 
-public partial class TextNoteBlock : NoteBlock
+public partial class TextNoteBlock : NoteBlock, IJsonOnDeserializing, IJsonOnDeserialized
 {
+    private bool _deserializing;
+
     [ObservableProperty]
     private string _text = string.Empty;
 
@@ -58,6 +61,38 @@ public partial class TextNoteBlock : NoteBlock
     [JsonPropertyName("mathEscapes")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool MathEscapes { get; set; }
+
+    /// <summary>
+    /// Character and paragraph formatting (N5), additive to <see cref="Text"/>: older builds
+    /// keep it as an unknown property and show the plain text. It describes exactly the text
+    /// it was written for (<see cref="NoteTextFormatting.TextHash"/>): writers set it (with the
+    /// math metadata) before <see cref="Text"/>, and text it does not describe drops it, so
+    /// formatting can never be applied to text it was not made for (an edit in the legacy
+    /// TextBox editor, or by a build that keeps formatting without understanding it).
+    /// Formatting of a newer build (opaque) is never dropped or interpreted here.
+    /// </summary>
+    [ObservableProperty]
+    [property: JsonPropertyName("formatting")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    private NoteTextFormatting? _formatting;
+
+    partial void OnTextChanged(string value)
+    {
+        if (!_deserializing) DropStaleFormatting();
+    }
+
+    void IJsonOnDeserializing.OnDeserializing() => _deserializing = true;
+
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        _deserializing = false;
+        DropStaleFormatting();
+    }
+
+    private void DropStaleFormatting()
+    {
+        if (Formatting is { IsOpaque: false } formatting && !formatting.Describes(Text, MathEscapes)) Formatting = null;
+    }
 }
 
 /// <summary>

@@ -5,6 +5,7 @@ using System.Windows.Media.Imaging;
 using FloatingTools.App.Models;
 using FloatingTools.App.Notes.Persistence;
 using FloatingTools.App.Notes;
+using FloatingTools.App.Notes.Formatting;
 using PdfSharp;
 using PdfSharp.Drawing;
 using PdfSharp.Fonts;
@@ -53,7 +54,7 @@ public static class NotePdfExporter
             {
                 case TextNoteBlock text when text.Text.Length > 0:
                     using (var rendered = RenderText(
-                               text.Text,
+                               text,
                                context.ContentWidth,
                                BodyFontSize,
                                BodyTypeface))
@@ -290,11 +291,23 @@ public static class NotePdfExporter
         string text,
         double widthPoints,
         double fontSizePoints,
-        Typeface typeface)
+        Typeface typeface) =>
+        Render(widthPoints, fontSizePoints, widthDips => NotePdfTextLayout.Create(text, widthDips, typeface, fontSizePoints * 96d / 72d));
+
+    // A text block with its formatting (N5).
+    private static RenderedText RenderText(
+        TextNoteBlock block,
+        double widthPoints,
+        double fontSizePoints,
+        Typeface typeface) =>
+        Render(widthPoints, fontSizePoints, widthDips => NotePdfTextLayout.Create(
+            block.Text, FormattedTextExport.Paragraphs(block), widthDips, typeface, fontSizePoints * 96d / 72d));
+
+    private static RenderedText Render(double widthPoints, double fontSizePoints, Func<double, NotePdfTextLayout> createLayout)
     {
         const double pointsToDips = 96d / 72d;
         var widthDips = widthPoints * pointsToDips;
-        var layout = NotePdfTextLayout.Create(text, widthDips, typeface, fontSizePoints * pointsToDips);
+        var layout = createLayout(widthDips);
         var heightDips = Math.Max(layout.Height, fontSizePoints * pointsToDips * 1.35);
         var bitmap = new RenderTargetBitmap(
             Math.Max(1, (int)Math.Ceiling(widthDips * RenderScale)),

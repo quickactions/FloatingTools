@@ -19,8 +19,13 @@ public readonly record struct NotesFormat(int Major, int Minor) : IComparable<No
     /// <summary>Files written before format versions existed.</summary>
     public static NotesFormat Legacy { get; } = new(1, 0);
 
-    /// <summary>What this build writes: 1.1 adds tolerant blocks/properties and the version itself.</summary>
-    public static NotesFormat Current { get; } = new(1, 1);
+    /// <summary>
+    /// What this build writes: 1.1 added tolerant blocks/properties and the version itself;
+    /// 1.2 adds text formatting (the additive "formatting" property of text blocks, which a
+    /// 1.1 build keeps as an unknown property, and whose text fingerprint marks it stale once
+    /// such a build edits the text).
+    /// </summary>
+    public static NotesFormat Current { get; } = new(1, 2);
 
     /// <summary>A newer major format, or a version this build cannot read.</summary>
     public static NotesFormat Unreadable { get; } = new(int.MaxValue, 0);

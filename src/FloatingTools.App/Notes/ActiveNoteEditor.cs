@@ -3,6 +3,7 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using FloatingTools.App.Models;
+using FloatingTools.App.Notes.Formatting;
 using FloatingTools.App.Notes.MathInput;
 using FloatingTools.App.Notes.Persistence;
 using FloatingTools.App.Services;
@@ -101,7 +102,7 @@ public sealed class ActiveNoteEditor
                 && note.Blocks[index] is TextNoteBlock current
                 && NotesCompatibility.CanJoin(previous, current))
             {
-                InlineMathText.Join(previous, current);
+                TextBlockFormatting.Join(previous, current);
                 note.Blocks.RemoveAt(index);
                 changed = true;
                 continue;
@@ -145,6 +146,7 @@ public sealed class ActiveNoteEditor
             PreserveBoundaryBefore = text.PreserveBoundaryBefore,
             MathInputs = text.MathInputs?.ToList(),
             MathEscapes = text.MathEscapes,
+            Formatting = text.Formatting, // immutable: shared
             ExtensionData = NotesCompatibility.Copy(text.ExtensionData)
         },
         ImageNoteBlock image => new ImageNoteBlock
@@ -344,20 +346,24 @@ public sealed class ActiveNoteEditor
         var index = note.Blocks.IndexOf(target);
         var evictedAssets = PushUndoSnapshot(note, maximumUndoOperations);
 
-        // Each part keeps its meaning, and original inputs follow their formulas.
+        // Each part keeps its meaning, and original inputs and formatting follow their text.
         var (beforePart, afterPart) = InlineMathText.Split(
             target.Text, target.MathInputs, target.MathEscapes, before.Length, target.Text.Length - after.Length);
+        var (beforeFormatting, afterFormatting) = TextBlockFormatting.Split(
+            target, before.Length, target.Text.Length - after.Length, beforePart, afterPart);
+        // A newer build's formatting stays where it was (the block it describes); it is never split.
+        var keepsOpaque = TextBlockFormatting.HasOpaqueFormatting(target);
         using (SuppressChangeTracking())
         {
             if (before.Length == 0 && after.Length > 0)
             {
                 // Math metadata first: a rich text editor reloads when Text changes.
-                SetContent(target, afterPart);
+                SetContent(target, afterPart, keepsOpaque ? target.Formatting : afterFormatting);
                 note.Blocks.Insert(index, block);
             }
             else
             {
-                SetContent(target, beforePart);
+                SetContent(target, beforePart, keepsOpaque ? target.Formatting : beforeFormatting);
                 note.Blocks.Insert(index + 1, block);
                 // A nonempty suffix is document content, not an automatic editor.
                 if (after.Length > 0)
@@ -367,7 +373,8 @@ public sealed class ActiveNoteEditor
                         Text = afterPart.Text,
                         PreserveBoundaryBefore = consumedSplitBoundary,
                         MathInputs = afterPart.Inputs.Count > 0 ? afterPart.Inputs.ToList() : null,
-                        MathEscapes = afterPart.Escapes
+                        MathEscapes = afterPart.Escapes,
+                        Formatting = keepsOpaque ? null : afterFormatting
                     };
                     note.Blocks.Insert(index + 2, focusTarget);
                 }
@@ -378,10 +385,11 @@ public sealed class ActiveNoteEditor
 
         return (focusTarget, evictedAssets);
 
-        static void SetContent(TextNoteBlock text, InlineMathContent content)
+        static void SetContent(TextNoteBlock text, InlineMathContent content, NoteTextFormatting? formatting)
         {
             text.MathInputs = content.Inputs.Count > 0 ? content.Inputs.ToList() : null;
             text.MathEscapes = content.Escapes;
+            text.Formatting = formatting;
             text.Text = content.Text;
         }
     }
@@ -597,6 +605,7 @@ public sealed class ActiveNoteEditor
                 // Math metadata first: a rich text editor reloads when Text changes.
                 text.MathInputs = savedText.MathInputs?.ToList();
                 text.MathEscapes = savedText.MathEscapes;
+                text.Formatting = savedText.Formatting;
                 text.Text = savedText.Text;
                 text.PreserveBoundaryBefore = savedText.PreserveBoundaryBefore;
                 text.ExtensionData = NotesCompatibility.Copy(savedText.ExtensionData);
@@ -1081,7 +1090,8 @@ public sealed class ActiveNoteEditor
         if (sender is not NoteBlock block
             || !TryGetOwner(block, out var note)) return;
 
-        if (block is TextNoteBlock && e.PropertyName == nameof(TextNoteBlock.Text))
+        // Formatting is content too: a structural undo snapshot taken before it changed is stale.
+        if (block is TextNoteBlock && e.PropertyName is nameof(TextNoteBlock.Text) or nameof(TextNoteBlock.Formatting))
         {
             _textRevisions[note.Id] = ++_nextTextRevision;
             UndoHistoryChanged?.Invoke(this, EventArgs.Empty);
