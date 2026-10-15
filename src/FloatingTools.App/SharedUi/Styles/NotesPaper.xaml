@@ -13,6 +13,13 @@
     <SolidColorBrush x:Key="NotesPaperWarningText" Color="#FF8A6D2A" />
     <!-- Inline links in Notes text (N5): the conventional fixed link blue of the link-list chips. -->
     <SolidColorBrush x:Key="NotesPaperLink" Color="#FF0563C1" />
+    <!-- Controls on Notes paper (the N6 formatting toolbar): hover, pressed, and the on state
+         of a toggle (with its ink); a soft shadow lifts the floating toolbar off the page. -->
+    <SolidColorBrush x:Key="NotesPaperControlHover" Color="#FFF1F3F4" />
+    <SolidColorBrush x:Key="NotesPaperControlPressed" Color="#FFE3E5E8" />
+    <SolidColorBrush x:Key="NotesPaperControlActive" Color="#FFDCE4ED" />
+    <SolidColorBrush x:Key="NotesPaperControlActiveInk" Color="#FF17324D" />
+    <Color x:Key="NotesPaperShadowColor">#FF3C4043</Color>
 
     <!-- A source/text input on Notes paper: white surface, paper ink and caret, the Notes
          selection, a quiet border that turns accent while focused. -->

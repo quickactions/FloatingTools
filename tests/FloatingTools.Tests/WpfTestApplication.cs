@@ -66,6 +66,8 @@ internal static class WpfTestApplication
                     ShutdownMode = ShutdownMode.OnExplicitShutdown
                 };
                 LoadResources(application);
+                // No test ever opens the user's browser: inline links open into a recorder.
+                FloatingTools.App.Notes.Formatting.NoteLinks.Launcher = TestLinkLauncher.Instance;
                 dispatcher = Dispatcher.CurrentDispatcher;
                 ready.Set();
                 Dispatcher.Run();

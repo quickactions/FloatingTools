@@ -55,6 +55,12 @@ public partial class NotesToolView : UserControl
         {
             if (!backInText) await NormalizeTextBlocksAsync();
         };
+        // The formatting toolbar shares that host; typing a link or a font name in it is still
+        // editing the text block, which is normalized once the keyboard leaves both.
+        NoteFormattingToolbar.For(NotePageScrollViewer).SessionEnded += async (_, backInText) =>
+        {
+            if (!backInText) await NormalizeTextBlocksAsync();
+        };
         _scrollPosition = new NotesScrollPositionKeeper(this,
             NotePageScrollViewer, NotePageContentGrid, NoteBlocksItemsControl);
         IsVisibleChanged += OnIsVisibleChanged;
@@ -460,8 +466,10 @@ public partial class NotesToolView : UserControl
     {
         // Editing a formula in the Formula Inspector is still editing this block: normalizing
         // (and possibly merging) it now would replace the formula being edited. The block is
-        // normalized when the Inspector closes without returning to the text.
-        if (FormulaInspector.Contains(e.NewFocus as DependencyObject))
+        // normalized when the Inspector closes without returning to the text. The same holds
+        // for the formatting toolbar's link field and font search (N6).
+        if (FormulaInspector.Contains(e.NewFocus as DependencyObject)
+            || NoteFormattingToolbar.Contains(e.NewFocus as DependencyObject))
         {
             return;
         }

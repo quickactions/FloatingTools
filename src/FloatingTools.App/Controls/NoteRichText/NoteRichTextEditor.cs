@@ -82,11 +82,11 @@ public sealed partial class NoteRichTextEditor : RichTextBox, INoteTextEditor
         CommandBindings.Add(new CommandBinding(ApplicationCommands.Paste, (_, e) => { PasteClipboard(); e.Handled = true; },
             (_, e) => { e.CanExecute = !IsReadOnly && Clipboard.ContainsText(); e.Handled = true; }));
         // RichTextBox's own formatting commands never touch the document: Notes formatting goes
-        // through the block's formatting model (ToggleBold and the other formatting operations),
-        // and has no shortcuts of its own until the formatting toolbar (N6).
+        // through the block's formatting model. Ctrl+B and Ctrl+I run its operations (see
+        // InitializeFormattingToolbar); the other formatting shortcuts do nothing.
         foreach (var command in new ICommand[]
                  {
-                     EditingCommands.ToggleBold, EditingCommands.ToggleItalic, EditingCommands.ToggleUnderline,
+                     EditingCommands.ToggleUnderline,
                      EditingCommands.ToggleSubscript, EditingCommands.ToggleSuperscript, EditingCommands.IncreaseFontSize,
                      EditingCommands.DecreaseFontSize, EditingCommands.AlignLeft, EditingCommands.AlignCenter,
                      EditingCommands.AlignRight, EditingCommands.AlignJustify, EditingCommands.ToggleBullets,
@@ -112,6 +112,7 @@ public sealed partial class NoteRichTextEditor : RichTextBox, INoteTextEditor
         };
         DataContextChanged += (_, e) => Attach(e.NewValue as TextNoteBlock);
         InitializeFormulaEditing();
+        InitializeFormattingToolbar();
         // A hidden editor stops listening; shown again, it reloads only if the block changed.
         Unloaded += (_, _) =>
         {
@@ -266,6 +267,8 @@ public sealed partial class NoteRichTextEditor : RichTextBox, INoteTextEditor
             foreach (var formula in FormulaElements) formula.Rescale(FontSize);
         // Explicit fonts fall back to the editor's own family.
         if (e.Property == FontFamilyProperty && _formatting.Marks.Count > 0) RenderAllFormatting(holdPage: true);
+        // A note that became read-only has nothing to format.
+        if (e.Property == IsReadOnlyProperty && _toolbarReady) NotifyFormattingToolbar();
     }
 
     private void OnBlockPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -578,7 +581,7 @@ public sealed partial class NoteRichTextEditor : RichTextBox, INoteTextEditor
             return;
         }
 
-        if (HandleFormulaKey(e)) e.Handled = true;
+        if (HandleFormulaKey(e) || HandleToolbarKey(e)) e.Handled = true;
     }
 
     // ------------------------------------------------------------------ clipboard

@@ -9,10 +9,11 @@ namespace FloatingTools.App.Controls.NoteRichText;
 
 /// <summary>
 /// N5: showing the block's formatting, and the formatting operations the Notes formatting
-/// toolbar (N6) calls. The operations change the formatting model of the current selection
-/// (<see cref="TextFormattingEdits"/>), each as one undo step; the Runs are then made to show
-/// it. Formulas are covered by character formatting with the text around them but are drawn
-/// unchanged; links are shown as link-colored, underlined text (opening them is N6).
+/// toolbar (N6, <see cref="NoteFormattingToolbar"/>) and the shortcuts call. The operations
+/// change the formatting model of the current selection (<see cref="TextFormattingEdits"/>),
+/// each as one undo step; the Runs are then made to show it. Formulas are covered by
+/// character formatting with the text around them but are drawn unchanged; links are shown as
+/// link-colored, underlined text (Ctrl+Click opens them, see NoteRichTextEditor.Toolbar).
 /// </summary>
 public sealed partial class NoteRichTextEditor
 {

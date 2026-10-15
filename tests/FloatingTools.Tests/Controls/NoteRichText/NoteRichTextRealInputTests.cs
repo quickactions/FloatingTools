@@ -161,6 +161,7 @@ public sealed class NoteRichTextRealInputTests(ITestOutputHelper output)
     {
         Back = 0x08, Shift = 0x10, Control = 0x11, End = 0x23, Home = 0x24, Left = 0x25, Right = 0x27, Delete = 0x2E,
         A = 0x41, C = 0x43, V = 0x56, X = 0x58, Y = 0x59, Z = 0x5A, Space = 0x20, Enter = 0x0D, Escape = 0x1B, F2 = 0x71,
+        Alt = 0x12, B = 0x42, I = 0x49, K = 0x4B, F10 = 0x79,
     }
 
     /// <summary>Sends input only while the test window is the foreground window under the pointer.</summary>

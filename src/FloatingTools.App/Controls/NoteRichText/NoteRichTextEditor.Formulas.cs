@@ -280,7 +280,8 @@ public sealed partial class NoteRichTextEditor
 
     protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e)
     {
-        if (HandleFormulaPress(e.GetPosition(this), e.ClickCount, Keyboard.Modifiers))
+        if (TryOpenLinkAt(e.GetPosition(this), e.ClickCount, Keyboard.Modifiers)
+            || HandleFormulaPress(e.GetPosition(this), e.ClickCount, Keyboard.Modifiers))
         {
             e.Handled = true;
             return;

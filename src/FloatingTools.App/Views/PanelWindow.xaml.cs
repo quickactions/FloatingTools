@@ -4,6 +4,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using FloatingTools.App.Controls.NoteRichText;
 using FloatingTools.App.Models;
 using FloatingTools.App.Platform.Windows;
 using FloatingTools.App.Services;
@@ -46,11 +47,14 @@ public partial class PanelWindow : Window
 
     internal static void ReleaseInputFocusOnOutsideClick(Window panel, DependencyObject target)
     {
+        // A press on the Notes formatting toolbar acts on the focused text's selection: the
+        // text keeps the keyboard (N6).
         if (Keyboard.FocusedElement is TextBoxBase input
             && panel.IsAncestorOf(input)
             && HostingVisual(target) is { } clicked
             && !ReferenceEquals(input, clicked)
-            && !input.IsAncestorOf(clicked))
+            && !input.IsAncestorOf(clicked)
+            && !NoteFormattingToolbar.Contains(clicked))
         {
             Keyboard.ClearFocus();
         }
