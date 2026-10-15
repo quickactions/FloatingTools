@@ -132,11 +132,21 @@ public sealed partial class NoteCollectionViewModel : ObservableObject
     public async Task SaveRenameAsync()
     {
         if (RenamingNote is null) return;
-        if (string.IsNullOrWhiteSpace(RenameText)) { CancelRename(); return; }
         var note = RenamingNote;
-        var title = RenameText.Trim();
-        note.Title = title[..Math.Min(title.Length, NoteTitleGenerator.MaximumTitleLength)];
-        note.HasManualTitle = true;
+        if (string.IsNullOrWhiteSpace(RenameText))
+        {
+            // An emptied name gives the note back its automatic title (nothing to do for one that has it).
+            if (!note.HasManualTitle) { CancelRename(); return; }
+            note.HasManualTitle = false;
+            _updateAutomaticTitle(note);
+        }
+        else
+        {
+            var title = RenameText.Trim();
+            note.Title = title[..Math.Min(title.Length, NoteTitleGenerator.MaximumManualTitleLength)];
+            note.HasManualTitle = true;
+        }
+
         note.IsTitleLocked = false;
         note.UpdatedAt = _now();
         if (!note.IsTemporary) EnsureSavedMembership(note);

@@ -323,6 +323,13 @@ public sealed class ToolHeaderControl : Button
 
     private static DependencyObject? GetParent(DependencyObject element)
     {
+        // Popup content (a dropdown's items) is a separate visual tree: its root belongs to the
+        // Popup that shows it, and so to whatever holds that Popup (a ComboBox in the menu).
+        if (element is FrameworkElement { Parent: System.Windows.Controls.Primitives.Popup popup })
+        {
+            return popup;
+        }
+
         if (element is Visual)
         {
             var visualParent = VisualTreeHelper.GetParent(element);

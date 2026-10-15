@@ -340,6 +340,27 @@ public sealed class NoteRichTextRealInputTests(ITestOutputHelper output)
             Pump(300);
         }
 
+        /// <summary>
+        /// Moves the pointer, without a button, in small steps from where it is to an element's
+        /// centre: the hover path a hand takes (from a dropdown's box down to its items, say).
+        /// </summary>
+        public void Glide(FrameworkElement element, int steps = 12)
+        {
+            if (Aborted || PresentationSource.FromVisual(element) is null) return; // nothing to aim at once a run has stopped
+            var centre = element.PointToScreen(new Point(element.ActualWidth / 2, element.ActualHeight / 2));
+            var end = new NativePoint { X = (int)Math.Round(centre.X), Y = (int)Math.Round(centre.Y) };
+            if (!Safe(end) || !GetCursorPos(out var start)) return;
+            for (var step = 1; step <= steps; step++)
+            {
+                var point = new NativePoint { X = start.X + (end.X - start.X) * step / steps, Y = start.Y + (end.Y - start.Y) * step / steps };
+                if (!Safe(point)) return;
+                SetCursorPos(point.X, point.Y);
+                Pump(40);
+            }
+
+            Pump(250);
+        }
+
         /// <summary>Fast typing: all keys in one input batch, before the app handles any.</summary>
         public void TypeFast(string text)
         {
@@ -431,6 +452,7 @@ public sealed class NoteRichTextRealInputTests(ITestOutputHelper output)
 
     [DllImport("user32.dll")] private static extern uint SendInput(uint count, Input[] inputs, int size);
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out NativePoint point);
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(NativePoint point);

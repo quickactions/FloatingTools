@@ -449,10 +449,56 @@ public partial class NotesToolView : UserControl
         }
     }
 
+    // The Settings page takes the overview's place; Back returns to the note (N7D). The
+    // keyboard follows, so it is never left on a control that has just been hidden: to the
+    // page's Back button (Tab goes on to the settings), then back into the note's text where
+    // it was (the editor keeps its caret and selection; the page keeps its scroll), or to the
+    // Settings row when Back had to show the overview. WPF draws the focus cue only for
+    // keyboard users, so a pointer user sees nothing change.
+    private void NotesSettingsPage_OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is true)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                if (NotesSettingsPage.IsVisible && NotesSettingsShell.Template?.FindName("BackButton", NotesSettingsShell) is Button back)
+                    back.Focus();
+            });
+        }
+        else if (DataContext is NotesToolViewModel { IsMenuOpen: true })
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+            {
+                if (NotesSettingsButton.IsVisible) NotesSettingsButton.Focus();
+            });
+        }
+        else
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Input, ReturnToTheNote);
+        }
+    }
+
+    private void ReturnToTheNote()
+    {
+        if (_lastTextEditor?.TryGetTarget(out var editor) != true || editor is null
+            || !editor.IsVisible || !IsAncestorOf(editor))
+        {
+            return;
+        }
+
+        var offset = NotePageScrollViewer.VerticalOffset;
+        editor.Focus();
+        if (NotePageScrollViewer.VerticalOffset != offset) NotePageScrollViewer.ScrollToVerticalOffset(offset);
+    }
+
+    // The note text the keyboard was last in, for coming back from the Settings page.
+    private WeakReference<Control>? _lastTextEditor;
+
     private void TextBlockEditor_OnGotKeyboardFocus(
         object sender,
         KeyboardFocusChangedEventArgs e)
     {
+        if (sender is Control editor) _lastTextEditor = new WeakReference<Control>(editor);
         if (DataContext is NotesToolViewModel viewModel)
         {
             viewModel.SelectImage(null);

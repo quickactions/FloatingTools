@@ -72,6 +72,14 @@ public sealed class SettingsPageShellContractTests
             "QuickChatToolView.xaml",
             "{Binding BackToChatCommand}",
             "Additional instructions");
+        var notesShell = AssertSettingsShell(
+            "NotesToolView.xaml",
+            "{Binding BackToNoteCommand}",
+            "Notes text");
+        Assert.Equal("Settings", (string?)notesShell.Attribute("Title"));
+        // Its selects follow the shared compact form rule, like the other settings pages.
+        Assert.All(notesShell.Descendants(Presentation + "ComboBox"), combo =>
+            Assert.Equal("{StaticResource CompactFormComboBoxStyle}", (string?)combo.Attribute("Style")));
         var calendarShell = AssertSettingsShell(
             "CalendarToolView.xaml",
             "{Binding BackToCalendarCommand}",

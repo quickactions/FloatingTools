@@ -9,6 +9,13 @@
     <system:Double x:Key="FloatingToolsSizeScrollBarWidth">10</system:Double>
     <system:Double x:Key="FloatingToolsSizeScrollThumbWidth">8</system:Double>
     <system:Double x:Key="FloatingToolsSizeScrollThumbMinHeight">24</system:Double>
+    <!-- Settings forms: a control fills a narrow form column and stops growing at this width
+         in wider panels (Large, Top); the rest of the panel stays open space. -->
+    <system:Double x:Key="FloatingToolsSizeFormControlMaxWidth">300</system:Double>
+    <!-- Settings dropdowns: the height of one row, and the most the open list shows before it
+         scrolls: 5 rows (5 × 28) plus the list's 3 px padding and 1 px border on each side. -->
+    <system:Double x:Key="FloatingToolsSizeDropDownItemHeight">28</system:Double>
+    <system:Double x:Key="FloatingToolsSizeDropDownMaxHeight">148</system:Double>
 
     <Thickness x:Key="FloatingToolsSpacingNone">0</Thickness>
     <Thickness x:Key="FloatingToolsStrokeThin">1</Thickness>

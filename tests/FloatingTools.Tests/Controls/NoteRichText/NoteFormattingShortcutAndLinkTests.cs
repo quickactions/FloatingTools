@@ -156,7 +156,7 @@ public sealed class NoteFormattingShortcutAndLinkTests
         NoteFormattingToolbarActionTests.Key(f, toolbar.SizeButton, Key.Enter);
         Assert.Equal(NoteFormattingToolbar.ToolbarFlyout.Size, toolbar.OpenFlyout);
         var focused = Assert.IsType<NoteFormattingToolbarButton>(Keyboard.FocusedElement);
-        Assert.Equal("Default", ((NoteFormattingToolbar.ToolbarOption)focused.DataContext).Label);
+        Assert.Equal("Default (11.25)", ((NoteFormattingToolbar.ToolbarOption)focused.DataContext).Label);
         NoteFormattingToolbarActionTests.Key(f, focused, Key.Down);
         var next = Assert.IsType<NoteFormattingToolbarButton>(Keyboard.FocusedElement);
         Assert.Equal("8", ((NoteFormattingToolbar.ToolbarOption)next.DataContext).Label);

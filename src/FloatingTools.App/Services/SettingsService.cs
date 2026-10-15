@@ -109,6 +109,10 @@ public sealed class SettingsService : IAppSettingsStore
             : settings.Ai.DefaultModel;
         settings.Ai.Translation ??= new AiToolSettings();
         settings.Ai.QuickChat ??= new AiToolSettings();
+        // A missing section, a font name Notes does not accept, an unusable size: each falls
+        // back to the built-in Notes default on its own (Segoe UI, 11.25 pt, Auto).
+        settings.Notes ??= new NotesSettings();
+        settings.Notes.Set(settings.Notes.ToDefaults());
         settings.Calendar ??= new CalendarSettings();
         settings.Calendar.Language = Enum.IsDefined(settings.Calendar.Language)
             ? settings.Calendar.Language

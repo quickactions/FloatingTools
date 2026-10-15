@@ -40,6 +40,8 @@ public partial class App : Application
             "settings.json");
         var settingsService = new SettingsService(settingsPath);
         var settings = settingsService.Load();
+        // N7: the Notes formatting defaults are live from the first frame (Notes views bind to them).
+        FloatingTools.App.Notes.Formatting.NotesTextDefaults.Shared.Apply(settings.Notes.ToDefaults());
 
         var appAppearanceResolver = new AppAppearanceResolver(
             () => new WindowsThemeReader().ReadCurrentTheme());
@@ -132,7 +134,9 @@ public partial class App : Application
             clipboardService: new WindowsClipboardService(),
             linkLauncher: new WindowsNoteLinkLauncher(),
             exportService: new WindowsNoteExportService(),
-            screenImageCaptureService: screenTextCaptureService);
+            screenImageCaptureService: screenTextCaptureService,
+            // N7: the Notes settings live in the Notes overview, saved with the other settings.
+            defaults: new NotesDefaultsViewModel(settings, settingsService));
         await notesToolViewModel.InitializeAsync();
         var quickChatImageStore = new LocalQuickChatImageStore();
         var quickChatAttachmentContentCache = new QuickChatAttachmentContentCache();

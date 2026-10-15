@@ -250,7 +250,7 @@ public sealed partial class FormulaInspector : UserControl
         SourceField.FontFamily = latex
             ? TryFindResource("FloatingToolsFontFamilyCode") as FontFamily ?? new FontFamily("Cascadia Mono, Consolas")
             : editor.FontFamily;
-        SourceField.FontSize = latex ? editor.FontSize * 0.9 : editor.FontSize;
+        SourceField.FontSize = latex ? editor.FormulaFontSize * 0.9 : editor.FormulaFontSize;
         SourceField.FlowDirection = !latex && span.EditableSource.Any(MathVocabulary.IsHebrewLetter)
             ? FlowDirection.RightToLeft
             : FlowDirection.LeftToRight;

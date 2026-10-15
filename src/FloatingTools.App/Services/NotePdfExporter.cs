@@ -30,7 +30,15 @@ public static class NotePdfExporter
         GlobalFontSettings.UseWindowsFontsUnderWindows = true;
     }
 
-    public static NoteExportResult Create(NoteDocument note)
+    /// <summary>With the built-in Notes defaults (the app passes the user's own: WindowsNoteExportService).</summary>
+    public static NoteExportResult Create(NoteDocument note) => Create(note, NoteTextDefaults.BuiltIn);
+
+    /// <summary>
+    /// The note as a PDF. Text without its own font, size or alignment uses the Notes
+    /// <paramref name="defaults"/> (N7); at the built-in defaults the output is what this exporter
+    /// always drew (Segoe UI 11 pt, the per-direction alignment).
+    /// </summary>
+    public static NoteExportResult Create(NoteDocument note, NoteTextDefaults defaults)
     {
         ArgumentNullException.ThrowIfNull(note);
         using var document = new PdfDocument();
@@ -57,7 +65,8 @@ public static class NotePdfExporter
                                text,
                                context.ContentWidth,
                                BodyFontSize,
-                               BodyTypeface))
+                               BodyTypeface,
+                               defaults))
                     {
                         EnsureBlockSpacing(document, ref context);
                         DrawBitmapAcrossPages(
@@ -294,14 +303,23 @@ public static class NotePdfExporter
         Typeface typeface) =>
         Render(widthPoints, fontSizePoints, widthDips => NotePdfTextLayout.Create(text, widthDips, typeface, fontSizePoints * 96d / 72d));
 
-    // A text block with its formatting (N5).
+    // A text block with its formatting (N5), and the Notes defaults for what has none (N7).
     private static RenderedText RenderText(
         TextNoteBlock block,
         double widthPoints,
         double fontSizePoints,
-        Typeface typeface) =>
-        Render(widthPoints, fontSizePoints, widthDips => NotePdfTextLayout.Create(
-            block.Text, FormattedTextExport.Paragraphs(block), widthDips, typeface, fontSizePoints * 96d / 72d));
+        Typeface typeface,
+        NoteTextDefaults defaults)
+    {
+        var size = defaults.IsBuiltInSize ? fontSizePoints : defaults.Points;
+        var face = defaults.IsBuiltInFontFamily
+            ? typeface
+            : new Typeface(new FontFamily($"{defaults.FontFamily}, {typeface.FontFamily.Source}"), typeface.Style, typeface.Weight, typeface.Stretch);
+        var paragraphs = FormattedTextExport.Paragraphs(block).Select(paragraph => paragraph.Alignment == NoteParagraphAlignment.Auto
+            ? paragraph with { Alignment = defaults.Alignment }
+            : paragraph);
+        return Render(widthPoints, size, widthDips => NotePdfTextLayout.Create(block.Text, paragraphs, widthDips, face, size * 96d / 72d));
+    }
 
     private static RenderedText Render(double widthPoints, double fontSizePoints, Func<double, NotePdfTextLayout> createLayout)
     {

@@ -21,7 +21,15 @@ public static class NoteWordExporter
     private const uint PageMarginTwips = 1440;
     private const long PrintableWidthEmus = (PageWidthTwips - (PageMarginTwips * 2L)) * 635L;
 
-    public static NoteExportResult Create(NoteDocument note)
+    /// <summary>With the built-in Notes defaults (the app passes the user's own: WindowsNoteExportService).</summary>
+    public static NoteExportResult Create(NoteDocument note) => Create(note, NoteTextDefaults.BuiltIn);
+
+    /// <summary>
+    /// The note as a Word document. Text without its own font, size or alignment uses the
+    /// Notes <paramref name="defaults"/> (N7); at the built-in defaults the output is what this
+    /// exporter always wrote (Arial 11 pt, the per-direction alignment).
+    /// </summary>
+    public static NoteExportResult Create(NoteDocument note, NoteTextDefaults defaults)
     {
         ArgumentNullException.ThrowIfNull(note);
         using var output = new MemoryStream();
@@ -46,7 +54,7 @@ public static class NoteWordExporter
                             == System.Windows.FlowDirection.RightToLeft;
                         foreach (var line in FormattedTextExport.Paragraphs(text))
                         {
-                            body.Append(CreateFormattedParagraph(mainPart, line, isRtl));
+                            body.Append(CreateFormattedParagraph(mainPart, line, isRtl, defaults));
                         }
                         break;
 
@@ -118,14 +126,16 @@ public static class NoteWordExporter
     private static W.Paragraph CreateFormattedParagraph(
         MainDocumentPart mainPart,
         FormattedParagraph source,
-        bool isRtl)
+        bool isRtl,
+        NoteTextDefaults defaults)
     {
-        var paragraph = new W.Paragraph(CreateBodyParagraphProperties(isRtl, source.Alignment));
+        var alignment = source.Alignment == NoteParagraphAlignment.Auto ? defaults.Alignment : source.Alignment;
+        var paragraph = new W.Paragraph(CreateBodyParagraphProperties(isRtl, alignment));
         W.Hyperlink? link = null;
         string? linkUrl = null;
         foreach (var segment in source.Segments)
         {
-            var run = new W.Run(CreateRunProperties(isRtl, segment.Style), CreateText(segment.Text));
+            var run = new W.Run(CreateRunProperties(isRtl, segment.Style, defaults), CreateText(segment.Text));
             if (segment.Style.Link is not { } url)
             {
                 link = null;
@@ -407,12 +417,12 @@ public static class NoteWordExporter
 
     // Formatted text: Notes' own size and family unless the text has its own; links are
     // shown as links (color and underline, in the hyperlink element).
-    private static W.RunProperties CreateRunProperties(bool isRtl, CharacterStyle style)
+    private static W.RunProperties CreateRunProperties(bool isRtl, CharacterStyle style, NoteTextDefaults defaults)
     {
-        var family = style.Family ?? "Arial";
+        var family = style.Family ?? (defaults.IsBuiltInFontFamily ? "Arial" : defaults.FontFamily);
         var size = style.Points is { } points
             ? ((int)Math.Round(NoteFontSizes.Normalize(points) * 2)).ToString(System.Globalization.CultureInfo.InvariantCulture)
-            : "22";
+            : defaults.IsBuiltInSize ? "22" : ((int)Math.Round(defaults.Points * 2)).ToString(System.Globalization.CultureInfo.InvariantCulture);
         var properties = new W.RunProperties(new W.RunFonts { Ascii = family, HighAnsi = family, ComplexScript = family });
         if (style.Bold) properties.Append(new W.Bold(), new W.BoldComplexScript());
         if (style.Italic) properties.Append(new W.Italic(), new W.ItalicComplexScript());

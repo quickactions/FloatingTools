@@ -112,7 +112,8 @@ public static class SmoothWheelScrollBehavior
             || e.Handled
             || ShouldPreserveTextEditorScrolling(
                 e.OriginalSource as DependencyObject,
-                viewer))
+                viewer)
+            || IsOverANestedScroller(e.OriginalSource as DependencyObject, viewer))
         {
             return;
         }
@@ -154,6 +155,28 @@ public static class SmoothWheelScrollBehavior
 
         return false;
     }
+
+    /// <summary>
+    /// N7E: the wheel belongs to the nearest scroller under the pointer. PreviewMouseWheel
+    /// tunnels from the outside in, so an outer viewer hears it first, and the route runs on
+    /// out of a popup (an open dropdown's list) through the control that owns it. An outer
+    /// viewer leaves the wheel to a nested one that can scroll: otherwise it would scroll the
+    /// page under an open dropdown, whose list never moves and which the page's scrolling
+    /// then closes (ComboBoxScrollDismissBehavior).
+    /// </summary>
+    private static bool IsOverANestedScroller(DependencyObject? source, ScrollViewer boundary)
+    {
+        for (var current = source; current is not null && !ReferenceEquals(current, boundary); current = GetUiParent(current))
+        {
+            if (current is ScrollViewer nested && nested.ScrollableHeight > 0) return true;
+        }
+
+        return false;
+    }
+
+    // As GetParent, but on out of a popup to the Popup (and so to what holds it).
+    private static DependencyObject? GetUiParent(DependencyObject current) =>
+        GetParent(current) ?? (current as FrameworkElement)?.Parent;
 
     private static DependencyObject? GetParent(DependencyObject current) =>
         current is FrameworkContentElement contentElement

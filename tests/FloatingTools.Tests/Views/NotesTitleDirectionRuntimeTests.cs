@@ -13,13 +13,16 @@ namespace FloatingTools.Tests.Views;
 [Collection(WpfResourceCollection.Name)]
 public sealed class NotesTitleDirectionRuntimeTests
 {
+    // N7C: a title reads in its own direction, but the structure belongs to the interface:
+    // every title, Hebrew or English, starts at the interface's start edge (left in today's
+    // English interface), in the header and in the overview list alike.
     [Theory]
     [InlineData("שלום", true)]
     [InlineData("3 דברים למחר", true)]
     [InlineData("Hello", false)]
     [InlineData("2026 Goals", false)]
     [InlineData("2026", false)]
-    public void ActualHeaderAndMenuTitles_FollowDirectionAndPhysicalEdge(string title, bool rtl)
+    public void ActualHeaderAndMenuTitles_ReadInTheirOwnDirection_AndStartAtTheInterfaceEdge(string title, bool rtl)
         => WpfTestApplication.Run(() =>
         {
             var context = new TitleContext();
@@ -39,11 +42,11 @@ public sealed class NotesTitleDirectionRuntimeTests
                 foreach (var block in new[] { headerTitle, menuTitle })
                 {
                     Assert.Equal(rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight, block.FlowDirection);
-                    // RTL mirrors the presenter; logical Left is physical right.
-                    Assert.Equal(TextAlignment.Left, block.TextAlignment);
+                    // RTL mirrors the presenter: its logical Right is the physical left.
+                    Assert.Equal(rtl ? TextAlignment.Right : TextAlignment.Left, block.TextAlignment);
                     block.Foreground = Brushes.White;
                     var ink = GetLastLineInk(block);
-                    Assert.True(rtl ? ink.RightMargin < ink.LeftMargin : ink.LeftMargin < ink.RightMargin,
+                    Assert.True(ink.LeftMargin < ink.RightMargin,
                         $"Title {title}: physical margins left={ink.LeftMargin}, right={ink.RightMargin}.");
                 }
             }

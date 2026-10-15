@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FloatingTools.App.Models;
@@ -39,7 +41,8 @@ public partial class NotesToolViewModel : ObservableObject
         IClipboardService? clipboardService = null,
         INoteLinkLauncher? linkLauncher = null,
         INoteExportService? exportService = null,
-        IScreenImageCaptureService? screenImageCaptureService = null)
+        IScreenImageCaptureService? screenImageCaptureService = null,
+        NotesDefaultsViewModel? defaults = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         var resolvedDebounceDelay = debounceDelay ?? TimeSpan.FromMilliseconds(850);
@@ -49,6 +52,7 @@ public partial class NotesToolViewModel : ObservableObject
         _clipboardService = clipboardService ?? new NullClipboardService();
         _linkLauncher = linkLauncher ?? new NullNoteLinkLauncher();
         _exportService = exportService ?? new NullNoteExportService();
+        Defaults = defaults ?? NotesDefaultsViewModel.Detached();
         _screenImageCaptureService = screenImageCaptureService
             ?? new UnavailableScreenImageCaptureService();
         _activeNoteEditor.NoteMutated += note => MarkNoteChanged(note);
@@ -78,6 +82,32 @@ public partial class NotesToolViewModel : ObservableObject
                 OnPropertyChanged(nameof(RenamingNote));
         };
     }
+
+    /// <summary>The Notes settings, shown on the Notes Settings page (N7).</summary>
+    public NotesDefaultsViewModel Defaults { get; }
+
+    /// <summary>
+    /// Which page fills the Notes area below the header: the note, or the Notes Settings page
+    /// (the same internal-page pattern as Translation, Quick Chat and Calendar).
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSettingsPage))]
+    private NotesPage _currentPage;
+
+    public bool IsSettingsPage => CurrentPage == NotesPage.Settings;
+
+    /// <summary>
+    /// The direction of the Notes interface itself — the overview's rows, the header — as
+    /// opposed to each note's content, which keeps its own reading direction. The Notes UI is
+    /// English today, so it is left to right; when Notes is localized it follows the app
+    /// language (as Calendar's layout does), and the whole structure mirrors at once.
+    /// </summary>
+    [ObservableProperty]
+    private FlowDirection _uiFlowDirection = FlowDirection.LeftToRight;
+
+    /// <summary>The language of the Notes interface's own words and dates (English today; see <see cref="UiFlowDirection"/>).</summary>
+    [ObservableProperty]
+    private CultureInfo _uiCulture = CultureInfo.GetCultureInfo("en-US");
 
     public ObservableCollection<NoteDocument> Notes => _collection.Notes;
     public string SearchQuery { get => _collection.SearchQuery; set => _collection.SearchQuery = value; }
@@ -194,6 +224,9 @@ public partial class NotesToolViewModel : ObservableObject
                 continue;
             }
 
+            // Automatic titles follow the current title policy (N7); a manual title never changes.
+            if (!note.HasManualTitle) note.Title = NoteTitlePolicy.AutomaticTitle(note);
+
             _activeNoteEditor.Subscribe(note);
             Notes.Add(note);
         }
@@ -215,11 +248,45 @@ public partial class NotesToolViewModel : ObservableObject
     [RelayCommand]
     private void ToggleMenu() => _collection.ToggleMenu();
 
+    /// <summary>From the overview to the Notes Settings page: the page takes the overview's place.</summary>
     [RelayCommand]
-    private Task NewNoteAsync() => IsReadOnly ? Task.CompletedTask : _collection.NewNoteAsync();
+    private void OpenSettings()
+    {
+        if (IsMenuOpen) _collection.ToggleMenu(); // closes it, ending a rename in progress
+        CurrentPage = NotesPage.Settings;
+    }
+
+    /// <summary>
+    /// Back from the Settings page to the note the user was in (N7D): the overview was only the
+    /// way there. Without a note to show (none could be loaded), back to the overview instead.
+    /// The overview keeps its search and scroll for the next time it opens.
+    /// </summary>
+    [RelayCommand]
+    private void BackToNote()
+    {
+        if (ActiveNote is null) IsMenuOpen = true; // first, so the overview is there when the page goes
+        else if (IsMenuOpen) _collection.ToggleMenu();
+        CurrentPage = NotesPage.Note;
+    }
+
+    // Anything that shows a note leaves the Settings page.
+    private void ShowNotePage() => CurrentPage = NotesPage.Note;
 
     [RelayCommand]
-    private Task NewTemporaryNoteAsync() => IsReadOnly ? Task.CompletedTask : _collection.NewTemporaryNoteAsync();
+    private Task NewNoteAsync()
+    {
+        if (IsReadOnly) return Task.CompletedTask;
+        ShowNotePage();
+        return _collection.NewNoteAsync();
+    }
+
+    [RelayCommand]
+    private Task NewTemporaryNoteAsync()
+    {
+        if (IsReadOnly) return Task.CompletedTask;
+        ShowNotePage();
+        return _collection.NewTemporaryNoteAsync();
+    }
 
     [RelayCommand]
     private async Task KeepTemporaryNoteAsync()
@@ -231,7 +298,11 @@ public partial class NotesToolViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private Task SelectNoteAsync(NoteDocument? note) => _collection.SelectNoteAsync(note);
+    private Task SelectNoteAsync(NoteDocument? note)
+    {
+        if (note is not null) ShowNotePage();
+        return _collection.SelectNoteAsync(note);
+    }
 
     [RelayCommand]
     private void BeginRename(NoteDocument? note)
@@ -1252,6 +1323,9 @@ public partial class NotesToolViewModel : ObservableObject
             OnPropertyChanged(nameof(ActiveTitle));
         }
 
+        // The rows show these two themselves; rebuilding the list for them would replace the
+        // row whose rename box is about to take the keyboard (a rename from the ⋯ menu).
+        if (e.Change.PropertyName is nameof(NoteDocument.IsRenaming) or nameof(NoteDocument.IsActive)) return;
         OnPropertyChanged(nameof(FilteredNotes));
     }
 

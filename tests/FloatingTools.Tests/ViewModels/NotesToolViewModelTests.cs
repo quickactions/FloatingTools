@@ -59,7 +59,7 @@ public sealed class NotesToolViewModelTests
         Assert.False(viewModel.IsTemporary);
         Assert.Contains(viewModel.ActiveNote!, viewModel.Notes);
         Assert.Contains(store.State.Notes, note => TextOf(note) == viewModel.Content);
-        Assert.Equal("temporary thought worth", viewModel.ActiveTitle);
+        Assert.Equal("temporary thought worth keeping", viewModel.ActiveTitle);
     }
 
     [Fact]
@@ -143,9 +143,9 @@ public sealed class NotesToolViewModelTests
     }
 
     [Theory]
-    [InlineData("Algorithms exam review tomorrow please", "Algorithms exam review")]
+    [InlineData("Algorithms exam review tomorrow please", "Algorithms exam review tomorrow please")]
     [InlineData("  לסיים   את הפרויקט\nהיום בבוקר  ", "לסיים את הפרויקט")]
-    public async Task AutomaticTitle_UsesFirstThreeWordsAndTracksContent(string content, string expected)
+    public async Task AutomaticTitle_UsesTheFirstLineAndTracksContent(string content, string expected)
     {
         var (viewModel, _) = await CreateAsync();
         viewModel.Content = content;
@@ -172,20 +172,24 @@ public sealed class NotesToolViewModelTests
     }
 
     [Fact]
-    public async Task StoredFourWordAutoTitle_IsPreservedUntilContentIsEdited()
+    public async Task StoredAutoTitle_IsRecomputedFromTheContentOnLoad_AManualTitleIsNot()
     {
-        var note = Note("one two three four", "one two three four five", DateTimeOffset.UtcNow);
-        note.HasManualTitle = false;
-        var store = new RecordingNotesStore(new NotesStorageState { Notes = [note], LastOpenedNoteId = note.Id });
+        var automatic = Note("one two three", "one two three four five\nsecond line", DateTimeOffset.UtcNow);
+        automatic.HasManualTitle = false;
+        var manual = Note("Kept exactly, even long and odd: (x)", "other content", DateTimeOffset.UtcNow.AddMinutes(-1));
+        manual.HasManualTitle = true;
+        var store = new RecordingNotesStore(new NotesStorageState { Notes = [automatic, manual], LastOpenedNoteId = automatic.Id });
         var viewModel = new NotesToolViewModel(store, TimeSpan.Zero);
         await viewModel.InitializeAsync();
-        Assert.Equal("one two three four", viewModel.ActiveTitle);
-        Assert.Equal("one two three four", Assert.Single(store.State.Notes).Title);
+        Assert.Equal("one two three four five", viewModel.ActiveTitle);
+        Assert.Equal("Kept exactly, even long and odd: (x)", viewModel.Notes.Single(note => note.Id == manual.Id).Title);
+        Assert.True(viewModel.Notes.Single(note => note.Id == manual.Id).HasManualTitle);
 
         viewModel.Content = "one two three four five edited";
         await viewModel.SaveNowAsync();
-        Assert.Equal("one two three", viewModel.ActiveTitle);
-        Assert.Equal("one two three", Assert.Single(store.State.Notes).Title);
+        Assert.Equal("one two three four five edited", viewModel.ActiveTitle);
+        Assert.Equal("one two three four five edited", store.State.Notes.Single(note => note.Id == automatic.Id).Title);
+        Assert.Equal("Kept exactly, even long and odd: (x)", store.State.Notes.Single(note => note.Id == manual.Id).Title);
     }
 
     [Fact]
@@ -284,7 +288,7 @@ public sealed class NotesToolViewModelTests
 
         await viewModel.KeepTemporaryNoteCommand.ExecuteAsync(null);
 
-        Assert.Equal("Project ideas for", viewModel.ActiveTitle);
+        Assert.Equal("Project ideas for FloatingTools tomorrow", viewModel.ActiveTitle);
         Assert.Same(viewModel.ActiveNote, Assert.Single(viewModel.Notes));
         Assert.Equal(viewModel.ActiveNote!.Id, Assert.Single(store.State.Notes).Id);
         Assert.Equal(writesBeforeKeep + 1, store.SaveCount);
@@ -428,6 +432,52 @@ public sealed class NotesToolViewModelTests
         Assert.False(note.HasManualTitle);
         Assert.False(note.IsRenaming);
         Assert.Equal(writesBeforeSubmit, store.SaveCount);
+    }
+
+    [Fact]
+    public async Task ClearingAManualTitle_ReturnsTheNoteToItsAutomaticTitle_WhichFollowsEditsAgain()
+    {
+        var (viewModel, store) = await CreateAsync();
+        viewModel.Content = "Shopping list\nmilk";
+        await viewModel.SaveNowAsync();
+        var note = viewModel.ActiveNote!;
+        Assert.Equal("Shopping list", note.Title);
+
+        viewModel.BeginRenameCommand.Execute(note);
+        viewModel.RenameText = "Groceries";
+        await viewModel.SaveRenameCommand.ExecuteAsync(null);
+        viewModel.Content = "Shopping list for the weekend\nmilk";
+        await viewModel.SaveNowAsync();
+        Assert.Equal("Groceries", viewModel.ActiveTitle);           // a manual title holds through edits
+
+        viewModel.BeginRenameCommand.Execute(note);
+        viewModel.RenameText = "  ";
+        await viewModel.SaveRenameCommand.ExecuteAsync(null);
+        Assert.False(note.HasManualTitle);
+        Assert.False(note.IsRenaming);
+        Assert.Equal("Shopping list for the weekend", viewModel.ActiveTitle);
+        var persisted = Assert.Single(store.State.Notes);
+        Assert.False(persisted.HasManualTitle);
+        Assert.Equal("Shopping list for the weekend", persisted.Title);
+
+        viewModel.Content = "Packing list\nsocks";
+        await viewModel.SaveNowAsync();
+        Assert.Equal("Packing list", viewModel.ActiveTitle);        // automatic again
+    }
+
+    [Fact]
+    public async Task AManualTitle_IsTrimmedAndCappedAt80Characters()
+    {
+        var (viewModel, store) = await CreateAsync();
+        viewModel.Content = "something";
+        await viewModel.SaveNowAsync();
+        viewModel.BeginRenameCommand.Execute(viewModel.ActiveNote);
+        viewModel.RenameText = "  " + new string('x', 120) + "  ";
+        await viewModel.SaveRenameCommand.ExecuteAsync(null);
+
+        Assert.Equal(new string('x', NoteTitleGenerator.MaximumManualTitleLength), viewModel.ActiveTitle);
+        Assert.Equal(80, NoteTitleGenerator.MaximumManualTitleLength);
+        Assert.True(Assert.Single(store.State.Notes).HasManualTitle);
     }
 
     private static async Task<(NotesToolViewModel ViewModel, RecordingNotesStore Store)> CreateAsync(

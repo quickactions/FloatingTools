@@ -310,7 +310,9 @@ public sealed partial class NoteFormattingToolbar : UserControl
 
         // The Notes default reads as the control's name, in muted ink ("Size", "Font"); a value
         // the text has is shown as it is; "–" when the selection has several.
-        var defaultPoints = NoteFontCatalog.FormatSize(editor.FontSize / NoteFontSizes.DipsPerPoint);
+        // "Default" is the Notes default now (N7 settings), read from the one shared source.
+        var defaults = NotesTextDefaults.Shared.Value;
+        var defaultPoints = NoteFontCatalog.FormatSize(defaults.Points);
         SizeLabel.Text = state.MixedPoints ? "–" : state.Points is { } points ? NoteFontCatalog.FormatSize(points) : "Size";
         SetMuted(SizeLabel, !state.MixedPoints && state.Points is null);
         SizeButton.ToolTip = state.MixedPoints ? "Font size: mixed"
@@ -323,12 +325,18 @@ public sealed partial class NoteFormattingToolbar : UserControl
         SetMuted(FontLabel, !state.MixedFamily && state.Family is null);
         FontButton.ToolTip = state.MixedFamily ? "Font: mixed"
             : state.Family is { } family ? $"Font: {family}"
-            : $"Font: Default ({editor.FontFamily.Source})";
+            : $"Font: Default ({defaults.FontFamily})";
         FontButton.State = OpenFlyout == ToolbarFlyout.Font ? FormattingButtonState.On
             : state.MixedFamily ? FormattingButtonState.Mixed : FormattingButtonState.Off;
 
-        AlignIcon.Data = IconFor(state.Alignment ?? NoteParagraphAlignment.Auto);
-        AlignButton.ToolTip = state.Alignment is { } alignment ? $"Alignment: {Label(alignment)}" : "Alignment: mixed";
+        // Paragraphs without their own alignment show the Notes default.
+        AlignIcon.Data = IconFor(state.Alignment is null or NoteParagraphAlignment.Auto ? defaults.Alignment : state.Alignment.Value);
+        AlignButton.ToolTip = state.Alignment switch
+        {
+            null => "Alignment: mixed",
+            NoteParagraphAlignment.Auto => $"Alignment: Default ({DefaultAlignmentLabel(defaults.Alignment)})",
+            { } own => $"Alignment: {Label(own)}",
+        };
         AlignButton.State = OpenFlyout == ToolbarFlyout.Alignment ? FormattingButtonState.On
             : state.Alignment is null ? FormattingButtonState.Mixed : FormattingButtonState.Off;
     }
@@ -353,6 +361,9 @@ public sealed partial class NoteFormattingToolbar : UserControl
         NoteParagraphAlignment.Right => "Right",
         _ => "Auto (follows the text direction)",
     };
+
+    private static string DefaultAlignmentLabel(NoteParagraphAlignment alignment) =>
+        alignment == NoteParagraphAlignment.Auto ? "Auto" : Label(alignment);
 
     private static Geometry IconFor(NoteParagraphAlignment alignment) => alignment switch
     {
@@ -530,7 +541,7 @@ public sealed partial class NoteFormattingToolbar : UserControl
                 break;
             case ToolbarFlyout.Size:
                 var sizes = NoteFontCatalog.SizesWith(state.MixedPoints ? null : state.Points);
-                SizeOptions.ItemsSource = new[] { new ToolbarOption("Default", null, !state.MixedPoints && state.Points is null) }
+                SizeOptions.ItemsSource = new[] { new ToolbarOption($"Default ({NoteFontCatalog.FormatSize(NotesTextDefaults.Shared.Value.Points)})", null, !state.MixedPoints && state.Points is null) }
                     .Concat(sizes.Select(size => new ToolbarOption(NoteFontCatalog.FormatSize(size), size,
                         !state.MixedPoints && state.Points == size)))
                     .ToList();
@@ -541,12 +552,16 @@ public sealed partial class NoteFormattingToolbar : UserControl
                 ShowFonts(string.Empty);
                 break;
             case ToolbarFlyout.Alignment:
+                // "Default" removes the paragraphs' own alignment: they follow the Notes default.
+                var defaultAlignment = NotesTextDefaults.Shared.Value.Alignment;
                 AlignOptions.ItemsSource = new[]
                     {
                         NoteParagraphAlignment.Auto, NoteParagraphAlignment.Left, NoteParagraphAlignment.Center, NoteParagraphAlignment.Right
                     }
-                    .Select(alignment => new ToolbarOption(alignment == NoteParagraphAlignment.Auto ? "Auto" : Label(alignment), alignment,
-                        state.Alignment == alignment, IconFor(alignment)))
+                    .Select(alignment => alignment == NoteParagraphAlignment.Auto
+                        ? new ToolbarOption($"Default ({DefaultAlignmentLabel(defaultAlignment)})", alignment,
+                            state.Alignment == alignment, IconFor(defaultAlignment))
+                        : new ToolbarOption(Label(alignment), alignment, state.Alignment == alignment, IconFor(alignment)))
                     .ToList();
                 break;
         }
@@ -668,7 +683,7 @@ public sealed partial class NoteFormattingToolbar : UserControl
         var families = NoteFontCatalog.Filter(installed, query);
         var options = new List<ToolbarOption>();
         if (string.IsNullOrWhiteSpace(query) || "default".StartsWith(query.Trim(), StringComparison.CurrentCultureIgnoreCase))
-            options.Add(new ToolbarOption($"Default ({editor.FontFamily.Source})", null, !state.MixedFamily && current is null));
+            options.Add(new ToolbarOption($"Default ({NotesTextDefaults.Shared.Value.FontFamily})", null, !state.MixedFamily && current is null));
         // A font the text has that this computer does not: shown, so the current font is never hidden.
         if (current is not null && !installed.Contains(current, StringComparer.OrdinalIgnoreCase)
             && NoteFontCatalog.Filter([current], query).Count > 0)

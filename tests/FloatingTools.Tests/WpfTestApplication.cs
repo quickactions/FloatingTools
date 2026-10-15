@@ -23,7 +23,11 @@ internal static class WpfTestApplication
             // test window. Keep each resource-backed WPF invocation isolated.
             Keyboard.ClearFocus();
             try { action(); }
-            finally { Keyboard.ClearFocus(); }
+            finally
+            {
+                Keyboard.ClearFocus();
+                CloseLeftOverPopups();
+            }
         });
         if (!operation.Task.Wait(timeout ?? TimeSpan.FromSeconds(20)))
         {
@@ -31,6 +35,35 @@ internal static class WpfTestApplication
         }
 
         operation.Task.GetAwaiter().GetResult();
+    }
+
+    // A test that closes its window while a dropdown (or any popup) is still open leaves the
+    // popup's own window behind, open and on screen (WPF moves it onto a monitor), for the rest
+    // of the run. Close what a test left open.
+    private static void CloseLeftOverPopups()
+    {
+        foreach (var source in System.Windows.Interop.HwndSource.CurrentSources.OfType<System.Windows.Interop.HwndSource>().ToList())
+        {
+            // Only this dispatcher's own popups: other tests run windows on threads of their own.
+            if (!source.CheckAccess() || source.IsDisposed || source.RootVisual is not { } root
+                || !string.Equals(root.GetType().Name, "PopupRoot", StringComparison.Ordinal)) continue;
+            var popup = Owner(root);
+            if (popup is null) continue;
+            if (popup.TemplatedParent is System.Windows.Controls.ComboBox combo) combo.SetCurrentValue(System.Windows.Controls.ComboBox.IsDropDownOpenProperty, false);
+            if (popup.IsOpen) popup.SetCurrentValue(System.Windows.Controls.Primitives.Popup.IsOpenProperty, false);
+        }
+
+        static System.Windows.Controls.Primitives.Popup? Owner(System.Windows.Media.Visual root)
+        {
+            for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+            {
+                var child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
+                if (child is FrameworkElement { Parent: System.Windows.Controls.Primitives.Popup popup }) return popup;
+                if (child is System.Windows.Media.Visual visual && Owner(visual) is { } found) return found;
+            }
+
+            return null;
+        }
     }
 
     public static void RunInTheme(string theme, Action action)

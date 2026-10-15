@@ -192,7 +192,7 @@ public sealed partial class NoteRichTextEditor
     {
         if (latex.Length == 0 || char.IsWhiteSpace(latex[0]) || char.IsWhiteSpace(latex[^1])) return false;
         if (InlineMathText.Parse(prose[start..end]) is not [InlineFormulaSpan { } formula] || formula.Latex != latex) return false;
-        if (!InlineFormulaRendering.Render(latex, FontSize * InlineFormulaElement.ScaleRatio).IsRendered) return false;
+        if (!InlineFormulaRendering.Render(latex, FormulaFontSize * InlineFormulaElement.ScaleRatio).IsRendered) return false;
         return Replace(offsets[start], offsets[end], new InlineFormulaSpan(latex));
     }
 
@@ -218,7 +218,7 @@ public sealed partial class NoteRichTextEditor
     }
 
     private InlineUIContainer NewFormula(InlineFormulaSpan formula, TextPointer position) =>
-        new(new InlineFormulaElement(formula.Latex, formula.Input, FontSize), position) { BaselineAlignment = BaselineAlignment.Baseline };
+        new(new InlineFormulaElement(formula.Latex, formula.Input, FormulaFontSize), position) { BaselineAlignment = BaselineAlignment.Baseline };
 
     /// <summary>
     /// One self-contained undo step: the typing before it stays its own step. <paramref name="edit"/>
@@ -416,7 +416,7 @@ public sealed partial class NoteRichTextEditor
     /// <summary>What applying <paramref name="draft"/> would do; changes nothing.</summary>
     internal InlineFormulaCommit EvaluateFormulaSource(InlineFormulaElement formula, string draft) =>
         InlineFormulaSourceEdit.Commit(formula.Span, draft, Interpreter,
-            latex => InlineFormulaRendering.Render(latex, FontSize * InlineFormulaElement.ScaleRatio).IsRendered);
+            latex => InlineFormulaRendering.Render(latex, FormulaFontSize * InlineFormulaElement.ScaleRatio).IsRendered);
 
     /// <summary>Applies an Inspector commit as one undo step (nothing for an unchanged draft).</summary>
     internal void ApplyFormulaSource(InlineFormulaElement formula, InlineFormulaCommit commit, bool refocus)

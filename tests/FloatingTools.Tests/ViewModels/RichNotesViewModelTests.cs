@@ -264,14 +264,14 @@ public sealed class RichNotesViewModelTests
     }
 
     [Fact]
-    public async Task ImageOnlyNote_IsPersisted_AndAutomaticTitleIgnoresImage()
+    public async Task ImageOnlyNote_IsPersisted_AndIsTitledImageNote()
     {
         var (viewModel, store, _) = await CreateAsync();
 
         await viewModel.InsertClipboardImageAsync(
             Assert.IsType<TextNoteBlock>(viewModel.ActiveBlocks[0]), 0, 0, [1], 300);
 
-        Assert.Equal("Untitled note", viewModel.ActiveTitle);
+        Assert.Equal("Image note", viewModel.ActiveTitle);
         Assert.True(NotesToolViewModel.ShouldPersist(viewModel.ActiveNote!));
         Assert.Single(store.State.Notes);
     }
@@ -600,14 +600,15 @@ public sealed class RichNotesViewModelTests
     }
 
     [Fact]
-    public async Task AutomaticTitle_UsesTextBlocksOnly()
+    public async Task AutomaticTitle_IsTheFirstVisibleLine_AnImageInTheTextEndsIt()
     {
         var (viewModel, _, _) = await CreateAsync();
         viewModel.Content = "First useful words for title";
+        Assert.Equal("First useful words for title", viewModel.ActiveTitle);
         var target = Assert.IsType<TextNoteBlock>(viewModel.ActiveBlocks[0]);
         await viewModel.InsertClipboardImageAsync(target, 5, 0, [1], 300);
 
-        Assert.Equal("First useful words", viewModel.ActiveTitle);
+        Assert.Equal("First", viewModel.ActiveTitle);
     }
 
     [Fact]
@@ -785,7 +786,8 @@ public sealed class RichNotesViewModelTests
             await store.SaveAsync(new NotesStorageState { Notes = [active, inactive], LastOpenedNoteId = active.Id });
             var vm = new NotesToolViewModel(store, TimeSpan.FromHours(1), imageStore: new FakeImageStore());
             await vm.InitializeAsync();
-            Assert.Equal("Stored title", vm.ActiveTitle);
+            // A stored automatic title is derived again from the content.
+            Assert.Equal(image ? "Image note" : "example.test", vm.ActiveTitle);
             Assert.All(vm.Notes, note => Assert.Empty(Assert.Single(note.Blocks.OfType<TextNoteBlock>()).Text));
             Assert.All((await store.LoadAsync()).Notes, note => Assert.Single(note.Blocks.OfType<TextNoteBlock>()));
 

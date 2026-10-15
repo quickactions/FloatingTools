@@ -89,7 +89,8 @@ public sealed class NotesLoadSafetyTests : IDisposable
         await vm.InitializeAsync();
 
         Assert.False(vm.HasLoadFailure);
-        Assert.Equal("Written by a newer build", vm.ActiveNote!.Title);
+        // An automatic title is derived from the content on load (the adjacent text blocks join).
+        Assert.Equal("BeforeMiddleAfter", vm.ActiveNote!.Title);
         Assert.Contains("Middle", string.Concat(vm.ActiveBlocks.OfType<TextNoteBlock>().Select(block => block.Text)));
     }
 

@@ -33,6 +33,9 @@ public sealed class AppSettings
 
     public CalendarSettings Calendar { get; set; } = new();
 
+    /// <summary>N7: the Notes formatting defaults (font, size, alignment of unformatted text).</summary>
+    public NotesSettings Notes { get; set; } = new();
+
     public TranslationLanguageMode LanguageMode { get; set; } =
         TranslationLanguageMode.Automatic;
 

@@ -9,16 +9,55 @@ public sealed class NoteTitleGeneratorTests
         Assert.Equal("Untitled note", NoteTitleGenerator.Generate(" \r\n "));
 
     [Theory]
-    [InlineData("one two three four five six", "one two three")]
-    [InlineData("לסיים את הפרויקט היום בבוקר מוקדם", "לסיים את הפרויקט")]
-    public void Generate_UsesFirstThreeWhitespaceNormalizedWords(string content, string expected) =>
+    [InlineData("one two three four five six", "one two three four five six")]
+    [InlineData("לסיים את הפרויקט היום בבוקר מוקדם", "לסיים את הפרויקט היום בבוקר מוקדם")]
+    [InlineData("  Shopping   list\tfor  today ", "Shopping list for today")]
+    [InlineData("Meeting עם דנה at 10", "Meeting עם דנה at 10")]
+    public void Generate_UsesTheWholeFirstLine_WhitespaceNormalized(string content, string expected) =>
+        Assert.Equal(expected, NoteTitleGenerator.Generate(content));
+
+    [Theory]
+    [InlineData("Groceries\nmilk eggs bread", "Groceries")]
+    [InlineData("\r\n  \n...\nSecond line wins", "Second line wins")]
+    [InlineData("כותרת\r\nשורה שנייה", "כותרת")]
+    public void Generate_TakesTheFirstMeaningfulLine_AndNeverLeaksIntoTheNext(string content, string expected) =>
         Assert.Equal(expected, NoteTitleGenerator.Generate(content));
 
     [Fact]
-    public void Generate_UsesSensibleMaximumLength()
+    public void Generate_CutsALongLineAtAWordBoundary_WithinTheMaximum()
+    {
+        var line = "The quarterly planning meeting covers budgets, hiring and the roadmap for next year";
+        var title = NoteTitleGenerator.Generate(line);
+        Assert.True(title.Length <= NoteTitleGenerator.MaximumTitleLength, title);
+        Assert.EndsWith("…", title);
+        Assert.StartsWith(title[..^1], line);
+        Assert.Equal(' ', line[title.Length - 1]);           // the cut fell on a space
+        Assert.Equal("The quarterly planning meeting covers budgets, hiring and…", title);
+
+        var hebrew = string.Join(' ', Enumerable.Repeat("פגישה", 20));
+        var hebrewTitle = NoteTitleGenerator.Generate(hebrew);
+        Assert.True(hebrewTitle.Length <= NoteTitleGenerator.MaximumTitleLength);
+        Assert.DoesNotContain("פגיש…", hebrewTitle);        // whole words only
+    }
+
+    [Fact]
+    public void Generate_AnExactlyMaximumLine_IsKeptWhole() =>
+        Assert.Equal(new string('a', 60), NoteTitleGenerator.Generate(new string('a', 60)));
+
+    [Fact]
+    public void Generate_OneVeryLongWord_IsCutAtTheMaximum()
     {
         var title = NoteTitleGenerator.Generate(new string('a', 100));
         Assert.Equal(NoteTitleGenerator.MaximumTitleLength, title.Length);
+        Assert.EndsWith("…", title);
+    }
+
+    [Fact]
+    public void Generate_NeverCutsASurrogatePairInHalf()
+    {
+        var title = NoteTitleGenerator.Generate(new string('a', 58) + "😀😀😀");
+        Assert.False(char.IsHighSurrogate(title[^2]), "no lone high surrogate before the ellipsis");
+        Assert.Equal(new string('a', 58) + "…", title);
     }
 
     [Theory]
@@ -61,10 +100,18 @@ public sealed class NoteTitleGeneratorTests
     [Fact]
     public void Generate_RemovesPunctuationExposedByMaximumLengthTruncation()
     {
-        var content = new string('a', NoteTitleGenerator.MaximumTitleLength - 1) + ",tail";
+        var content = new string('a', NoteTitleGenerator.MaximumTitleLength - 2) + ", tail of the line";
 
         Assert.Equal(
-            new string('a', NoteTitleGenerator.MaximumTitleLength - 1),
+            new string('a', NoteTitleGenerator.MaximumTitleLength - 2) + "…",
             NoteTitleGenerator.Generate(content));
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData("-- ..")]
+    public void FromLine_NothingMeaningful_IsNull(string? line) =>
+        Assert.Null(NoteTitleGenerator.FromLine(line));
 }

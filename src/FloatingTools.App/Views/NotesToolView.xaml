@@ -10,6 +10,7 @@
               xmlns:sharedControls="clr-namespace:FloatingTools.App.SharedUi.Controls"
               xmlns:textHistory="clr-namespace:FloatingTools.App.SharedUi.Text"
               xmlns:popups="clr-namespace:FloatingTools.App.SharedUi.Popups"
+              xmlns:formatting="clr-namespace:FloatingTools.App.Notes.Formatting"
              Focusable="True"
              PreviewKeyDown="NotesToolView_OnPreviewKeyDown"
              AllowDrop="True"
@@ -21,6 +22,8 @@
              styles are the shared Notes-paper tokens (SharedUi/Styles/NotesPaper.xaml). -->
         <converters:NoteTitleDirectionConverter x:Key="NoteTitleDirectionConverter" />
         <converters:LocalImagePathConverter x:Key="LocalImagePathConverter" />
+        <converters:NoteModifiedDateConverter x:Key="NoteModifiedDateConverter" />
+        <converters:NoteTitleStartAlignmentConverter x:Key="NoteTitleStartAlignmentConverter" />
         <converters:ResponsiveImageDimensionConverter x:Key="ResponsiveImageDimensionConverter" />
 
         <Style TargetType="{x:Type ToolTip}"
@@ -92,7 +95,7 @@
             <Setter Property="Padding" Value="12,0" />
             <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceHeader}" />
             <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
-            <!-- Note titles keep their content-direction edge; the shell is shared. -->
+            <!-- The title fills the header; where it starts is set on the header itself (N7C). -->
             <Setter Property="TitleHorizontalAlignment" Value="Stretch" />
             <Setter Property="TitleMargin" Value="0,0,20,0" />
             <Setter Property="ChevronBrush" Value="{DynamicResource FloatingToolsBrushForegroundMuted}" />
@@ -312,8 +315,8 @@
                     BorderThickness="0"
                     HorizontalContentAlignment="Left"
                     VerticalContentAlignment="Top"
-                    FontFamily="Segoe UI"
-                    FontSize="15"
+                    FontFamily="{Binding FontFamily, Source={x:Static formatting:NotesTextDefaults.Shared}}"
+                    FontSize="{Binding FontSize, Source={x:Static formatting:NotesTextDefaults.Shared}}"
                     AcceptsReturn="True"
                     AcceptsTab="True"
                     TextWrapping="Wrap"
@@ -371,8 +374,10 @@
                     SelectionOpacity="0.65"
                     IsInactiveSelectionHighlightEnabled="True"
                     BorderThickness="0"
-                    FontFamily="Segoe UI"
-                    FontSize="15"
+                    FontFamily="{Binding FontFamily, Source={x:Static formatting:NotesTextDefaults.Shared}}"
+                    FontSize="{Binding FontSize, Source={x:Static formatting:NotesTextDefaults.Shared}}"
+                    DefaultParagraphAlignment="{Binding Alignment, Source={x:Static formatting:NotesTextDefaults.Shared}}"
+                    FormulaBaseFontSize="{Binding FontSize, Source={x:Static formatting:NotesTextDefaults.Shared}}"
                     FocusVisualStyle="{x:Null}"
                     GotKeyboardFocus="TextBlockEditor_OnGotKeyboardFocus"
                     LostKeyboardFocus="TextBlockEditor_OnLostKeyboardFocus"
@@ -788,12 +793,24 @@
         <sharedControls:ToolHeaderControl Grid.Row="0"
                                           Style="{StaticResource NotesToolHeaderStyle}"
                                           Title="{Binding ActiveTitle}"
-                                          TitleFlowDirection="{Binding ActiveTitle, Converter={StaticResource NoteTitleDirectionConverter}}"
-                                          TitleTextAlignment="{Binding ActiveTitle, Converter={StaticResource NoteTitleDirectionConverter}}"
                                           IsMenuOpen="{Binding IsMenuOpen}"
                                           ExpandedContentRoot="{Binding ElementName=NotesHeaderExpandedContent}"
                                           Command="{Binding ToggleMenuCommand}"
-                                          ToolTip="Open notes" />
+                                          ToolTip="Open notes">
+            <!-- N7C: the title reads in its own direction and starts at the interface's start edge, as in the list. -->
+            <sharedControls:ToolHeaderControl.TitleFlowDirection>
+                <MultiBinding Converter="{StaticResource NoteTitleStartAlignmentConverter}">
+                    <Binding Path="ActiveTitle" />
+                    <Binding Path="UiFlowDirection" />
+                </MultiBinding>
+            </sharedControls:ToolHeaderControl.TitleFlowDirection>
+            <sharedControls:ToolHeaderControl.TitleTextAlignment>
+                <MultiBinding Converter="{StaticResource NoteTitleStartAlignmentConverter}">
+                    <Binding Path="ActiveTitle" />
+                    <Binding Path="UiFlowDirection" />
+                </MultiBinding>
+            </sharedControls:ToolHeaderControl.TitleTextAlignment>
+        </sharedControls:ToolHeaderControl>
 
         <Border x:Name="NotesContentSurface"
                 Grid.Row="1"
@@ -902,23 +919,152 @@
                     ToolTip="Temporary note (Ctrl+Shift+N)" />
         </Grid>
 
+        <!-- N7C: the Notes Settings page, the shared settings page of Translation, Quick Chat and
+             Calendar. It takes the overview's place below the header (the overview, opened from
+             the header, still shows above it); Back returns to the note the user was in. -->
+        <Grid x:Name="NotesSettingsPage"
+              Grid.Row="1"
+              Grid.RowSpan="2"
+              Background="{DynamicResource FloatingToolsBrushSurfaceBase}"
+              Panel.ZIndex="5"
+              IsVisibleChanged="NotesSettingsPage_OnIsVisibleChanged">
+            <Grid.Style>
+                <Style TargetType="{x:Type Grid}">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsSettingsPage}" Value="True">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Grid.Style>
+            <sharedControls:SettingsPageShell x:Name="NotesSettingsShell"
+                                              Title="Settings"
+                                              BackCommand="{Binding BackToNoteCommand}"
+                                              BackToolTip="Back to the note"
+                                              BackAutomationName="Back to the note"
+                                              AutomationProperties.Name="Notes settings">
+                <!-- A vertical form, as in Translation: label above control; the controls fill a
+                     narrow column and stop growing in wider panels (CompactFormComboBoxStyle). -->
+                <StackPanel DataContext="{Binding Defaults}">
+                    <TextBlock Text="Notes text"
+                               Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                               FontSize="11"
+                               Margin="0,4,0,7" />
+                    <TextBlock Text="Default font"
+                               Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
+                               FontSize="13" />
+                    <ComboBox x:Name="NotesDefaultFontComboBox"
+                              Margin="0,3,0,4"
+                              Style="{StaticResource CompactFormComboBoxStyle}"
+                              ItemsSource="{Binding FontChoices}"
+                              SelectedItem="{Binding SelectedFontFamily, Mode=TwoWay}"
+                              IsTextSearchEnabled="True"
+                              AutomationProperties.Name="Default Notes font"
+                              ToolTip="The font of Notes text without its own font. Type a font's first letters to jump to it.">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Text="Default size"
+                               Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
+                               FontSize="13"
+                               Margin="0,4,0,0" />
+                    <ComboBox x:Name="NotesDefaultSizeComboBox"
+                              Margin="0,3,0,4"
+                              Style="{StaticResource CompactFormComboBoxStyle}"
+                              ItemsSource="{Binding FontSizeChoices}"
+                              SelectedValuePath="Points"
+                              SelectedValue="{Binding SelectedFontSize, Mode=TwoWay}"
+                              TextSearch.TextPath="DisplayName"
+                              AutomationProperties.Name="Default Notes font size"
+                              ToolTip="The size of Notes text without its own size">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding DisplayName}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <TextBlock Text="Default alignment"
+                               Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
+                               FontSize="13"
+                               Margin="0,4,0,0" />
+                    <ComboBox x:Name="NotesDefaultAlignmentComboBox"
+                              Margin="0,3,0,5"
+                              Style="{StaticResource CompactFormComboBoxStyle}"
+                              ItemsSource="{Binding AlignmentChoices}"
+                              SelectedValuePath="Value"
+                              SelectedValue="{Binding SelectedAlignment, Mode=TwoWay}"
+                              TextSearch.TextPath="DisplayName"
+                              AutomationProperties.Name="Default Notes paragraph alignment"
+                              ToolTip="The alignment of paragraphs without their own alignment">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding DisplayName}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <Button x:Name="NotesDefaultsResetButton"
+                            HorizontalAlignment="Left"
+                            Margin="0,6,0,0"
+                            Content="Reset Notes defaults"
+                            Command="{Binding ResetCommand}"
+                            AutomationProperties.Name="Reset Notes defaults"
+                            ToolTip="Segoe UI, 11.25 pt, Auto alignment">
+                        <Button.Style>
+                            <Style TargetType="{x:Type Button}" BasedOn="{StaticResource FloatingToolsSharedActionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding AreBuiltIn}" Value="True">
+                                        <Setter Property="IsEnabled" Value="False" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <!-- Only when a change could not be saved. -->
+                    <TextBlock x:Name="NotesDefaultsError"
+                               Margin="0,8,0,0"
+                               Text="{Binding ErrorMessage}"
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource FloatingToolsBrushStatusError}">
+                        <TextBlock.Style>
+                            <Style TargetType="{x:Type TextBlock}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ErrorMessage}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
+            </sharedControls:SettingsPageShell>
+        </Grid>
+
+        <!-- The Notes overview: search at the top; the notes list fills the middle and is the only
+             part that scrolls; the Settings row at the bottom opens the Settings page. Its
+             structure follows the Notes interface direction (UiFlowDirection), never a note's. -->
         <Border x:Name="NotesHeaderExpandedContent"
                 Grid.Row="1"
                 Grid.RowSpan="2"
                 Margin="0"
-                Padding="0,5"
-                VerticalAlignment="Top"
-                MaxHeight="310"
+                Padding="0,5,0,0"
+                VerticalAlignment="Stretch"
                 Background="{DynamicResource FloatingToolsBrushSurfaceHeader}"
                 BorderBrush="Transparent"
                 BorderThickness="0"
                 CornerRadius="0"
                 Panel.ZIndex="10"
+                FlowDirection="{Binding UiFlowDirection}"
                 Visibility="{Binding IsMenuOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <controls:NoteDirectionalTextBox x:Name="NotesSearchTextBox"
                     textHistory:GroupedTextHistory.IsEnabled="True"
@@ -929,11 +1075,16 @@
                     Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
                     ToolTip="Search notes: titles, text, formulas and image titles" />
 
-                <ScrollViewer Grid.Row="1"
+                <ScrollViewer x:Name="NotesListScrollViewer"
+                              Grid.Row="1"
                               Style="{StaticResource FloatingToolsSharedScrollViewerStyle}"
                               controls:SmoothWheelScrollBehavior.IsEnabled="True"
                               VerticalScrollBarVisibility="Auto">
-                    <ItemsControl ItemsSource="{Binding FilteredNotes}">
+                    <!-- Every row has the same structure: title, date, ⋯ (the date column is one
+                         width for all rows, so dates line up and ⋯ never moves). -->
+                    <ItemsControl x:Name="NotesListItems"
+                                  ItemsSource="{Binding FilteredNotes}"
+                                  Grid.IsSharedSizeScope="True">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="{x:Type models:NoteDocument}">
                                 <!-- Title and dots own separate surfaces so dots' open state shows on the active note. -->
@@ -958,11 +1109,52 @@
                                                         </Style.Triggers>
                                                     </Style>
                                                 </Button.Style>
-                                                <TextBlock Text="{Binding Title}"
-                                                           FlowDirection="{Binding Title, Converter={StaticResource NoteTitleDirectionConverter}}"
-                                                           TextAlignment="{Binding Title, Converter={StaticResource NoteTitleDirectionConverter}}"
-                                                           TextTrimming="CharacterEllipsis"
-                                                           HorizontalAlignment="Stretch" />
+                                                <!-- The title reads in its own direction but starts at the
+                                                     interface's start edge; beside it, quietly, when it was
+                                                     last changed (telling notes with one title apart). -->
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" SharedSizeGroup="NoteRowModified" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock x:Name="NoteRowTitle"
+                                                               Text="{Binding Title}"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               HorizontalAlignment="Stretch">
+                                                        <TextBlock.FlowDirection>
+                                                            <MultiBinding Converter="{StaticResource NoteTitleStartAlignmentConverter}">
+                                                                <Binding Path="Title" />
+                                                                <Binding Path="DataContext.UiFlowDirection" ElementName="NotesRoot" />
+                                                            </MultiBinding>
+                                                        </TextBlock.FlowDirection>
+                                                        <TextBlock.TextAlignment>
+                                                            <MultiBinding Converter="{StaticResource NoteTitleStartAlignmentConverter}">
+                                                                <Binding Path="Title" />
+                                                                <Binding Path="DataContext.UiFlowDirection" ElementName="NotesRoot" />
+                                                            </MultiBinding>
+                                                        </TextBlock.TextAlignment>
+                                                    </TextBlock>
+                                                    <TextBlock x:Name="NoteRowModified"
+                                                               Grid.Column="1"
+                                                               Margin="10,0,0,0"
+                                                               VerticalAlignment="Center"
+                                                               TextAlignment="Right"
+                                                               FontSize="11"
+                                                               Opacity="0.7">
+                                                        <TextBlock.Text>
+                                                            <MultiBinding Converter="{StaticResource NoteModifiedDateConverter}">
+                                                                <Binding Path="UpdatedAt" />
+                                                                <Binding Path="DataContext.UiCulture" ElementName="NotesRoot" />
+                                                            </MultiBinding>
+                                                        </TextBlock.Text>
+                                                        <AutomationProperties.Name>
+                                                            <MultiBinding Converter="{StaticResource NoteModifiedDateConverter}" StringFormat="Modified {0}">
+                                                                <Binding Path="UpdatedAt" />
+                                                                <Binding Path="DataContext.UiCulture" ElementName="NotesRoot" />
+                                                            </MultiBinding>
+                                                        </AutomationProperties.Name>
+                                                    </TextBlock>
+                                                </Grid>
                                             </Button>
                                             <controls:NoteDirectionalTextBox
                                                      textHistory:GroupedTextHistory.IsEnabled="True"
@@ -1025,6 +1217,41 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
+
+                <!-- Opens the Settings page (like Translation's Settings menu item). Never inside the
+                     list's scrolling. -->
+                <Border x:Name="NotesSettingsRegion"
+                        Grid.Row="2"
+                        BorderBrush="{DynamicResource FloatingToolsBrushBorderDefault}"
+                        BorderThickness="0,1,0,0"
+                        Padding="0,3,0,3">
+                    <Button x:Name="NotesSettingsButton"
+                            Margin="10,0"
+                            Command="{Binding OpenSettingsCommand}"
+                            sharedControls:InteractionState.IsNavigationActive="{Binding IsSettingsPage}"
+                            AutomationProperties.Name="Notes settings"
+                            ToolTip="Notes settings: default font, size and alignment">
+                        <Button.Style>
+                            <Style TargetType="{x:Type Button}"
+                                   BasedOn="{StaticResource FloatingToolsSharedNavigationButtonStyle}">
+                                <Setter Property="Height" Value="{StaticResource FloatingToolsSizeMenuItemHeight}" />
+                                <Setter Property="Padding" Value="10,0" />
+                                <Setter Property="HorizontalContentAlignment" Value="Left" />
+                                <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundMuted}" />
+                            </Style>
+                        </Button.Style>
+                        <StackPanel Orientation="Horizontal">
+                            <Path Width="15"
+                                  Height="15"
+                                  Margin="0,0,8,0"
+                                  Data="M 7.5,1.5 A 2,2 0 0 1 9.4,3 L 11.4,2.8 L 12.4,4.6 L 11.1,6.1 A 4,4 0 0 1 11.1,8.9 L 12.4,10.4 L 11.4,12.2 L 9.4,12 A 2,2 0 0 1 5.6,12 L 3.6,12.2 L 2.6,10.4 L 3.9,8.9 A 4,4 0 0 1 3.9,6.1 L 2.6,4.6 L 3.6,2.8 L 5.6,3 A 2,2 0 0 1 7.5,1.5 M 7.5,5.4 A 2.1,2.1 0 1 0 7.5,9.6 A 2.1,2.1 0 1 0 7.5,5.4"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                  StrokeThickness="1"
+                                  Fill="Transparent" />
+                            <TextBlock Text="Settings" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </Border>
             </Grid>
         </Border>
     </Grid>

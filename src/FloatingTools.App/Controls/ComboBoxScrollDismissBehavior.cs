@@ -113,6 +113,10 @@ public static class ComboBoxScrollDismissBehavior
 
         private void OnOwnerScrollChanged(object sender, ScrollChangedEventArgs e)
         {
+            // ScrollChanged bubbles: a nested viewer's scrolling (above all the dropdown's own
+            // item list, which scrolls as items are hovered or focused) reaches every owner.
+            // Only the owner itself moving the combo away closes the dropdown.
+            if (!ReferenceEquals(e.OriginalSource, sender)) return;
             if (e.HorizontalChange != 0 || e.VerticalChange != 0)
             {
                 comboBox.IsDropDownOpen = false;

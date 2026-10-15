@@ -262,9 +262,8 @@ public sealed partial class NoteRichTextEditor : RichTextBox, INoteTextEditor
     protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
     {
         base.OnPropertyChanged(e);
-        // Formulas are drawn at a scale of the font size: redraw them in place.
-        if (e.Property == FontSizeProperty)
-            foreach (var formula in FormulaElements) formula.Rescale(FontSize);
+        // Formulas that follow the font size (no FormulaBaseFontSize) are redrawn in place.
+        if (e.Property == FontSizeProperty && double.IsNaN(FormulaBaseFontSize)) RescaleFormulas();
         // Explicit fonts fall back to the editor's own family.
         if (e.Property == FontFamilyProperty && _formatting.Marks.Count > 0) RenderAllFormatting(holdPage: true);
         // A note that became read-only has nothing to format.
@@ -394,11 +393,11 @@ public sealed partial class NoteRichTextEditor : RichTextBox, INoteTextEditor
             element = queue.Dequeue();
             if (element.Parent is InlineUIContainer previous) previous.Child = null;
             element.IsHighlighted = false;
-            element.Rescale(FontSize);
+            element.Rescale(FormulaFontSize);
         }
         else
         {
-            element = new InlineFormulaElement(formula.Latex, formula.Input, FontSize);
+            element = new InlineFormulaElement(formula.Latex, formula.Input, FormulaFontSize);
         }
 
         return new InlineUIContainer(element) { BaselineAlignment = BaselineAlignment.Baseline };
@@ -511,17 +510,20 @@ public sealed partial class NoteRichTextEditor : RichTextBox, INoteTextEditor
         element.ReadLocalValue(FrameworkElement.FlowDirectionProperty) != DependencyProperty.UnsetValue;
 
     /// <summary>
-    /// Each paragraph's explicit alignment (physical Left/Center/Right) as the FlowDocument's
-    /// direction-relative value; Auto clears it so the paragraph follows the block's policy.
-    /// Anything else (a Ctrl+Shift direction shortcut's stamp) is removed.
+    /// Each paragraph's alignment (physical Left/Center/Right) as the FlowDocument's
+    /// direction-relative value: its own, else the Notes default (N7); Auto clears it so the
+    /// paragraph follows the block's policy. Anything else (a Ctrl+Shift direction shortcut's
+    /// stamp) is removed.
     /// </summary>
     private void ApplyParagraphAlignment(bool rightToLeft)
     {
         List<(Paragraph Paragraph, TextAlignment? Alignment)>? changes = null;
         var index = 0;
+        var fallback = DefaultParagraphAlignment;
         foreach (var paragraph in Document.Blocks.OfType<Paragraph>())
         {
-            TextAlignment? desired = _formatting.AlignmentOf(index++) switch
+            var own = _formatting.AlignmentOf(index++);
+            TextAlignment? desired = (own == NoteParagraphAlignment.Auto ? fallback : own) switch
             {
                 NoteParagraphAlignment.Left => rightToLeft ? TextAlignment.Right : TextAlignment.Left,
                 NoteParagraphAlignment.Right => rightToLeft ? TextAlignment.Left : TextAlignment.Right,
@@ -716,7 +718,7 @@ public sealed partial class NoteRichTextEditor : RichTextBox, INoteTextEditor
             {
                 if (span is InlineFormulaSpan formula)
                 {
-                    var inserted = new InlineUIContainer(new InlineFormulaElement(formula.Latex, formula.Input, FontSize),
+                    var inserted = new InlineUIContainer(new InlineFormulaElement(formula.Latex, formula.Input, FormulaFontSize),
                         position.GetInsertionPosition(LogicalDirection.Forward)) { BaselineAlignment = BaselineAlignment.Baseline };
                     position = inserted.ElementEnd;
                     continue;

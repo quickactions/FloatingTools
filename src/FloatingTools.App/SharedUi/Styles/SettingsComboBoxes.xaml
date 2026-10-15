@@ -5,7 +5,11 @@
            TargetType="{x:Type ComboBoxItem}">
         <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundSecondary}" />
         <Setter Property="Background" Value="Transparent" />
-        <Setter Property="Padding" Value="9,6" />
+        <!-- One fixed row height (text centred), whatever font size the combo inherits, so the
+             open list's height is an exact number of rows. -->
+        <Setter Property="Padding" Value="9,0" />
+        <Setter Property="Height" Value="{StaticResource FloatingToolsSizeDropDownItemHeight}" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
@@ -16,7 +20,7 @@
                             Padding="{TemplateBinding Padding}"
                             Background="{TemplateBinding Background}"
                             CornerRadius="3">
-                        <ContentPresenter />
+                        <ContentPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
@@ -47,6 +51,10 @@
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="controls:ComboBoxScrollDismissBehavior.IsEnabled" Value="True" />
+        <!-- The open list stays inside the settings page: below, else above, else fewer rows. -->
+        <Setter Property="controls:ComboBoxContainmentBehavior.IsEnabled" Value="True" />
+        <!-- About five rows, then the list scrolls (a combo may set its own). -->
+        <Setter Property="MaxDropDownHeight" Value="{StaticResource FloatingToolsSizeDropDownMaxHeight}" />
         <Setter Property="ItemContainerStyle"
                 Value="{StaticResource SettingsComboBoxItemStyle}" />
         <Setter Property="Template">
@@ -104,13 +112,18 @@
                             <Border Margin="0,3,0,0"
                                     MinWidth="{Binding ActualWidth,
                                         RelativeSource={RelativeSource TemplatedParent}}"
-                                    MaxHeight="220"
+                                    MaxHeight="{Binding MaxDropDownHeight,
+                                        RelativeSource={RelativeSource TemplatedParent}}"
                                     Padding="3"
                                     Background="{DynamicResource FloatingToolsBrushSurfaceBase}"
                                     BorderBrush="{DynamicResource FloatingToolsBrushBorderDefault}"
                                     BorderThickness="1"
                                     CornerRadius="5">
+                                <!-- The app's smooth wheel: each wheel event moves in proportion to
+                                     its size (20 px per notch), so a touchpad's many small steps
+                                     glide instead of each jumping three lines (WPF's default). -->
                                 <ScrollViewer Style="{StaticResource FloatingToolsSharedScrollViewerStyle}"
+                                              controls:SmoothWheelScrollBehavior.IsEnabled="True"
                                               VerticalScrollBarVisibility="Auto"
                                               HorizontalScrollBarVisibility="Disabled">
                                     <ItemsPresenter />
@@ -133,7 +146,7 @@
     <!-- Opt-in for selects in vertical settings forms, not search or editor controls. -->
     <Style x:Key="CompactFormComboBoxStyle" TargetType="ComboBox" BasedOn="{StaticResource SettingsComboBoxStyle}">
         <Setter Property="Width" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=StackPanel}}" />
-        <Setter Property="MaxWidth" Value="300" />
+        <Setter Property="MaxWidth" Value="{StaticResource FloatingToolsSizeFormControlMaxWidth}" />
         <Setter Property="HorizontalAlignment" Value="Left" />
     </Style>
 </ResourceDictionary>

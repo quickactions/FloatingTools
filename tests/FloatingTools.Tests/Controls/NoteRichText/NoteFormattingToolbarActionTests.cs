@@ -152,7 +152,7 @@ public sealed class NoteFormattingToolbarActionTests
         f.Drain();
         Assert.Equal(NoteFormattingToolbar.ToolbarFlyout.Size, toolbar.OpenFlyout);
         Assert.True(editor.IsKeyboardFocusWithin, "a list opened with the mouse leaves the keyboard in the text");
-        Assert.Equal(["Default", "8", "9", "10", "11", "12", "14", "16", "18", "20", "24", "28", "32", "36", "48", "72"],
+        Assert.Equal(["Default (11.25)", "8", "9", "10", "11", "12", "14", "16", "18", "20", "24", "28", "32", "36", "48", "72"],
             toolbar.SizeChoices.Select(option => option.Label));
         Assert.True(toolbar.SizeChoices[0].IsCurrent);
 
@@ -166,7 +166,7 @@ public sealed class NoteFormattingToolbarActionTests
         toolbar.Open(NoteFormattingToolbar.ToolbarFlyout.Size);
         f.Drain();
         Assert.Equal("18", toolbar.SizeChoices.Single(option => option.IsCurrent).Label);
-        Choose(f, toolbar, "Default");
+        Choose(f, toolbar, "Default (11.25)");
         Assert.Equal(string.Empty, Marks(editor));
         Assert.Equal(editor.FontSize, RunOf(editor, "Bold").FontSize, 3);
 
@@ -269,7 +269,7 @@ public sealed class NoteFormattingToolbarActionTests
         Assert.Equal(FormattingButtonState.Mixed, toolbar.AlignButton.State); // right, then auto
         toolbar.Open(NoteFormattingToolbar.ToolbarFlyout.Alignment);
         f.Drain();
-        Assert.Equal(["Auto", "Left", "Center", "Right"], toolbar.AlignmentChoices.Select(option => option.Label));
+        Assert.Equal(["Default (Auto)", "Left", "Center", "Right"], toolbar.AlignmentChoices.Select(option => option.Label));
         Assert.DoesNotContain(toolbar.AlignmentChoices, option => option.IsCurrent);
 
         Choose(f, toolbar, "Center");
@@ -281,7 +281,7 @@ public sealed class NoteFormattingToolbarActionTests
 
         toolbar.Open(NoteFormattingToolbar.ToolbarFlyout.Alignment);
         f.Drain();
-        Choose(f, toolbar, "Auto");
+        Choose(f, toolbar, "Default (Auto)");
         Assert.Empty(editor.Formatting.Paragraphs);
 
         Undo(f, editor);
