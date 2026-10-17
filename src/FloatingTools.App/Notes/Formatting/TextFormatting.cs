@@ -12,6 +12,14 @@ public readonly record struct CharacterStyle(bool Bold, bool Italic, string? Lin
 
     /// <summary>The same style without a link: what text typed next to a link gets.</summary>
     public CharacterStyle WithoutLink => this with { Link = null };
+
+    // Printed as its own values only: WithoutLink is a style too, so the record's default
+    // printing (every property) would print styles inside styles forever.
+    private bool PrintMembers(System.Text.StringBuilder builder)
+    {
+        builder.Append(CultureInfo.InvariantCulture, $"Bold = {Bold}, Italic = {Italic}, Link = {Link}, Points = {Points}, Family = {Family}");
+        return true;
+    }
 }
 
 /// <summary>A maximal range of one style.</summary>
@@ -86,14 +94,44 @@ public sealed class TextFormatting
     public CharacterStyle StyleAt(int unit)
     {
         var style = CharacterStyle.Plain;
-        foreach (var mark in Marks)
+        foreach (var marks in ByKind)
         {
-            if (mark.Start > unit) break;
-            if (mark.End <= unit) continue;
-            style = Apply(style, mark);
+            var index = FirstEndingAfter(marks, unit);
+            if (index < marks.Length && marks[index].Start <= unit) style = Apply(style, marks[index]);
         }
 
         return style;
+    }
+
+    // For reading (built on first use): each known kind's marks. In canonical form they are
+    // disjoint and in order, so the one covering a unit is found by binary search — reading a
+    // long, richly formatted note costs no more per paragraph than reading a short one (N8).
+    // Unknown marks never change a style, so they need no place here.
+    private NoteTextMark[][]? _byKind;
+
+    private NoteTextMark[][] ByKind => _byKind ??= IndexByKind(Marks);
+
+    private static NoteTextMark[][] IndexByKind(IReadOnlyList<NoteTextMark> marks)
+    {
+        var kinds = new List<NoteTextMark>[(int)NoteMarkKind.Unknown];
+        for (var kind = 0; kind < kinds.Length; kind++) kinds[kind] = [];
+        foreach (var mark in marks)
+            if (mark.Type != NoteMarkKind.Unknown) kinds[(int)mark.Type].Add(mark);
+        return kinds.Where(list => list.Count > 0).Select(list => list.ToArray()).ToArray();
+    }
+
+    // The first mark (of one kind, in order) ending after unit: the one covering it, if any.
+    private static int FirstEndingAfter(NoteTextMark[] marks, int unit)
+    {
+        var (low, high) = (0, marks.Length);
+        while (low < high)
+        {
+            var middle = (low + high) >>> 1;
+            if (marks[middle].End > unit) high = middle;
+            else low = middle + 1;
+        }
+
+        return low;
     }
 
     /// <summary>The maximal style runs covering [start, end).</summary>
@@ -109,12 +147,13 @@ public sealed class TextFormatting
 
         // Every place a style may change, within the range.
         var boundaries = new SortedSet<int> { start, end };
-        foreach (var mark in Marks)
+        foreach (var marks in ByKind)
         {
-            if (mark.Start >= end) break;
-            if (mark.End <= start) continue;
-            if (mark.Start > start) boundaries.Add(mark.Start);
-            if (mark.End < end) boundaries.Add(mark.End);
+            for (var index = FirstEndingAfter(marks, start); index < marks.Length && marks[index].Start < end; index++)
+            {
+                if (marks[index].Start > start) boundaries.Add(marks[index].Start);
+                if (marks[index].End < end) boundaries.Add(marks[index].End);
+            }
         }
 
         var points = boundaries.ToList();
@@ -160,6 +199,7 @@ public sealed class TextFormatting
         var bold = new List<NoteTextMark>();
         var italic = new List<NoteTextMark>();
         var valued = new Dictionary<NoteMarkKind, List<NoteTextMark>>();
+        var reaches = new Dictionary<NoteMarkKind, int>();
         var unknown = new List<NoteTextMark>();
         foreach (var raw in marks)
         {
@@ -175,7 +215,9 @@ public sealed class TextFormatting
                 case var kind:
                     if (kind == NoteMarkKind.FontSize) mark = mark with { Points = NoteFontSizes.Normalize(mark.Points!.Value) };
                     if (!valued.TryGetValue(kind, out var list)) valued[kind] = list = [];
-                    Overwrite(list, mark);
+                    reaches.TryGetValue(kind, out var reach);
+                    Overwrite(list, mark, ref reach);
+                    reaches[kind] = reach;
                     break;
             }
         }
@@ -210,9 +252,19 @@ public sealed class TextFormatting
         yield return current;
     }
 
-    // One valued kind: the new mark wins where it overlaps the ones before it.
-    private static void Overwrite(List<NoteTextMark> list, NoteTextMark mark)
+    // One valued kind: the new mark wins where it overlaps the ones before it. reach: no mark
+    // in the list ends after it, so a mark starting there overlaps nothing — saved formatting
+    // arrives that way, in order, and is added without looking back (N8: thousands of links).
+    private static void Overwrite(List<NoteTextMark> list, NoteTextMark mark, ref int reach)
     {
+        if (mark.Start >= reach)
+        {
+            list.Add(mark);
+            reach = mark.End;
+            return;
+        }
+
+        reach = Math.Max(reach, mark.End);
         for (var index = list.Count - 1; index >= 0; index--)
         {
             var existing = list[index];

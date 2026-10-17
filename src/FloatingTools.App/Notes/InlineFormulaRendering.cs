@@ -83,7 +83,7 @@ public static class InlineFormulaRendering
 
         try
         {
-            var formula = WpfTeXFormulaParser.Instance.Parse(latex);
+            var formula = WpfTeXFormulaParser.Instance.Parse(LatexCompatibility.ForRendering(latex)); // the source itself stays as written
             var environment = WpfTeXEnvironment.Create(TexStyle.Text, scale, "Segoe UI", Brushes.Black);
             var geometry = new GeometryGroup();
             var recorder = new RootBoxRecorder(new GeometryElementRenderer(geometry, scale));

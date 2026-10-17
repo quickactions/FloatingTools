@@ -134,6 +134,7 @@ public partial class App : Application
             clipboardService: new WindowsClipboardService(),
             linkLauncher: new WindowsNoteLinkLauncher(),
             exportService: new WindowsNoteExportService(),
+            importService: new WindowsNoteImportService(),
             screenImageCaptureService: screenTextCaptureService,
             // N7: the Notes settings live in the Notes overview, saved with the other settings.
             defaults: new NotesDefaultsViewModel(settings, settingsService));

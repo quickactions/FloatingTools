@@ -213,6 +213,56 @@ public sealed class TextFormattingModelTests
         Assert.Null(NoteTextFormatting.From(TextFormatting.Empty, "Hello", false));
     }
 
+    [Fact]
+    public void ReadingManyMarks_UnderOneCoveringEverything_IsRightAndDoesNotScanThemAll()
+    {
+        // (N8) A long imported note: a family over all of it, and thousands of small runs.
+        const int length = 200_000;
+        var marks = new List<NoteTextMark> { NoteTextMark.FontFamily(0, length, "Georgia") };
+        for (var start = 0; start + 5 <= length; start += 10)
+        {
+            marks.Add(NoteTextMark.Bold(start, 5));
+            if (start % 100 == 0) marks.Add(NoteTextMark.Link(start + 2, 6, $"https://example.com/{start}"));
+        }
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var formatting = With(Prose(new string('x', length)), [.. marks]);
+        var created = watch.ElapsedMilliseconds;
+
+        Assert.Equal(new CharacterStyle(true, false, null, null, "Georgia"), formatting.StyleAt(1000));
+        Assert.Equal(new CharacterStyle(true, false, "https://example.com/1000", null, "Georgia"), formatting.StyleAt(1003));
+        Assert.Equal(new CharacterStyle(false, false, "https://example.com/1000", null, "Georgia"), formatting.StyleAt(1006));
+        Assert.Equal(new CharacterStyle(false, false, null, null, "Georgia"), formatting.StyleAt(1009));
+        Assert.Equal(
+            [
+                new StyleRun(1000, 1002, new CharacterStyle(true, false, null, null, "Georgia")),
+                new StyleRun(1002, 1005, new CharacterStyle(true, false, "https://example.com/1000", null, "Georgia")),
+                new StyleRun(1005, 1008, new CharacterStyle(false, false, "https://example.com/1000", null, "Georgia")),
+                new StyleRun(1008, 1010, new CharacterStyle(false, false, null, null, "Georgia")),
+                new StyleRun(1010, 1012, new CharacterStyle(true, false, null, null, "Georgia")),
+            ],
+            formatting.Runs(1000, 1012));
+
+        // Reading it paragraph by paragraph (what the editor does when it opens the note).
+        watch.Restart();
+        var runs = 0;
+        for (var start = 0; start < length; start += 20) runs += formatting.Runs(start, start + 20).Count;
+        watch.Stop();
+        Assert.True(runs > 20_000);
+        Assert.True(created < 2000 && watch.ElapsedMilliseconds < 2000, $"created {created} ms, read {watch.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
+    public void CharacterStyle_PrintsItsOwnValues_NotItsDerivedStyles()
+    {
+        // (N8) Its WithoutLink is a style too: printing every property never ended, and a
+        // failing assertion on a style took the whole test run down with a stack overflow.
+        var style = new CharacterStyle(true, false, "https://example.com/", 13.5, "Consolas");
+
+        Assert.Equal("CharacterStyle { Bold = True, Italic = False, Link = https://example.com/, Points = 13.5, Family = Consolas }", style.ToString());
+        Assert.Equal("CharacterStyle { Bold = False, Italic = False, Link = , Points = , Family =  }", CharacterStyle.Plain.ToString());
+    }
+
     internal static IReadOnlyDictionary<string, JsonElement> Json(string objectJson)
     {
         using var document = JsonDocument.Parse(objectJson);

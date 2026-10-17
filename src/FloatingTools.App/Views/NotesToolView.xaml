@@ -1218,39 +1218,70 @@
                     </ItemsControl>
                 </ScrollViewer>
 
-                <!-- Opens the Settings page (like Translation's Settings menu item). Never inside the
+                <!-- The overview's own actions, like Translation's menu items: Import Markdown… (N8: a
+                     file becomes a new note) and Settings (the Settings page). Never inside the
                      list's scrolling. -->
                 <Border x:Name="NotesSettingsRegion"
                         Grid.Row="2"
                         BorderBrush="{DynamicResource FloatingToolsBrushBorderDefault}"
                         BorderThickness="0,1,0,0"
                         Padding="0,3,0,3">
-                    <Button x:Name="NotesSettingsButton"
-                            Margin="10,0"
-                            Command="{Binding OpenSettingsCommand}"
-                            sharedControls:InteractionState.IsNavigationActive="{Binding IsSettingsPage}"
-                            AutomationProperties.Name="Notes settings"
-                            ToolTip="Notes settings: default font, size and alignment">
-                        <Button.Style>
-                            <Style TargetType="{x:Type Button}"
-                                   BasedOn="{StaticResource FloatingToolsSharedNavigationButtonStyle}">
-                                <Setter Property="Height" Value="{StaticResource FloatingToolsSizeMenuItemHeight}" />
-                                <Setter Property="Padding" Value="10,0" />
-                                <Setter Property="HorizontalContentAlignment" Value="Left" />
-                                <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundMuted}" />
-                            </Style>
-                        </Button.Style>
-                        <StackPanel Orientation="Horizontal">
-                            <Path Width="15"
-                                  Height="15"
-                                  Margin="0,0,8,0"
-                                  Data="M 7.5,1.5 A 2,2 0 0 1 9.4,3 L 11.4,2.8 L 12.4,4.6 L 11.1,6.1 A 4,4 0 0 1 11.1,8.9 L 12.4,10.4 L 11.4,12.2 L 9.4,12 A 2,2 0 0 1 5.6,12 L 3.6,12.2 L 2.6,10.4 L 3.9,8.9 A 4,4 0 0 1 3.9,6.1 L 2.6,4.6 L 3.6,2.8 L 5.6,3 A 2,2 0 0 1 7.5,1.5 M 7.5,5.4 A 2.1,2.1 0 1 0 7.5,9.6 A 2.1,2.1 0 1 0 7.5,5.4"
-                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
-                                  StrokeThickness="1"
-                                  Fill="Transparent" />
-                            <TextBlock Text="Settings" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
+                    <StackPanel>
+                        <Button x:Name="NotesImportMarkdownButton"
+                                Margin="10,0"
+                                Command="{Binding ImportMarkdownCommand}"
+                                IsEnabled="{Binding CanEdit}"
+                                AutomationProperties.Name="Import Markdown"
+                                ToolTip="Import a Markdown file (.md) as a new note">
+                            <Button.Style>
+                                <Style TargetType="{x:Type Button}"
+                                       BasedOn="{StaticResource FloatingToolsSharedNavigationButtonStyle}">
+                                    <Setter Property="Height" Value="{StaticResource FloatingToolsSizeMenuItemHeight}" />
+                                    <Setter Property="Padding" Value="10,0" />
+                                    <Setter Property="HorizontalContentAlignment" Value="Left" />
+                                    <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundMuted}" />
+                                </Style>
+                            </Button.Style>
+                            <StackPanel Orientation="Horizontal">
+                                <Path Width="15"
+                                      Height="15"
+                                      Margin="0,0,8,0"
+                                      Data="M 7.5,1.5 L 7.5,9.5 M 4.5,6.5 L 7.5,9.5 L 10.5,6.5 M 2.5,10.5 L 2.5,13 L 12.5,13 L 12.5,10.5"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round" />
+                                <TextBlock Text="Import Markdown…" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="NotesSettingsButton"
+                                Margin="10,0"
+                                Command="{Binding OpenSettingsCommand}"
+                                sharedControls:InteractionState.IsNavigationActive="{Binding IsSettingsPage}"
+                                AutomationProperties.Name="Notes settings"
+                                ToolTip="Notes settings: default font, size and alignment">
+                            <Button.Style>
+                                <Style TargetType="{x:Type Button}"
+                                       BasedOn="{StaticResource FloatingToolsSharedNavigationButtonStyle}">
+                                    <Setter Property="Height" Value="{StaticResource FloatingToolsSizeMenuItemHeight}" />
+                                    <Setter Property="Padding" Value="10,0" />
+                                    <Setter Property="HorizontalContentAlignment" Value="Left" />
+                                    <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundMuted}" />
+                                </Style>
+                            </Button.Style>
+                            <StackPanel Orientation="Horizontal">
+                                <Path Width="15"
+                                      Height="15"
+                                      Margin="0,0,8,0"
+                                      Data="M 7.5,1.5 A 2,2 0 0 1 9.4,3 L 11.4,2.8 L 12.4,4.6 L 11.1,6.1 A 4,4 0 0 1 11.1,8.9 L 12.4,10.4 L 11.4,12.2 L 9.4,12 A 2,2 0 0 1 5.6,12 L 3.6,12.2 L 2.6,10.4 L 3.9,8.9 A 4,4 0 0 1 3.9,6.1 L 2.6,4.6 L 3.6,2.8 L 5.6,3 A 2,2 0 0 1 7.5,1.5 M 7.5,5.4 A 2.1,2.1 0 1 0 7.5,9.6 A 2.1,2.1 0 1 0 7.5,5.4"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1"
+                                      Fill="Transparent" />
+                                <TextBlock Text="Settings" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
                 </Border>
             </Grid>
         </Border>

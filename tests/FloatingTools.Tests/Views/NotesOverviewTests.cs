@@ -21,8 +21,9 @@ namespace FloatingTools.Tests.Views;
 
 /// <summary>
 /// The Notes overview (N7 correction, N7C): search at the top, the notes list in the middle
-/// (the only part that scrolls), a Settings row at the bottom that opens the Notes Settings
-/// page — the shared settings page of the other tools — in the overview's place; Back returns
+/// (the only part that scrolls), the overview's actions at the bottom — Import Markdown… (N8)
+/// and a Settings row that opens the Notes Settings page, the shared settings page of the
+/// other tools, in the overview's place; Back returns
 /// to the overview as it was. The list's rows keep one structure, set by the interface's
 /// direction; each title reads in its own direction inside it.
 /// </summary>
@@ -129,8 +130,8 @@ public sealed class NotesOverviewTests
         var settings = o.Bounds(o.SettingsRow);
         Assert.True(search.Top < 12, $"search at the top: {search}");
         Assert.True(list.Top >= search.Bottom - 0.5 && settings.Top >= list.Bottom - 0.5, $"{search} / {list} / {settings}");
-        Assert.Equal(overlay.Bottom, settings.Bottom, 1);    // the Settings row at the very bottom
-        Assert.True(settings.Height < 50, $"one compact row: {settings.Height}");
+        Assert.Equal(overlay.Bottom, settings.Bottom, 1);    // the overview's actions at the very bottom
+        Assert.True(settings.Height < 90, $"two compact rows, Import Markdown… and Settings: {settings.Height}");
         Assert.True(list.Height > 0, "the list keeps room");
         // The only scrolling region: no viewer holds search or the Settings row.
         Assert.DoesNotContain(Ancestors(o.Search, o.Overlay), element => element is ScrollViewer);

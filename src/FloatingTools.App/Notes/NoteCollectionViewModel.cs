@@ -196,7 +196,8 @@ public sealed partial class NoteCollectionViewModel : ObservableObject
         OnPropertyChanged(nameof(FilteredNotes));
     }
 
-    public NoteDocument CreateNote(bool isTemporary)
+    /// <param name="blocks">The note's content (an import); none: the usual empty text block.</param>
+    public NoteDocument CreateNote(bool isTemporary, IReadOnlyList<NoteBlock>? blocks = null)
     {
         var now = _now();
         var note = new NoteDocument
@@ -208,8 +209,40 @@ public sealed partial class NoteCollectionViewModel : ObservableObject
             IsTemporary = isTemporary,
             Content = null
         };
-        note.Blocks.Add(ActiveNoteEditor.CreateAutomaticTextBlock());
+        if (blocks is { Count: > 0 })
+        {
+            foreach (var block in blocks) note.Blocks.Add(block);
+        }
+        else
+        {
+            note.Blocks.Add(ActiveNoteEditor.CreateAutomaticTextBlock());
+        }
+
         _initializeCreatedNote(note);
+        return note;
+    }
+
+    /// <summary>
+    /// N8: one new note holding imported content, opened as the current note and saved like
+    /// any other. Its title is automatic (its first heading or line), unless the import had
+    /// nothing to show: then <paramref name="emptyTitle"/> (the file's name), as a manual title.
+    /// </summary>
+    public async Task<NoteDocument> AddImportedNoteAsync(IReadOnlyList<NoteBlock> blocks, string emptyTitle)
+    {
+        ArgumentNullException.ThrowIfNull(blocks);
+        if (_activeNote() is { } active) await _resolveCurrentForLeaving(active);
+        var note = CreateNote(false, blocks);
+        if (blocks.Count == 0)
+        {
+            note.Title = emptyTitle;
+            note.HasManualTitle = true;
+        }
+
+        _updateAutomaticTitle(note);
+        EnsureSavedMembership(note);
+        _setActive(note);
+        IsMenuOpen = false;
+        await _saveSnapshot();
         return note;
     }
 }

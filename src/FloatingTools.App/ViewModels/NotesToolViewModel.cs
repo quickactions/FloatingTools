@@ -5,8 +5,10 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FloatingTools.App.Models;
 using FloatingTools.App.Notes;
+using FloatingTools.App.Notes.Import;
 using FloatingTools.App.Notes.Persistence;
 using FloatingTools.App.Services;
+using NotesTextDefaults = FloatingTools.App.Notes.Formatting.NotesTextDefaults;
 
 namespace FloatingTools.App.ViewModels;
 
@@ -24,6 +26,7 @@ public partial class NotesToolViewModel : ObservableObject
     private readonly IClipboardService _clipboardService;
     private readonly INoteLinkLauncher _linkLauncher;
     private readonly INoteExportService _exportService;
+    private readonly INoteImportService _importService;
     private readonly IScreenImageCaptureService _screenImageCaptureService;
     private readonly Func<DateTimeOffset> _now;
     private readonly NoteCollectionViewModel _collection;
@@ -42,7 +45,8 @@ public partial class NotesToolViewModel : ObservableObject
         INoteLinkLauncher? linkLauncher = null,
         INoteExportService? exportService = null,
         IScreenImageCaptureService? screenImageCaptureService = null,
-        NotesDefaultsViewModel? defaults = null)
+        NotesDefaultsViewModel? defaults = null,
+        INoteImportService? importService = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         var resolvedDebounceDelay = debounceDelay ?? TimeSpan.FromMilliseconds(850);
@@ -52,6 +56,7 @@ public partial class NotesToolViewModel : ObservableObject
         _clipboardService = clipboardService ?? new NullClipboardService();
         _linkLauncher = linkLauncher ?? new NullNoteLinkLauncher();
         _exportService = exportService ?? new NullNoteExportService();
+        _importService = importService ?? new NullNoteImportService();
         Defaults = defaults ?? NotesDefaultsViewModel.Detached();
         _screenImageCaptureService = screenImageCaptureService
             ?? new UnavailableScreenImageCaptureService();
@@ -335,6 +340,49 @@ public partial class NotesToolViewModel : ObservableObject
     [RelayCommand]
     private Task ExportNoteMarkdownAsync(NoteDocument? note) =>
         ExportNoteAsync(note, NoteExportFormat.Markdown);
+
+    /// <summary>
+    /// N8: Import Markdown… — the file the user picks becomes one new, ordinary note (read
+    /// once, off the UI thread; never kept, linked or written). A file that cannot be imported
+    /// leaves everything as it was and says why.
+    /// </summary>
+    [RelayCommand]
+    private async Task ImportMarkdownAsync()
+    {
+        if (IsReadOnly) return; // a newer format: nothing here may change
+        var path = await _importService.PickMarkdownFileAsync();
+        if (string.IsNullOrWhiteSpace(path)) return;
+
+        MarkdownImportResult result;
+        try
+        {
+            result = await MarkdownImport.ReadAsync(path, new MarkdownImportOptions(NotesTextDefaults.Shared.Value.Points, FormulaValidator()));
+        }
+        catch (NoteImportException exception)
+        {
+            _importService.ShowImportFailed(System.IO.Path.GetFileName(path), exception.Message);
+            return;
+        }
+
+        ShowNotePage();
+        await _collection.AddImportedNoteAsync(result.Blocks, MarkdownImport.FallbackTitle(path));
+    }
+
+    // An imported formula is one Notes can draw — checked by the editor's own renderer, on
+    // the UI thread it belongs to (the import itself runs on a worker thread).
+    private static Func<string, bool> FormulaValidator()
+    {
+        var context = SynchronizationContext.Current;
+        static bool Draws(string latex) => InlineFormulaRendering.Render(latex, 20).IsRendered;
+        return context is null
+            ? Draws
+            : latex =>
+            {
+                var draws = false;
+                context.Send(_ => draws = Draws(latex), null);
+                return draws;
+            };
+    }
 
     private async Task ExportNoteAsync(NoteDocument? note, NoteExportFormat format)
     {

@@ -162,6 +162,24 @@ FloatingTools neither modifies nor renames these fonts and does not sell them
 on their own. The package's font notices, including the full SIL Open Font
 License 1.1 text, are included verbatim at `licenses/WpfMath-FONT-LICENSES.txt`.
 
+## Markdig 1.4.0
+
+FloatingTools uses Markdig to read Markdown files the user imports into Notes
+(CommonMark, with pipe tables, task lists and `$…$` math). The Markdown is
+parsed only into Notes content: nothing is rendered as HTML, executed or
+fetched. On .NET 10 the package has no dependencies of its own.
+
+- Project: https://github.com/xoofx/markdig
+- NuGet: https://www.nuget.org/packages/Markdig/1.4.0
+- License: BSD-2-Clause
+- Copyright: (c) 2016-2026, Alexandre Mutel
+
+The package does not bundle a license file. The license text is included at
+`licenses/Markdig-BSD-2-Clause.txt`, copied verbatim from the upstream
+`license.txt` at the commit the 1.4.0 package was built from
+(`56e9c238584a44a169f174c881855c049768634c`, the commit named in the
+package's own `nuspec`).
+
 ## Scope of this document
 
 This document covers every third-party NuGet package and native library that

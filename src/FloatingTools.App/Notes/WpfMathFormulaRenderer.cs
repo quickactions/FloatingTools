@@ -43,7 +43,7 @@ public sealed class WpfMathFormulaRenderer : IFormulaRenderer
 
         try
         {
-            var formula = _parse(source);
+            var formula = _parse(LatexCompatibility.ForRendering(source)); // the source itself stays as written
             var environment = WpfTeXEnvironment.Create(TexStyle.Display, Scale, "Segoe UI", foreground);
             var drawing = new DrawingGroup();
             using (var context = drawing.Open())
