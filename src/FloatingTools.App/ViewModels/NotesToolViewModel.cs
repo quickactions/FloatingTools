@@ -27,6 +27,8 @@ public partial class NotesToolViewModel : ObservableObject
     private readonly INoteLinkLauncher _linkLauncher;
     private readonly INoteExportService _exportService;
     private readonly INoteImportService _importService;
+    private readonly INotesDocumentStore _documentStore;
+    private readonly INoteDocumentService _documentService;
     private readonly IScreenImageCaptureService _screenImageCaptureService;
     private readonly Func<DateTimeOffset> _now;
     private readonly NoteCollectionViewModel _collection;
@@ -46,7 +48,9 @@ public partial class NotesToolViewModel : ObservableObject
         INoteExportService? exportService = null,
         IScreenImageCaptureService? screenImageCaptureService = null,
         NotesDefaultsViewModel? defaults = null,
-        INoteImportService? importService = null)
+        INoteImportService? importService = null,
+        INotesDocumentStore? documentStore = null,
+        INoteDocumentService? documentService = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         var resolvedDebounceDelay = debounceDelay ?? TimeSpan.FromMilliseconds(850);
@@ -57,6 +61,8 @@ public partial class NotesToolViewModel : ObservableObject
         _linkLauncher = linkLauncher ?? new NullNoteLinkLauncher();
         _exportService = exportService ?? new NullNoteExportService();
         _importService = importService ?? new NullNoteImportService();
+        _documentStore = documentStore ?? new NullNotesDocumentStore();
+        _documentService = documentService ?? new NullNoteDocumentService();
         Defaults = defaults ?? NotesDefaultsViewModel.Detached();
         _screenImageCaptureService = screenImageCaptureService
             ?? new UnavailableScreenImageCaptureService();
@@ -76,7 +82,7 @@ public partial class NotesToolViewModel : ObservableObject
                 _activeNoteEditor.Subscribe(note);
             },
             _activeNoteEditor.Subscribe, _activeNoteEditor.Unsubscribe, IsMeaningful,
-            UpdateAutomaticTitle, _activeNoteEditor.GetImageAssetNames, _activeNoteEditor.DiscardUndoHistory,
+            UpdateAutomaticTitle, _activeNoteEditor.GetAssetNames, _activeNoteEditor.DiscardUndoHistory,
             assets => DeleteUnreferencedAssetsAsync(assets), () => SaveSnapshotAsync());
         _collection.PropertyChanged += (_, args) =>
         {
@@ -175,6 +181,7 @@ public partial class NotesToolViewModel : ObservableObject
             !string.IsNullOrWhiteSpace(block.AssetFileName))
         || note.Blocks.OfType<LinkListNoteBlock>().Any(block => block.Items.Count > 0)
         || note.Blocks.OfType<FormulaNoteBlock>().Any(block => !string.IsNullOrWhiteSpace(block.Source))
+        || note.Blocks.OfType<DocumentNoteBlock>().Any()
         // What a newer build wrote is content even when this build cannot see it.
         || NotesCompatibility.HasPreservedContent(note));
 
@@ -537,6 +544,7 @@ public partial class NotesToolViewModel : ObservableObject
         // "select nothing" after undo, redo, a note switch, or a page click, also
         // leaves a selected formula.
         SetSelectedFormula(null);
+        SetSelectedDocument(null);
         _activeNoteEditor.SelectImage(image);
     }
 
@@ -546,7 +554,192 @@ public partial class NotesToolViewModel : ObservableObject
     {
         if (formula is not null && !ActiveBlocks.Contains(formula)) return;
         _activeNoteEditor.SelectImage(null);
+        SetSelectedDocument(null);
         SetSelectedFormula(formula);
+    }
+
+    /// <summary>A selected document card (N9): structural, like a selected image or formula.</summary>
+    public DocumentNoteBlock? SelectedDocumentBlock { get; private set; }
+
+    public void SelectDocument(DocumentNoteBlock? document)
+    {
+        if (document is not null && !ActiveBlocks.Contains(document)) return;
+        _activeNoteEditor.SelectImage(null);
+        SetSelectedFormula(null);
+        SetSelectedDocument(document);
+    }
+
+    private void SetSelectedDocument(DocumentNoteBlock? document)
+    {
+        if (ReferenceEquals(SelectedDocumentBlock, document)) return;
+        if (SelectedDocumentBlock is { } previous) previous.IsSelected = false;
+        SelectedDocumentBlock = document;
+        if (document is not null) document.IsSelected = true;
+        OnPropertyChanged(nameof(SelectedDocumentBlock));
+    }
+
+    // ------------------------------------------------------------------ documents (N9)
+
+    private bool _addingDocument;
+
+    /// <summary>True while a PDF is being added (the picker is open or its copy is being made).</summary>
+    public bool IsAddingDocument => _addingDocument;
+
+    /// <summary>
+    /// Add PDF…: the user picks a PDF, a copy of it goes into the Notes asset store (streamed,
+    /// off the UI thread, atomically), and only then a document block appears at
+    /// <paramref name="target"/> as one undoable step. Cancelling changes nothing; a failure
+    /// leaves the note and the original file as they were and says why. A second request
+    /// while one is in progress is ignored.
+    /// </summary>
+    public async Task<DocumentNoteBlock?> AddPdfDocumentAsync(
+        NotesImageInsertionTarget target,
+        CancellationToken cancellationToken = default)
+    {
+        if (IsReadOnly || _addingDocument || ActiveNote is not { } note) return null;
+        _addingDocument = true;
+        OnPropertyChanged(nameof(IsAddingDocument));
+        try
+        {
+            var path = await _documentService.PickPdfAsync(cancellationToken);
+            if (string.IsNullOrWhiteSpace(path)) return null;
+
+            ManagedNoteDocument managed;
+            try
+            {
+                managed = await Task.Run(() => _documentStore.ImportPdfAsync(path, cancellationToken), cancellationToken);
+            }
+            catch (NoteDocumentException exception)
+            {
+                _documentService.ShowProblem($"Could not add “{System.IO.Path.GetFileName(path)}”. {exception.Message}");
+                return null;
+            }
+
+            return await CommitDocumentAsync(note, target, managed, cancellationToken);
+        }
+        finally
+        {
+            _addingDocument = false;
+            OnPropertyChanged(nameof(IsAddingDocument));
+        }
+    }
+
+    // The copy exists; the block is created only if its note and target are still there.
+    private async Task<DocumentNoteBlock?> CommitDocumentAsync(
+        NoteDocument expectedNote,
+        NotesImageInsertionTarget target,
+        ManagedNoteDocument managed,
+        CancellationToken cancellationToken)
+    {
+        if (!ReferenceEquals(ActiveNote, expectedNote) || IsReadOnly)
+        {
+            await DeleteImportedAssetAsync(managed.AssetFileName, CancellationToken.None);
+            return null;
+        }
+
+        var document = new DocumentNoteBlock
+        {
+            AssetFileName = managed.AssetFileName,
+            FileName = managed.FileName,
+            Kind = DocumentNoteBlock.PdfKind,
+            Size = managed.Size
+        };
+        InitializeDocument(document);
+        DocumentInsertionResult? result;
+        try
+        {
+            result = target switch
+            {
+                NotesImageInsertionTarget.Text text => _activeNoteEditor.InsertDocumentIntoText(
+                    expectedNote, text.Block, text.SelectionStart, text.SelectionLength, document, MaximumUndoOperationsPerNote),
+                NotesImageInsertionTarget.AfterBlock after => _activeNoteEditor.InsertDocumentAfterBlock(
+                    expectedNote, after.Block, document, MaximumUndoOperationsPerNote),
+                NotesImageInsertionTarget.Boundary boundary => _activeNoteEditor.InsertDocumentBeforeBlock(
+                    expectedNote, boundary.Before, document, MaximumUndoOperationsPerNote),
+                _ => null
+            };
+        }
+        catch
+        {
+            await DeleteImportedAssetAsync(managed.AssetFileName, CancellationToken.None);
+            throw;
+        }
+
+        if (result is null)
+        {
+            await DeleteImportedAssetAsync(managed.AssetFileName, CancellationToken.None);
+            return null;
+        }
+
+        MarkNoteChanged(result.Note, scheduleSave: false);
+        SelectDocument(document);
+        await SaveSnapshotAsync(cancellationToken);
+        await DeleteUnreferencedAssetsAsync(result.EvictedAssets, cancellationToken);
+        return document;
+    }
+
+    /// <summary>
+    /// Open externally: the note's own copy (never the original file) is checked and handed
+    /// to Windows, which opens it with the default app for PDFs. Only ever called for an
+    /// explicit user action. A missing or unreadable copy, or no app for PDFs, is told briefly.
+    /// </summary>
+    public async Task<bool> OpenDocumentExternallyAsync(
+        DocumentNoteBlock document,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        if (!ActiveBlocks.Contains(document)) return false;
+        InitializeDocument(document);
+        if (!document.IsAvailable || _documentStore.Resolve(document.AssetFileName) is not { } path)
+        {
+            _documentService.ShowProblem($"“{document.DisplayName}” is not available: its copy in Notes was not found.");
+            return false;
+        }
+
+        try
+        {
+            await using (new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete))
+            {
+            }
+        }
+        catch (Exception exception) when (exception is System.IO.IOException or UnauthorizedAccessException)
+        {
+            _documentService.ShowProblem($"“{document.DisplayName}” could not be read.");
+            return false;
+        }
+
+        switch (await _documentService.OpenAsync(path, cancellationToken))
+        {
+            case NoteDocumentLaunchResult.Opened:
+                return true;
+            case NoteDocumentLaunchResult.NoHandler:
+                _documentService.ShowProblem("No app is set to open PDF files. Install a PDF reader or choose a default app for PDF files in Windows Settings.");
+                return false;
+            default:
+                _documentService.ShowProblem($"Windows could not open “{document.DisplayName}”.");
+                return false;
+        }
+    }
+
+    /// <summary>Removes a document block as one undoable step; its copy stays while undo can bring it back.</summary>
+    public async Task DeleteDocumentAsync(
+        DocumentNoteBlock document,
+        CancellationToken cancellationToken = default)
+    {
+        if (IsReadOnly || ActiveNote is not { } note) return;
+        if (_activeNoteEditor.DeleteDocument(note, document, MaximumUndoOperationsPerNote) is not { } result) return;
+        if (ReferenceEquals(SelectedDocumentBlock, document)) SetSelectedDocument(null);
+        MarkNoteChanged(note, scheduleSave: false);
+        await SaveSnapshotAsync(cancellationToken);
+        await DeleteUnreferencedAssetsAsync(result.EvictedAssets.Append(result.AssetFileName), cancellationToken);
+    }
+
+    // Where the copy is (only inside the asset store) and whether it is there.
+    private void InitializeDocument(DocumentNoteBlock document)
+    {
+        var path = _documentStore.Resolve(document.AssetFileName);
+        document.AssetPath = path ?? string.Empty;
+        document.IsAvailable = path is not null && System.IO.File.Exists(path);
     }
 
     private void SetSelectedFormula(FormulaNoteBlock? formula)
@@ -944,7 +1137,7 @@ public partial class NotesToolViewModel : ObservableObject
         }
 
         CancelDebounce();
-        var currentAssets = _activeNoteEditor.GetImageAssetNames(note).ToArray();
+        var currentAssets = _activeNoteEditor.GetAssetNames(note).ToArray();
         if (!_activeNoteEditor.TryUndoDocumentOperation(
             note, image => image.AssetPath = _imageStore.GetAbsolutePath(image.AssetFileName)))
             return;
@@ -964,7 +1157,7 @@ public partial class NotesToolViewModel : ObservableObject
             return;
 
         CancelDebounce();
-        var currentAssets = _activeNoteEditor.GetImageAssetNames(note).ToArray();
+        var currentAssets = _activeNoteEditor.GetAssetNames(note).ToArray();
         if (!_activeNoteEditor.TryRedoDocumentOperation(
             note, image => image.AssetPath = _imageStore.GetAbsolutePath(image.AssetFileName)))
             return;
@@ -1016,7 +1209,7 @@ public partial class NotesToolViewModel : ObservableObject
         var undoAssets = _activeNoteEditor.DiscardAllUndoHistory();
         if (ActiveNote is { IsTemporary: true } temporary)
         {
-            var assets = _activeNoteEditor.GetImageAssetNames(temporary).Concat(undoAssets).ToArray();
+            var assets = _activeNoteEditor.GetAssetNames(temporary).Concat(undoAssets).ToArray();
             _activeNoteEditor.Unsubscribe(temporary);
             await DeleteUnreferencedAssetsAsync(assets, cancellationToken, temporary);
             return;
@@ -1182,7 +1375,7 @@ public partial class NotesToolViewModel : ObservableObject
         if (ActiveNote.IsTemporary)
         {
             var temporary = ActiveNote;
-            var assets = _activeNoteEditor.GetImageAssetNames(temporary)
+            var assets = _activeNoteEditor.GetAssetNames(temporary)
                 .Concat(_activeNoteEditor.DiscardUndoHistory(temporary.Id))
                 .ToArray();
             _activeNoteEditor.Unsubscribe(temporary);
@@ -1291,6 +1484,8 @@ public partial class NotesToolViewModel : ObservableObject
 
     private void InitializeImagePaths(NoteDocument note)
     {
+        // N9: a document's copy is found (or found missing) when its note loads; nothing opens.
+        foreach (var document in note.Blocks.OfType<DocumentNoteBlock>()) InitializeDocument(document);
         foreach (var image in note.Blocks.OfType<ImageNoteBlock>())
         {
             image.AssetPath = _imageStore.GetAbsolutePath(image.AssetFileName);
@@ -1315,13 +1510,14 @@ public partial class NotesToolViewModel : ObservableObject
         || note.Blocks.OfType<ImageNoteBlock>().Any()
         || note.Blocks.OfType<LinkListNoteBlock>().Any(block => block.Items.Count > 0)
         || note.Blocks.OfType<FormulaNoteBlock>().Any(block => !string.IsNullOrWhiteSpace(block.Source))
+        || note.Blocks.OfType<DocumentNoteBlock>().Any()
         || NotesCompatibility.HasPreservedContent(note);
 
     private HashSet<string> GetReferencedAssetNames(NoteDocument? excludedNote = null) =>
         Notes.Where(note => !ReferenceEquals(note, excludedNote))
-            .SelectMany(_activeNoteEditor.GetImageAssetNames)
+            .SelectMany(_activeNoteEditor.GetAssetNames)
             .Concat(ActiveNote is not null && !ReferenceEquals(ActiveNote, excludedNote)
-                ? _activeNoteEditor.GetImageAssetNames(ActiveNote)
+                ? _activeNoteEditor.GetAssetNames(ActiveNote)
                 : [])
             .Concat(_activeNoteEditor.GetReferencedUndoAssetNames())
             .ToHashSet(StringComparer.OrdinalIgnoreCase);

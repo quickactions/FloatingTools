@@ -89,6 +89,10 @@ public static class NoteWordExporter
                     case UnknownNoteBlock:
                         body.Append(CreatePlaceholder(NotesCompatibility.ExportPlaceholder));
                         break;
+
+                    case DocumentNoteBlock attachedDocument:
+                        body.Append(CreateDocumentParagraph(attachedDocument));
+                        break;
                 }
             }
 
@@ -358,6 +362,15 @@ public static class NoteWordExporter
             });
 
     private static W.Paragraph CreateImagePlaceholder() => CreatePlaceholder("Image unavailable");
+
+    // N9: a document block as one readable line ("Document: Lecture.pdf") — the file itself is
+    // not embedded, and no path is written.
+    private static W.Paragraph CreateDocumentParagraph(DocumentNoteBlock document)
+    {
+        var text = NoteDocumentExport.Placeholder(document);
+        var isRtl = ParagraphDirectionResolver.Resolve(text) == System.Windows.FlowDirection.RightToLeft;
+        return new W.Paragraph(CreateBodyParagraphProperties(isRtl), new W.Run(CreateRunProperties(isRtl), CreateText(text)));
+    }
 
     private static W.Paragraph CreatePlaceholder(string message) =>
         new(

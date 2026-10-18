@@ -106,6 +106,11 @@ public static class NoteMarkdownExporter
                 case UnknownNoteBlock:
                     sections.Add($"> *{NotesCompatibility.ExportPlaceholder}*");
                     break;
+
+                // N9: the document's name only; the file is not exported and no path is written.
+                case DocumentNoteBlock document:
+                    sections.Add(EscapeInline(NoteDocumentExport.Placeholder(document).Replace('\r', ' ').Replace('\n', ' ')));
+                    break;
             }
         }
 

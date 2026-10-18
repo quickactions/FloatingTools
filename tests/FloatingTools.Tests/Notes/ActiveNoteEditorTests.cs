@@ -178,7 +178,7 @@ public sealed class ActiveNoteEditorTests
     }
 
     [Fact]
-    public void GetImageAssetNames_ReturnsOnlyCurrentImageReferences()
+    public void GetAssetNames_ReturnsOnlyCurrentImageReferences()
     {
         var note = new NoteDocument
         {
@@ -191,8 +191,8 @@ public sealed class ActiveNoteEditorTests
             ]
         };
 
-        Assert.Equal(["Current.png"], _editor.GetImageAssetNames(note));
-        Assert.DoesNotContain("unreferenced.png", _editor.GetImageAssetNames(note));
+        Assert.Equal(["Current.png"], _editor.GetAssetNames(note));
+        Assert.DoesNotContain("unreferenced.png", _editor.GetAssetNames(note));
     }
 
     [Fact]

@@ -126,6 +126,10 @@ internal sealed class NotePdfDocumentBuilder
             case UnknownNoteBlock:
                 AddPlain($"[{NotesCompatibility.ExportPlaceholder}]");
                 break;
+            case DocumentNoteBlock document:
+                // N9: the document itself is not embedded; its name says what was there.
+                AddPlain(NoteDocumentExport.Placeholder(document));
+                break;
         }
     }
 

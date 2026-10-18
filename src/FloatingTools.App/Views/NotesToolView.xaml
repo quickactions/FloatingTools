@@ -11,6 +11,7 @@
               xmlns:textHistory="clr-namespace:FloatingTools.App.SharedUi.Text"
               xmlns:popups="clr-namespace:FloatingTools.App.SharedUi.Popups"
               xmlns:formatting="clr-namespace:FloatingTools.App.Notes.Formatting"
+             views:NotesDocumentInsertion.IsAllowed="{Binding CanEdit, FallbackValue=False}"
              Focusable="True"
              PreviewKeyDown="NotesToolView_OnPreviewKeyDown"
              AllowDrop="True"
@@ -238,7 +239,22 @@
             </Setter>
         </Style>
 
+        <!-- N9: "Add PDF…" is disabled (and looks it) while the notes are read-only (see
+             NotesDocumentInsertion). -->
+        <Style x:Key="NotesAddPdfMenuItemStyle"
+               TargetType="{x:Type MenuItem}"
+               BasedOn="{StaticResource NotesActionMenuItemStyle}">
+            <Setter Property="views:NotesDocumentInsertion.EnablesItem" Value="True" />
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundMuted}" />
+                    <Setter Property="Opacity" Value="0.6" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
         <ContextMenu x:Key="NotesInsertionContextMenu"
+                     views:NotesDocumentInsertion.FollowsPlacementTarget="True"
                      x:Shared="False"
                      Style="{StaticResource NotesContextMenuStyle}">
             <MenuItem Header="Add text block"
@@ -253,6 +269,9 @@
             <MenuItem Header="Capture image"
                       Style="{StaticResource NotesActionMenuItemStyle}"
                       Click="InsertionCaptureImageMenuItem_OnClick" />
+            <MenuItem Header="Add PDF…"
+                      Style="{StaticResource NotesAddPdfMenuItemStyle}"
+                      Click="InsertionAddPdfMenuItem_OnClick" />
         </ContextMenu>
 
         <Style x:Key="NotesIntermediateInsertionZoneStyle" TargetType="{x:Type Border}">
@@ -328,7 +347,8 @@
                     LostKeyboardFocus="TextBlockEditor_OnLostKeyboardFocus"
                     PreviewMouseLeftButtonDown="TextBlockEditor_OnPreviewMouseLeftButtonDown">
                     <controls:NoteDirectionalTextBox.ContextMenu>
-                        <ContextMenu Style="{StaticResource NotesContextMenuStyle}">
+                        <ContextMenu Style="{StaticResource NotesContextMenuStyle}"
+                                     views:NotesDocumentInsertion.FollowsPlacementTarget="True">
                             <MenuItem Header="Copy block"
                                       Tag="BlockAction"
                                       Style="{StaticResource NotesActionMenuItemStyle}"
@@ -347,6 +367,9 @@
                             <MenuItem Header="Capture image"
                                       Style="{StaticResource NotesActionMenuItemStyle}"
                                       Click="TextBlockCaptureImageMenuItem_OnClick" />
+                            <MenuItem Header="Add PDF…"
+                                      Style="{StaticResource NotesAddPdfMenuItemStyle}"
+                                      Click="TextBlockAddPdfMenuItem_OnClick" />
                         </ContextMenu>
                     </controls:NoteDirectionalTextBox.ContextMenu>
                 </controls:NoteDirectionalTextBox>
@@ -383,7 +406,8 @@
                     LostKeyboardFocus="TextBlockEditor_OnLostKeyboardFocus"
                     PreviewMouseLeftButtonDown="TextBlockEditor_OnPreviewMouseLeftButtonDown">
                     <richText:NoteRichTextEditor.ContextMenu>
-                        <ContextMenu Style="{StaticResource NotesContextMenuStyle}">
+                        <ContextMenu Style="{StaticResource NotesContextMenuStyle}"
+                                     views:NotesDocumentInsertion.FollowsPlacementTarget="True">
                             <MenuItem Header="Copy block"
                                       Tag="BlockAction"
                                       Style="{StaticResource NotesActionMenuItemStyle}"
@@ -402,6 +426,9 @@
                             <MenuItem Header="Capture image"
                                       Style="{StaticResource NotesActionMenuItemStyle}"
                                       Click="TextBlockCaptureImageMenuItem_OnClick" />
+                            <MenuItem Header="Add PDF…"
+                                      Style="{StaticResource NotesAddPdfMenuItemStyle}"
+                                      Click="TextBlockAddPdfMenuItem_OnClick" />
                         </ContextMenu>
                     </richText:NoteRichTextEditor.ContextMenu>
                 </richText:NoteRichTextEditor>
@@ -593,6 +620,145 @@
                 <DataTrigger Binding="{Binding IsEditing}" Value="True">
                     <Setter TargetName="FormulaDisplay" Property="Visibility" Value="Collapsed" />
                     <Setter TargetName="FormulaEditor" Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
+        <!-- A compact text button on Notes paper (always light): paper ink, a faint wash on
+             hover and press, dimmed when it cannot act. -->
+        <Style x:Key="NotesPaperTextButtonStyle" TargetType="{x:Type Button}">
+            <Setter Property="Foreground" Value="{StaticResource NotesPaperControlActiveInk}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="8,3" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FloatingToolsSharedButtonFocusVisualStyle}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Button}">
+                        <Border x:Name="Chrome"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="{StaticResource FloatingToolsRadiusSmall}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="{StaticResource NotesPaperControlHover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Chrome" Property="Background" Value="{StaticResource NotesPaperControlPressed}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                                <Setter Property="Cursor" Value="Arrow" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- N9: a document the note owns (a PDF), as a compact card: an icon, its name (in its
+             own reading direction, ellipsis with the full name as tooltip), kind and size, and
+             Open externally. The card's layout follows the interface direction. A missing copy
+             keeps the card, name and all, marked "Document unavailable", with nothing to open.
+             The card is a Tab stop (selecting it); Delete removes it, Ctrl+Z brings it back. -->
+        <DataTemplate DataType="{x:Type models:DocumentNoteBlock}">
+            <StackPanel>
+                <Border x:Name="InsertionZone"
+                        Style="{StaticResource NotesIntermediateInsertionZoneStyle}"
+                        Tag="{Binding}" />
+                <Border x:Name="DocumentCard"
+                        Margin="16,3,16,3"
+                        Padding="10,7,6,7"
+                        MaxWidth="460"
+                        HorizontalAlignment="Left"
+                        Background="{StaticResource NotesPaperBackground}"
+                        BorderBrush="{StaticResource NotesPaperBorder}"
+                        BorderThickness="1"
+                        CornerRadius="{StaticResource FloatingToolsRadiusSmall}"
+                        Focusable="True"
+                        FocusVisualStyle="{StaticResource FloatingToolsSharedButtonFocusVisualStyle}"
+                        AutomationProperties.Name="{Binding DisplayName, StringFormat='Document: {0}'}"
+                        AutomationProperties.ItemStatus="{Binding StatusText}"
+                        AutomationProperties.HelpText="{Binding StatusText}"
+                        MouseLeftButtonDown="DocumentBlock_OnMouseLeftButtonDown"
+                        MouseRightButtonDown="DocumentBlock_OnMouseRightButtonDown"
+                        GotKeyboardFocus="DocumentBlock_OnGotKeyboardFocus">
+                    <Border.ContextMenu>
+                        <ContextMenu Style="{StaticResource NotesContextMenuStyle}"
+                                     DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                            <MenuItem Header="Open externally"
+                                      Style="{StaticResource NotesActionMenuItemStyle}"
+                                      IsEnabled="{Binding IsAvailable}"
+                                      Click="DocumentOpenMenuItem_OnClick" />
+                            <MenuItem Header="Remove"
+                                      Style="{StaticResource NotesActionMenuItemStyle}"
+                                      Click="DocumentRemoveMenuItem_OnClick" />
+                        </ContextMenu>
+                    </Border.ContextMenu>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <!-- A page with a folded corner, marked with the document's kind. -->
+                        <Grid Grid.Column="0" Width="22" Height="27" VerticalAlignment="Center" FlowDirection="LeftToRight">
+                            <Path x:Name="DocumentIcon"
+                                  Data="M 1.5,0.5 L 14,0.5 L 20.5,7 L 20.5,26.5 L 1.5,26.5 Z M 14,0.5 L 14,7 L 20.5,7"
+                                  Stroke="{StaticResource NotesPaperMutedInk}"
+                                  StrokeThickness="1"
+                                  StrokeLineJoin="Round"
+                                  Fill="{StaticResource NotesPaperBackground}" />
+                            <TextBlock x:Name="DocumentKindMark"
+                                       Text="{Binding KindLabel}"
+                                       FontSize="7"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource NotesPaperAccent}"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Bottom"
+                                       Margin="0,0,0,5" />
+                        </Grid>
+                        <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center">
+                            <TextBlock x:Name="DocumentName"
+                                       Text="{Binding DisplayName}"
+                                       ToolTip="{Binding DisplayName}"
+                                       FlowDirection="{Binding DisplayName, Converter={StaticResource NoteTitleDirectionConverter}}"
+                                       TextAlignment="{Binding DisplayName, Converter={StaticResource NoteTitleDirectionConverter}}"
+                                       TextTrimming="CharacterEllipsis"
+                                       FontFamily="Segoe UI"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource NotesPaperInk}" />
+                            <TextBlock x:Name="DocumentStatus"
+                                       Text="{Binding StatusText}"
+                                       FontFamily="Segoe UI"
+                                       FontSize="11.5"
+                                       Foreground="{StaticResource NotesPaperMutedInk}" />
+                        </StackPanel>
+                        <Button x:Name="DocumentOpenButton"
+                                Grid.Column="2"
+                                Content="Open externally"
+                                Style="{StaticResource NotesPaperTextButtonStyle}"
+                                VerticalAlignment="Center"
+                                IsEnabled="{Binding IsAvailable}"
+                                AutomationProperties.Name="Open externally"
+                                AutomationProperties.HelpText="{Binding DisplayName, StringFormat='Opens {0} in your default PDF app'}"
+                                ToolTip="Open in your default PDF app"
+                                Click="DocumentOpenButton_OnClick" />
+                    </Grid>
+                </Border>
+            </StackPanel>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                    <Setter TargetName="DocumentCard" Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushSelection}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsAvailable}" Value="False">
+                    <Setter TargetName="DocumentName" Property="Opacity" Value="0.65" />
+                    <Setter TargetName="DocumentStatus" Property="Foreground" Value="{StaticResource NotesPaperWarningText}" />
+                    <Setter TargetName="DocumentIcon" Property="Stroke" Value="{StaticResource NotesPaperWarning}" />
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>

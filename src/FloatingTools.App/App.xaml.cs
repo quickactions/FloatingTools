@@ -128,9 +128,13 @@ public partial class App : Application
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "FloatingTools",
             "notes-assets");
+        // N9: one Notes asset store for every file a note owns (images, captures, documents).
+        var notesAssets = new NotesAssetStore(notesAssetsPath);
         var notesToolViewModel = new NotesToolViewModel(
             new JsonNotesStore(notesPath),
-            imageStore: new LocalNotesImageStore(notesAssetsPath),
+            imageStore: new LocalNotesImageStore(notesAssets),
+            documentStore: new LocalNotesDocumentStore(notesAssets),
+            documentService: new WindowsNoteDocumentService(),
             clipboardService: new WindowsClipboardService(),
             linkLauncher: new WindowsNoteLinkLauncher(),
             exportService: new WindowsNoteExportService(),

@@ -3,11 +3,25 @@ using System.Windows.Media.Imaging;
 
 namespace FloatingTools.App.Services;
 
-public sealed class LocalNotesImageStore(string assetsDirectory) : INotesImageStore
+/// <summary>
+/// Images and screen captures of notes, kept in the shared Notes asset store
+/// (<see cref="NotesAssetStore"/>): the same folder and "{guid}{extension}" names as always,
+/// so existing notes and their images are untouched.
+/// </summary>
+public sealed class LocalNotesImageStore : INotesImageStore
 {
     private static readonly HashSet<string> SupportedExtensions = new(
         [".png", ".jpg", ".jpeg", ".bmp"],
         StringComparer.OrdinalIgnoreCase);
+
+    private readonly NotesAssetStore _assets;
+
+    public LocalNotesImageStore(string assetsDirectory)
+        : this(new NotesAssetStore(assetsDirectory))
+    {
+    }
+
+    public LocalNotesImageStore(NotesAssetStore assets) => _assets = assets ?? throw new ArgumentNullException(nameof(assets));
 
     public async Task<ManagedNoteImage> ImportPngAsync(
         byte[] pngBytes,
@@ -48,25 +62,13 @@ public sealed class LocalNotesImageStore(string assetsDirectory) : INotesImageSt
         return await WriteManagedCopyAsync(source, extension.ToLowerInvariant(), dimensions, cancellationToken);
     }
 
-    public string GetAbsolutePath(string assetFileName)
-    {
-        var safeName = Path.GetFileName(assetFileName);
-        return Path.Combine(assetsDirectory, safeName);
-    }
+    /// <summary>The image's path inside the asset store; empty when its name is not a valid asset name.</summary>
+    public string GetAbsolutePath(string assetFileName) => _assets.Resolve(assetFileName) ?? string.Empty;
 
     public Task DeleteAsync(
         string assetFileName,
-        CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        var path = GetAbsolutePath(assetFileName);
-        if (File.Exists(path))
-        {
-            File.Delete(path);
-        }
-
-        return Task.CompletedTask;
-    }
+        CancellationToken cancellationToken = default) =>
+        _assets.DeleteAsync(assetFileName, cancellationToken);
 
     private async Task<ManagedNoteImage> WriteManagedCopyAsync(
         Stream source,
@@ -74,38 +76,12 @@ public sealed class LocalNotesImageStore(string assetsDirectory) : INotesImageSt
         (double Width, double Height) dimensions,
         CancellationToken cancellationToken)
     {
-        Directory.CreateDirectory(assetsDirectory);
-        var assetFileName = $"{Guid.NewGuid():N}{extension}";
-        var destinationPath = GetAbsolutePath(assetFileName);
-        try
-        {
-            await using var destination = new FileStream(
-                destinationPath,
-                FileMode.CreateNew,
-                FileAccess.Write,
-                FileShare.None,
-                81920,
-                FileOptions.Asynchronous | FileOptions.SequentialScan);
-            await source.CopyToAsync(destination, cancellationToken);
-            await destination.FlushAsync(cancellationToken);
-            return new ManagedNoteImage(
-                assetFileName,
-                destinationPath,
-                dimensions.Width,
-                dimensions.Height);
-        }
-        catch
-        {
-            try
-            {
-                File.Delete(destinationPath);
-            }
-            catch
-            {
-            }
-
-            throw;
-        }
+        var stored = await _assets.WriteNewAsync(source, extension, cancellationToken);
+        return new ManagedNoteImage(
+            stored.AssetFileName,
+            stored.AbsolutePath,
+            dimensions.Width,
+            dimensions.Height);
     }
 
     private static (double Width, double Height) ReadDimensions(Stream stream)

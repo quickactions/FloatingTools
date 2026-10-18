@@ -180,6 +180,17 @@ public sealed class ActiveNoteEditor
             Syntax = formula.Syntax,
             ExtensionData = NotesCompatibility.Copy(formula.ExtensionData)
         },
+        DocumentNoteBlock document => new DocumentNoteBlock
+        {
+            Id = document.Id,
+            AssetFileName = document.AssetFileName,
+            FileName = document.FileName,
+            Kind = document.Kind,
+            Size = document.Size,
+            AssetPath = document.AssetPath,
+            IsAvailable = document.IsAvailable,
+            ExtensionData = NotesCompatibility.Copy(document.ExtensionData)
+        },
         UnknownNoteBlock unknown => new UnknownNoteBlock(unknown),
         _ => throw new NotSupportedException(
             $"Unsupported note block type: {block.GetType().Name}")
@@ -416,6 +427,65 @@ public sealed class ActiveNoteEditor
     {
         var index = ResolveInsertionIndex(note, anchor);
         return index < 0 ? null : InsertImageAt(note, index, image, maximumUndoOperations);
+    }
+
+    // ------------------------------------------------------------------ documents (N9)
+
+    /// <summary>A document block at a text caret or selection, splitting the text like an image.</summary>
+    public DocumentInsertionResult? InsertDocumentIntoText(
+        NoteDocument note,
+        TextNoteBlock target,
+        int selectionStart,
+        int selectionLength,
+        DocumentNoteBlock document,
+        int maximumUndoOperations)
+    {
+        if (!TryGetOwner(target, out var owner) || !ReferenceEquals(owner, note)) return null;
+        var (focusTarget, evictedAssets) = InsertBlockIntoText(
+            note, target, selectionStart, selectionLength, document, maximumUndoOperations);
+        return new DocumentInsertionResult(note, document, focusTarget, evictedAssets);
+    }
+
+    public DocumentInsertionResult? InsertDocumentAfterBlock(
+        NoteDocument note,
+        NoteBlock target,
+        DocumentNoteBlock document,
+        int maximumUndoOperations)
+    {
+        if (!TryGetOwner(target, out var owner) || !ReferenceEquals(owner, note)) return null;
+        var (focusTarget, evictedAssets) = InsertBlockAt(note, note.Blocks.IndexOf(target) + 1, document, maximumUndoOperations);
+        return new DocumentInsertionResult(note, document, focusTarget, evictedAssets);
+    }
+
+    /// <summary>At an insertion-zone boundary: before <paramref name="anchor"/>, or at the end when null.</summary>
+    public DocumentInsertionResult? InsertDocumentBeforeBlock(
+        NoteDocument note,
+        NoteBlock? anchor,
+        DocumentNoteBlock document,
+        int maximumUndoOperations)
+    {
+        var index = ResolveInsertionIndex(note, anchor);
+        if (index < 0) return null;
+        var (focusTarget, evictedAssets) = InsertBlockAt(note, index, document, maximumUndoOperations);
+        return new DocumentInsertionResult(note, document, focusTarget, evictedAssets);
+    }
+
+    /// <summary>
+    /// Removes a document block as one undoable step. Its file stays: undo history still holds
+    /// the block, and the caller passes the asset to the conservative cleanup, which keeps it
+    /// while anything (a note, undo, data of a newer build) refers to it.
+    /// </summary>
+    public DocumentDeletionResult? DeleteDocument(
+        NoteDocument note,
+        DocumentNoteBlock document,
+        int maximumUndoOperations)
+    {
+        if (!TryGetOwner(document, out var owner) || !ReferenceEquals(owner, note)) return null;
+        var evictedAssets = PushUndoSnapshot(note, maximumUndoOperations);
+        using (SuppressChangeTracking()) note.Blocks.Remove(document);
+        NormalizeActiveTextBlocks(note);
+        SealStructuralSnapshot(note);
+        return new DocumentDeletionResult(document.AssetFileName, evictedAssets);
     }
 
     private ImageInsertionResult InsertImageAt(
@@ -802,14 +872,10 @@ public sealed class ActiveNoteEditor
         history.Add(new NoteUndoRecord(CloneBlocks(note.Blocks), GetTextRevision(note)));
         string[] evictedAssets = abandonedRedo is null
             ? []
-            : GetImageAssetNames(abandonedRedo.SelectMany(record => record.Blocks));
+            : AssetNames(abandonedRedo.SelectMany(record => record.Blocks));
         if (history.Count > maximumUndoOperations)
         {
-            evictedAssets = evictedAssets.Concat(history[0].Blocks
-                .OfType<ImageNoteBlock>()
-                .Select(image => image.AssetFileName)
-                .Where(name => !string.IsNullOrWhiteSpace(name))
-                .ToArray()).ToArray();
+            evictedAssets = evictedAssets.Concat(AssetNames(history[0].Blocks)).ToArray();
             history.RemoveAt(0);
         }
 
@@ -891,12 +957,12 @@ public sealed class ActiveNoteEditor
         if (history is null && redo is null) return [];
 
         UndoHistoryChanged?.Invoke(this, EventArgs.Empty);
-        return GetImageAssetNames((history ?? []).Concat(redo ?? []).SelectMany(record => record.Blocks));
+        return AssetNames((history ?? []).Concat(redo ?? []).SelectMany(record => record.Blocks));
     }
 
     public string[] DiscardAllUndoHistory()
     {
-        var assets = GetImageAssetNames(_undoHistories.Values
+        var assets = AssetNames(_undoHistories.Values
             .SelectMany(history => history)
             .Concat(_redoHistories.Values.SelectMany(history => history))
             .SelectMany(record => record.Blocks));
@@ -908,15 +974,13 @@ public sealed class ActiveNoteEditor
     }
 
     public IEnumerable<string> GetReferencedUndoAssetNames() =>
-        _undoHistories.Values.Concat(_redoHistories.Values)
+        AssetNames(_undoHistories.Values.Concat(_redoHistories.Values)
             .SelectMany(history => history)
-            .SelectMany(record => record.Blocks)
-            .OfType<ImageNoteBlock>()
-            .Select(image => image.AssetFileName)
-            .Where(name => !string.IsNullOrWhiteSpace(name));
+            .SelectMany(record => record.Blocks));
 
-    public IEnumerable<string> GetImageAssetNames(NoteDocument note) =>
-        GetImageAssetNames(note.Blocks);
+    /// <summary>Every asset the note's blocks own (images and documents).</summary>
+    public IEnumerable<string> GetAssetNames(NoteDocument note) =>
+        AssetNames(note.Blocks);
 
     /// <summary>Every block held by undo and redo history.</summary>
     public IEnumerable<NoteBlock> GetUndoSnapshotBlocks() =>
@@ -968,10 +1032,19 @@ public sealed class ActiveNoteEditor
         }
     }
 
-    private static string[] GetImageAssetNames(IEnumerable<NoteBlock> blocks) =>
-        blocks.OfType<ImageNoteBlock>()
-            .Select(image => image.AssetFileName)
+    /// <summary>
+    /// The asset files blocks own — one rule for images, captures and documents, so references,
+    /// undo history and cleanup treat every Notes-owned file the same way.
+    /// </summary>
+    internal static string[] AssetNames(IEnumerable<NoteBlock> blocks) =>
+        blocks.Select(block => block switch
+            {
+                ImageNoteBlock image => image.AssetFileName,
+                DocumentNoteBlock document => document.AssetFileName,
+                _ => null
+            })
             .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Select(name => name!)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
@@ -1119,6 +1192,13 @@ public sealed class ActiveNoteEditor
                 or nameof(FormulaNoteBlock.SourceDraft)
                 or nameof(FormulaNoteBlock.IsLatex)) return;
 
+        // A document card's selection, resolved path and availability are view state, not edits.
+        if (block is DocumentNoteBlock
+            && e.PropertyName is nameof(DocumentNoteBlock.IsSelected)
+                or nameof(DocumentNoteBlock.AssetPath)
+                or nameof(DocumentNoteBlock.IsAvailable)
+                or nameof(DocumentNoteBlock.StatusText)) return;
+
         NoteMutated?.Invoke(note);
     }
 
@@ -1156,6 +1236,12 @@ public sealed record ImageInsertionResult(
     TextNoteBlock FocusTarget,
     string[] EvictedAssets);
 public sealed record ImageDeletionResult(string AssetFileName, string[] EvictedAssets);
+public sealed record DocumentInsertionResult(
+    NoteDocument Note,
+    DocumentNoteBlock Block,
+    TextNoteBlock FocusTarget,
+    string[] EvictedAssets);
+public sealed record DocumentDeletionResult(string AssetFileName, string[] EvictedAssets);
 public sealed record FormulaInsertionResult(
     NoteDocument Note,
     FormulaNoteBlock Block,

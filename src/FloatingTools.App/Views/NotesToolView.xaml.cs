@@ -340,6 +340,18 @@ public partial class NotesToolView : UserControl
         }
         if (focusedTextBox is TextBox { Name: "ImageTitleEditor" or "FormulaSourceEditor" }) return;
 
+        // A selected document card (N9): Delete or Backspace removes it (Ctrl+Z brings it back).
+        if (focusedTextBox is null
+            && Keyboard.Modifiers == ModifierKeys.None
+            && e.Key is Key.Delete or Key.Back
+            && viewModel.SelectedDocumentBlock is { } selectedDocument)
+        {
+            e.Handled = true; // claimed before the save awaits
+            await viewModel.DeleteDocumentAsync(selectedDocument);
+            Focus();
+            return;
+        }
+
         // A selected formula is a structural block, like a selected image.
         if (focusedTextBox is null && viewModel.SelectedFormulaBlock is not null)
         {
@@ -576,6 +588,7 @@ public partial class NotesToolView : UserControl
             || FindDataContext<ImageNoteBlock>(source) is not null
             || FindDataContext<LinkListNoteBlock>(source) is not null
             || FindDataContext<FormulaNoteBlock>(source) is not null
+            || FindDataContext<DocumentNoteBlock>(source) is not null // its card and Open externally handle their own presses
             || DataContext is not NotesToolViewModel viewModel)
         {
             return;
@@ -1085,6 +1098,89 @@ public partial class NotesToolView : UserControl
     {
         if (GetContextImage(sender) is not { } image) return;
         await CaptureImageAsync(new NotesImageInsertionTarget.AfterBlock(image));
+    }
+
+    // ------------------------------------------------------------------ documents (N9)
+
+    private async void InsertionAddPdfMenuItem_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (GetInsertionZone(sender) is not { } zone) return;
+        await AddPdfDocumentAsync(new NotesImageInsertionTarget.Boundary(zone.Tag as NoteBlock));
+    }
+
+    private async void TextBlockAddPdfMenuItem_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (GetContextTextBox(sender) is not { DataContext: TextNoteBlock block } contextEditor
+            || contextEditor is not INoteTextEditor textBox) return;
+        await AddPdfDocumentAsync(new NotesImageInsertionTarget.Text(
+            block, textBox.SelectionStart, textBox.SelectionLength));
+    }
+
+    /// <summary>
+    /// Add PDF…: the target is fixed when the action starts (the picker is modal). The new
+    /// card is selected with the keyboard on it, so Delete removes and Ctrl+Z takes it back.
+    /// </summary>
+    internal async Task<DocumentNoteBlock?> AddPdfDocumentAsync(NotesImageInsertionTarget target)
+    {
+        if (DataContext is not NotesToolViewModel viewModel) return null;
+        var document = await viewModel.AddPdfDocumentAsync(target);
+        if (document is not null) FocusDocumentCard(document);
+        return document;
+    }
+
+    private void FocusDocumentCard(DocumentNoteBlock document)
+    {
+        UpdateLayout();
+        if (FindDocumentCard(document) is { } card) card.Focus();
+    }
+
+    internal Border? FindDocumentCard(DocumentNoteBlock document) =>
+        FindDescendants<FrameworkElement>(this).OfType<Border>().FirstOrDefault(border => border.Name == "DocumentCard" && ReferenceEquals(border.DataContext, document));
+
+    private void DocumentBlock_OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (FindAncestor<ButtonBase>(e.OriginalSource as DependencyObject) is not null
+            || DataContext is not NotesToolViewModel viewModel
+            || sender is not FrameworkElement { DataContext: DocumentNoteBlock document } card)
+        {
+            return;
+        }
+
+        viewModel.SelectDocument(document);
+        card.Focus();
+        e.Handled = true;
+    }
+
+    private void DocumentBlock_OnMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (DataContext is NotesToolViewModel viewModel && sender is FrameworkElement { DataContext: DocumentNoteBlock document })
+            viewModel.SelectDocument(document);
+    }
+
+    // The card, or its Open externally button, taking the keyboard selects the document.
+    private void DocumentBlock_OnGotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (DataContext is NotesToolViewModel viewModel && sender is FrameworkElement { DataContext: DocumentNoteBlock document })
+            viewModel.SelectDocument(document);
+    }
+
+    private async void DocumentOpenButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is NotesToolViewModel viewModel && sender is FrameworkElement { DataContext: DocumentNoteBlock document })
+            await viewModel.OpenDocumentExternallyAsync(document);
+    }
+
+    private async void DocumentOpenMenuItem_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is NotesToolViewModel viewModel && (sender as MenuItem)?.DataContext is DocumentNoteBlock document)
+            await viewModel.OpenDocumentExternallyAsync(document);
+    }
+
+    private async void DocumentRemoveMenuItem_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not NotesToolViewModel viewModel || (sender as MenuItem)?.DataContext is not DocumentNoteBlock document) return;
+        Focus();
+        await viewModel.DeleteDocumentAsync(document);
     }
 
     /// <summary>

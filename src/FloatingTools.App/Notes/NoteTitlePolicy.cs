@@ -14,6 +14,7 @@ namespace FloatingTools.App.Notes;
 ///   (their original input), else their LaTeX; never the saved form ($…$, \( \), \$);
 /// - formula block: its source;
 /// - image: its own title, when the user gave it one;
+/// - document: its original file name without the extension;
 /// - link list: its first link's name, else its host.
 ///
 /// With no title anywhere: "Image note" for a note with images, else "Untitled note". New
@@ -29,6 +30,8 @@ public static class NoteTitlePolicy
         Register<TextNoteBlock>(TextTitle);
         Register<FormulaNoteBlock>(formula => NoteTitleGenerator.FromText(formula.Source));
         Register<ImageNoteBlock>(image => NoteTitleGenerator.FromLine(image.Title));
+        // N9: a document's original name without its extension ("Discrete Probability.pdf" → "Discrete Probability").
+        Register<DocumentNoteBlock>(document => NoteTitleGenerator.FromLine(System.IO.Path.GetFileNameWithoutExtension(document.FileName)));
         Register<LinkListNoteBlock>(LinkTitle);
     }
 
