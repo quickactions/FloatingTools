@@ -26,6 +26,11 @@ public sealed record NoteTextDefaults(string FontFamily, double Points, NotePara
     /// <summary>The default size as the editor draws it.</summary>
     public double Dips => Points * NoteFontSizes.DipsPerPoint;
 
+    /// <summary>The default font with the built-in Notes font behind it (a missing font falls back).</summary>
+    public System.Windows.Media.FontFamily CreateFontFamily() => IsBuiltInFontFamily
+        ? new System.Windows.Media.FontFamily(BuiltInFontFamily)
+        : new System.Windows.Media.FontFamily($"{FontFamily}, {BuiltInFontFamily}");
+
     /// <summary>
     /// Safe values: a font name Notes accepts (else the built-in font), a finite size clamped
     /// to 6–72 pt in quarter points (else the built-in size), a known alignment (else Auto).
@@ -83,7 +88,5 @@ public sealed class NotesTextDefaults : INotifyPropertyChanged
 
     private void Raise(string property) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
 
-    private static FontFamily Family(NoteTextDefaults defaults) => defaults.IsBuiltInFontFamily
-        ? new FontFamily(NoteTextDefaults.BuiltInFontFamily)
-        : new FontFamily($"{defaults.FontFamily}, {NoteTextDefaults.BuiltInFontFamily}");
+    private static FontFamily Family(NoteTextDefaults defaults) => defaults.CreateFontFamily();
 }

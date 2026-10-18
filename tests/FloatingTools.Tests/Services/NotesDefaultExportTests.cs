@@ -5,7 +5,6 @@ using DocumentFormat.OpenXml.Validation;
 using FloatingTools.App.Models;
 using FloatingTools.App.Notes.Formatting;
 using FloatingTools.App.Services;
-using PdfSharp.Pdf.IO;
 using W = DocumentFormat.OpenXml.Wordprocessing;
 
 namespace FloatingTools.Tests.Services;
@@ -83,8 +82,8 @@ public sealed class NotesDefaultExportTests
         var text = string.Join("\n", Enumerable.Range(0, 70).Select(index => $"Line {index} of plain text without formatting."));
         int Pages(NoteTextDefaults defaults)
         {
-            using var document = PdfReader.Open(new MemoryStream(NotePdfExporter.Create(Note(new TextNoteBlock { Text = text }), defaults).Content), PdfDocumentOpenMode.Import);
-            return document.PageCount;
+            using var document = UglyToad.PdfPig.PdfDocument.Open(NotePdfExporter.Create(Note(new TextNoteBlock { Text = text }), defaults).Content);
+            return document.NumberOfPages;
         }
 
         var builtIn = Pages(NoteTextDefaults.BuiltIn);

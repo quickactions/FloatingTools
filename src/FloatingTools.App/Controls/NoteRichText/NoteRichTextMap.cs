@@ -246,7 +246,7 @@ internal sealed class NoteRichTextMap
     }
 
     /// <summary>The block's prose, for direction: formulas never decide it.</summary>
-    public string Prose => string.Concat(Spans.OfType<InlineTextSpan>().Select(span => span.Text));
+    public string Prose => NoteContentPresentation.ProseOf(Spans);
 }
 
 /// <summary>Builds the editor document from saved spans.</summary>
@@ -261,6 +261,15 @@ internal static class NoteRichTextDocumentBuilder
         TextFormatting? formatting = null, Func<string, CharacterStyle, Run>? createRun = null)
     {
         document.Blocks.Clear();
+        foreach (var paragraph in CreateParagraphs(spans, createFormula, formatting, createRun)) document.Blocks.Add(paragraph);
+    }
+
+    /// <summary>The paragraphs <see cref="Load"/> puts in the document: the same content for the PDF export.</summary>
+    public static List<Paragraph> CreateParagraphs(IReadOnlyList<InlineMathSpan> spans,
+        Func<InlineFormulaSpan, InlineUIContainer> createFormula,
+        TextFormatting? formatting = null, Func<string, CharacterStyle, Run>? createRun = null)
+    {
+        var paragraphs = new List<Paragraph>();
         var paragraph = new Paragraph();
         var styled = formatting is { Marks.Count: > 0 } && createRun is not null;
         var unit = 0;
@@ -294,7 +303,7 @@ internal static class NoteRichTextDocumentBuilder
                 var breakLength = text[index] == '\r' && index + 1 < text.Length && text[index + 1] == '\n' ? 2 : 1;
                 if (index > start) AddText(text[start..index], unit + start);
                 paragraph.Tag = text.Substring(index, breakLength);
-                document.Blocks.Add(paragraph);
+                paragraphs.Add(paragraph);
                 paragraph = new Paragraph();
                 index += breakLength - 1;
                 start = index + 1;
@@ -304,7 +313,8 @@ internal static class NoteRichTextDocumentBuilder
             unit += text.Length;
         }
 
-        document.Blocks.Add(paragraph);
+        paragraphs.Add(paragraph);
+        return paragraphs;
     }
 
     /// <summary>Notes text written by a TextBox uses "\r\n"; a block using only "\n" keeps it.</summary>

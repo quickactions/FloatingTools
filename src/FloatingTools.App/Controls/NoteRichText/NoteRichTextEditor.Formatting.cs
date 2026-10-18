@@ -17,7 +17,6 @@ namespace FloatingTools.App.Controls.NoteRichText;
 /// </summary>
 public sealed partial class NoteRichTextEditor
 {
-    private static readonly Brush DefaultLinkBrush = CreateFrozenBrush(Color.FromRgb(0x05, 0x63, 0xC1));
     private readonly Dictionary<string, FontFamily> _families = new(StringComparer.Ordinal);
 
     // Formatting toggled at the caret with nothing selected: what the next text typed there gets.
@@ -137,7 +136,7 @@ public sealed partial class NoteRichTextEditor
 
     // ------------------------------------------------------------------ showing formatting
 
-    private Brush LinkBrush => TryFindResource("NotesPaperLink") as Brush ?? DefaultLinkBrush;
+    private Brush LinkBrush => TryFindResource("NotesPaperLink") as Brush ?? NoteContentPresentation.LinkBrush;
 
     private Run CreateStyledRun(string text, CharacterStyle style)
     {
@@ -146,29 +145,9 @@ public sealed partial class NoteRichTextEditor
         return run;
     }
 
-    private void ApplyStyle(Run run, CharacterStyle style)
-    {
-        if (style.Bold) run.FontWeight = FontWeights.Bold;
-        else run.ClearValue(TextElement.FontWeightProperty);
-        if (style.Italic) run.FontStyle = FontStyles.Italic;
-        else run.ClearValue(TextElement.FontStyleProperty);
-        if (style.Points is { } points) run.FontSize = NoteFontSizes.ToDips(points);
-        else run.ClearValue(TextElement.FontSizeProperty);
-        if (style.Family is { } family) run.FontFamily = FamilyFor(family);
-        else run.ClearValue(TextElement.FontFamilyProperty);
-        if (style.Link is not null)
-        {
-            run.Foreground = LinkBrush;
-            run.TextDecorations = TextDecorations.Underline;
-        }
-        else
-        {
-            run.ClearValue(TextElement.ForegroundProperty);
-            run.ClearValue(Inline.TextDecorationsProperty);
-        }
-
-        run.ClearValue(FrameworkElement.FlowDirectionProperty);
-    }
+    // The look of a character style is NoteContentPresentation's (shared with the PDF export).
+    private void ApplyStyle(Run run, CharacterStyle style) =>
+        NoteContentPresentation.ApplyCharacterStyle(run, style, FamilyFor, LinkBrush);
 
     // What the run looks like (typed text takes whatever Run RichTextBox put it in), compared
     // with what the formatting says it should.
@@ -188,15 +167,8 @@ public sealed partial class NoteRichTextEditor
     {
         var key = name + "\u001F" + FontFamily.Source;
         if (!_families.TryGetValue(key, out var family))
-            _families[key] = family = new FontFamily($"{name}, {FontFamily.Source}");
+            _families[key] = family = NoteContentPresentation.FamilyWithFallback(name, FontFamily);
         return family;
-    }
-
-    private static Brush CreateFrozenBrush(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
     }
 
     /// <summary>Makes every paragraph show the formatting (after a font change or a composition).</summary>

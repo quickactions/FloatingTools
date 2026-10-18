@@ -43,7 +43,8 @@ is noted here rather than asserted as certain.
 
 ## PDFsharp-WPF 6.2.4
 
-FloatingTools uses `PDFsharp-WPF` to generate local PDF output.
+FloatingTools uses `PDFsharp-WPF` to generate the local Saved Words PDF
+export. (Notes PDF export is written with SkiaSharp, below.)
 
 - Project: https://github.com/empira/PDFsharp
 - NuGet: https://www.nuget.org/packages/PDFsharp-WPF/6.2.4
@@ -101,8 +102,10 @@ verbatim at `licenses/OnnxRuntime-THIRD-PARTY-NOTICES.txt`.
 
 ## SkiaSharp 3.119.1
 
-RapidOcrNet uses `SkiaSharp` and `SkiaSharp.NativeAssets.Win32` for bitmap
-decoding and image processing.
+FloatingTools uses `SkiaSharp` and `SkiaSharp.NativeAssets.Win32` directly to
+write exported Notes PDFs (text in embedded font subsets, vector graphics,
+images and links). RapidOcrNet also uses them for bitmap decoding and image
+processing.
 
 - Project: https://github.com/mono/SkiaSharp
 - NuGet: https://www.nuget.org/packages/SkiaSharp/3.119.1

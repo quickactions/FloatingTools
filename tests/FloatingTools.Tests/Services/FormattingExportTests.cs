@@ -93,33 +93,7 @@ public sealed class FormattingExportTests
         Assert.Empty(document.MainDocumentPart.HyperlinkRelationships);
     }
 
-    // ------------------------------------------------------------------ PDF
-
-    [Fact]
-    public void Pdf_LinesShowTheFormatting_AndAlignedLinesUseTheFullWidth() => RunInSta(() =>
-    {
-        var paragraphs = FormattedTextExport.Paragraphs(EveryKind());
-        var first = NotePdfTextLayout.CreateTextBlock(paragraphs[0], FlowDirection.LeftToRight, new Typeface("Segoe UI"), 14.6);
-        Run Run(string text) => first.Inlines.OfType<Run>().Single(run => run.Text == text);
-
-        Assert.Equal(FontWeights.Bold, Run("Bold").FontWeight);
-        Assert.Equal(FontStyles.Italic, Run("Ital").FontStyle);
-        Assert.Equal(20 * 96d / 72d, Run("Big").FontSize, 3);
-        Assert.Equal("Georgia, Segoe UI", Run("Serif").FontFamily.Source);
-        Assert.Equal(TextDecorations.Underline, Run("Link").TextDecorations);
-        Assert.Equal(TextAlignment.Left, first.TextAlignment);
-        Assert.Equal(TextAlignment.Center,
-            NotePdfTextLayout.CreateTextBlock(paragraphs[1], FlowDirection.LeftToRight, new Typeface("Segoe UI"), 14.6).TextAlignment);
-
-        using var layout = NotePdfTextLayout.Create("English", paragraphs, 500, new Typeface("Segoe UI"), 14.6);
-        Assert.True(layout.Lines[0].Width < 500);           // Auto: the text's own width, at the start edge
-        Assert.Equal(500, layout.Lines[1].Width, 3);        // explicitly aligned: across the whole width
-        Assert.Equal(0, layout.Lines[1].X, 3);
-
-        var pdf = NotePdfExporter.Create(Note(EveryKind()));
-        Assert.True(pdf.Content.Length > 1000);
-        return 0;
-    });
+    // PDF formatting (bold, italic, size, family, alignment, links) is covered in Pdf/NotePdfFormattingTests.
 
     // ------------------------------------------------------------------ Markdown
 

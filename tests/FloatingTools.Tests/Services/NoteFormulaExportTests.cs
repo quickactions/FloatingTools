@@ -6,8 +6,6 @@ using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Validation;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
-using PdfSharp.Pdf;
-using PdfSharp.Pdf.IO;
 using DW = DocumentFormat.OpenXml.Drawing.Wordprocessing;
 using W = DocumentFormat.OpenXml.Wordprocessing;
 
@@ -92,18 +90,7 @@ public sealed class NoteFormulaExportTests
             Assert.Equal("Consolas", paragraph.Descendants<W.RunFonts>().Single().Ascii!.Value);
         });
 
-    [Fact]
-    public void Pdf_DrawsTheFormulaAndKeepsUnrenderableSourceReadable() => WpfTestApplication.Run(() =>
-    {
-        var withoutFormula = ImageCount(Note(new TextNoteBlock { Text = "Before" }));
-        var rendered = ImageCount(Note(new TextNoteBlock { Text = "Before" }, new FormulaNoteBlock { Source = Fraction }));
-        var fallback = ImageCount(Note(new TextNoteBlock { Text = "Before" }, new FormulaNoteBlock { Source = Broken }));
-        var empty = ImageCount(Note(new TextNoteBlock { Text = "Before" }, new FormulaNoteBlock()));
-
-        Assert.Equal(withoutFormula + 1, rendered);
-        Assert.Equal(withoutFormula + 1, fallback);
-        Assert.Equal(withoutFormula, empty);
-    });
+    // PDF formula blocks (vector geometry, readable fallback, empty) are covered in Pdf/NotePdfFormulaTests.
 
     [Fact]
     public void Exports_NeverPersistDerivedFormulaData() => WpfTestApplication.Run(() =>
@@ -118,14 +105,6 @@ public sealed class NoteFormulaExportTests
         Assert.Equal("latex", formula.Syntax);
         Assert.Single(note.Blocks.OfType<FormulaNoteBlock>());
     });
-
-    private static int ImageCount(NoteDocument note)
-    {
-        var result = NotePdfExporter.Create(note);
-        using var document = PdfReader.Open(new MemoryStream(result.Content), PdfDocumentOpenMode.Import);
-        return document.Pages.Cast<PdfPage>().Sum(page =>
-            page.Elements.GetDictionary("/Resources")?.Elements.GetDictionary("/XObject")?.Elements.Count ?? 0);
-    }
 
     private static NoteDocument Note(params NoteBlock[] blocks) => new()
     {

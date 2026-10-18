@@ -400,7 +400,7 @@ public sealed partial class NoteRichTextEditor : RichTextBox, INoteTextEditor
             element = new InlineFormulaElement(formula.Latex, formula.Input, FormulaFontSize);
         }
 
-        return new InlineUIContainer(element) { BaselineAlignment = BaselineAlignment.Baseline };
+        return NoteContentPresentation.WrapFormula(element);
     }
 
     protected override void OnTextChanged(TextChangedEventArgs e)
@@ -457,11 +457,8 @@ public sealed partial class NoteRichTextEditor : RichTextBox, INoteTextEditor
     {
         var resolution = TextDirectionResolver.Resolve(Map.Prose);
         var rightToLeft = resolution.Direction == TextDirection.RightToLeft;
-        SetCurrentValue(FlowDirectionProperty, rightToLeft ? FlowDirection.RightToLeft : FlowDirection.LeftToRight);
-        // Notes' alignment is physical (TextBox: Right is the right edge). A FlowDocument's is
-        // relative to its flow direction (Left is the side lines start on), so convert it.
-        var physicalRight = resolution.Alignment == TextDirectionAlignment.Right;
-        Document.TextAlignment = physicalRight == rightToLeft ? TextAlignment.Left : TextAlignment.Right;
+        SetCurrentValue(FlowDirectionProperty, NoteContentPresentation.FlowDirectionOf(resolution));
+        Document.TextAlignment = NoteContentPresentation.BlockAlignment(resolution);
         ClearLocalDirections();
         ApplyParagraphAlignment(rightToLeft);
     }
@@ -522,14 +519,7 @@ public sealed partial class NoteRichTextEditor : RichTextBox, INoteTextEditor
         var fallback = DefaultParagraphAlignment;
         foreach (var paragraph in Document.Blocks.OfType<Paragraph>())
         {
-            var own = _formatting.AlignmentOf(index++);
-            TextAlignment? desired = (own == NoteParagraphAlignment.Auto ? fallback : own) switch
-            {
-                NoteParagraphAlignment.Left => rightToLeft ? TextAlignment.Right : TextAlignment.Left,
-                NoteParagraphAlignment.Right => rightToLeft ? TextAlignment.Left : TextAlignment.Right,
-                NoteParagraphAlignment.Center => TextAlignment.Center,
-                _ => null
-            };
+            var desired = NoteContentPresentation.ParagraphAlignment(_formatting.AlignmentOf(index++), fallback, rightToLeft);
             var current = paragraph.ReadLocalValue(Block.TextAlignmentProperty);
             var matches = desired is { } value ? current is TextAlignment set && set == value : current == DependencyProperty.UnsetValue;
             if (!matches) (changes ??= []).Add((paragraph, desired));
@@ -719,8 +709,7 @@ public sealed partial class NoteRichTextEditor : RichTextBox, INoteTextEditor
                 if (span is InlineFormulaSpan formula)
                 {
                     var inserted = new InlineUIContainer(new InlineFormulaElement(formula.Latex, formula.Input, FormulaFontSize),
-                        position.GetInsertionPosition(LogicalDirection.Forward)) { BaselineAlignment = BaselineAlignment.Baseline };
-                    position = inserted.ElementEnd;
+                        position.GetInsertionPosition(LogicalDirection.Forward)) { BaselineAlignment = BaselineAlignment.Baseline };                    position = inserted.ElementEnd;
                     continue;
                 }
 

@@ -49,7 +49,7 @@ public sealed class WindowsNoteExportService : INoteExportService
                 NoteExportFormat.Markdown => NoteMarkdownExporter.Create(note, stem),
                 _ => throw new ArgumentOutOfRangeException(nameof(format), format, null)
             };
-            await File.WriteAllBytesAsync(dialog.FileName, result.Content, cancellationToken);
+            await AtomicFile.WriteAllBytesAsync(dialog.FileName, result.Content, cancellationToken);
             if (result.HasMissingOrUnreadableImages)
             {
                 MessageBox.Show(

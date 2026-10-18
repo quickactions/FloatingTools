@@ -13,7 +13,7 @@ using DocumentFormat.OpenXml.Validation;
 using FloatingTools.App.Controls;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
-using PdfSharp.Pdf.IO;
+using FloatingTools.Tests.Services.Pdf;
 using W = DocumentFormat.OpenXml.Wordprocessing;
 
 namespace FloatingTools.Tests.Services;
@@ -35,10 +35,9 @@ public sealed class NoteExportTests : IDisposable
         var result = RunInSta(() => NotePdfExporter.Create(note));
 
         Assert.False(result.HasMissingOrUnreadableImages);
-        using var stream = new MemoryStream(result.Content);
-        using var document = PdfReader.Open(stream, PdfDocumentOpenMode.Import);
-        Assert.NotEmpty(document.Pages);
-        Assert.Equal("Export note", document.Info.Title);
+        using var document = PdfTestSupport.Open(result);
+        Assert.True(document.NumberOfPages >= 1);
+        Assert.Equal("Export note", document.Information.Title);
         Assert.Equal(before, Snapshot(note));
     }
 
@@ -69,9 +68,9 @@ public sealed class NoteExportTests : IDisposable
         var result = RunInSta(() => NotePdfExporter.Create(note));
 
         Assert.False(result.HasMissingOrUnreadableImages);
-        using var stream = new MemoryStream(result.Content);
-        using var document = PdfReader.Open(stream, PdfDocumentOpenMode.Import);
-        Assert.True(document.Pages.Count > 1);
+        using var document = PdfTestSupport.Open(result);
+        Assert.True(document.NumberOfPages > 1);
+        Assert.Single(PdfTestSupport.Pages(document).SelectMany(page => page.GetImages()));
     }
 
     [Fact]
@@ -113,170 +112,6 @@ public sealed class NoteExportTests : IDisposable
             ParagraphDirectionResolver.ResolveAlignment("English text on another block"));
     }
 
-    [Fact]
-    public void Pdf_TextLayoutPlacesHebrewLinesAgainstTheRightEdgeAndEnglishLinesAtTheLeftEdge()
-    {
-        RunInSta(() =>
-        {
-            const double availableWidth = 480;
-            using var hebrewLayout = NotePdfTextLayout.Create(
-                "אני כותבת טקסט בעברית\nעוד שורה בעברית",
-                availableWidth,
-                new System.Windows.Media.Typeface("Segoe UI"),
-                14);
-            using var englishLayout = NotePdfTextLayout.Create(
-                "English text on another block",
-                availableWidth,
-                new System.Windows.Media.Typeface("Segoe UI"),
-                14);
-
-            Assert.NotEmpty(hebrewLayout.Lines);
-            Assert.All(hebrewLayout.Lines, line =>
-            {
-                Assert.True(line.X > 0);
-                Assert.Equal(availableWidth, line.Right, precision: 6);
-            });
-            Assert.NotEmpty(englishLayout.Lines);
-            Assert.All(englishLayout.Lines, line => Assert.Equal(0, line.X, precision: 6));
-            return true;
-        });
-    }
-
-    [Theory]
-    [InlineData("זהו טקסט עברי ארוך שמכיל מילים רבות כדי שיישבר לכמה שורות בחלון הייצוא ונוכל לבדוק את מיקום השורה האחרונה בתוך הרוחב הזמין", true)]
-    [InlineData("זהו טקסט עברי עם Firefox ועם 123 מספרים וגם כתובת https://example.com כדי ליצור שורות עטופות ולבדוק את המיקום שלהן", true)]
-    [InlineData("This English sentence contains enough words to wrap across several lines in the export width and to check where the final line lands", false)]
-    public void Pdf_WrappedTextInkStaysOnTheEditorsPhysicalSide(string text, bool rtl)
-    {
-        RunInSta(() =>
-        {
-            const int width = 320;
-            using var layout = NotePdfTextLayout.Create(text, width, new Typeface("Segoe UI"), 20);
-            var bitmap = new RenderTargetBitmap(width, (int)Math.Ceiling(layout.Height) + 2,
-                96, 96, PixelFormats.Pbgra32);
-            layout.RenderTo(bitmap);
-
-            var lines = InkLineBounds(bitmap);
-            Assert.True(lines.Count >= 2);
-            var shortLines = lines.Where(line => line.Width < width - 20).ToList();
-            Assert.NotEmpty(shortLines);
-            Assert.All(shortLines, line =>
-            {
-                var physicalGutter = rtl ? width - line.X - line.Width : line.X;
-                Assert.InRange(physicalGutter, 0, 4);
-            });
-            return true;
-        });
-    }
-    [Theory]
-    [InlineData("English heading and readable body", false)]
-    [InlineData("https://example.com/path?q=word", false)]
-    [InlineData("שלום עולם בעברית", true)]
-    [InlineData("שלום Firefox 123, עולם!", true)]
-    public void Pdf_TextRasterPreservesSourceGlyphProportions(string text, bool rtl)
-    {
-        RunInSta(() =>
-        {
-            const double width = 480;
-            const double fontSize = 16;
-            var typeface = new Typeface("Segoe UI");
-            using var layout = NotePdfTextLayout.Create(text, width, typeface, fontSize);
-            var actual = new RenderTargetBitmap(
-                (int)width, (int)Math.Ceiling(layout.Height) + 4,
-                96, 96, PixelFormats.Pbgra32);
-            layout.RenderTo(actual);
-
-            var source = new TextBlock
-            {
-                TextWrapping = TextWrapping.Wrap,
-                FlowDirection = rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
-                TextAlignment = rtl ? TextAlignment.Right : TextAlignment.Left,
-                FontFamily = typeface.FontFamily,
-                FontSize = fontSize,
-                Foreground = Brushes.Black,
-                Language = XmlLanguage.GetLanguage(rtl ? "he-IL" : "en-US")
-            };
-            source.Inlines.Add(new Run(text));
-            source.Measure(new Size(width, double.PositiveInfinity));
-            source.Arrange(new Rect(0, 0, source.DesiredSize.Width,
-                Math.Max(source.DesiredSize.Height, fontSize * 1.35)));
-            var expected = new RenderTargetBitmap(
-                (int)width, actual.PixelHeight, 96, 96, PixelFormats.Pbgra32);
-            expected.Render(source);
-
-            var sourceBounds = InkBounds(expected);
-            var pdfSourceBounds = InkBounds(actual);
-            Assert.InRange((double)pdfSourceBounds.Width / sourceBounds.Width, 0.95, 1.05);
-            Assert.InRange((double)pdfSourceBounds.Height / sourceBounds.Height, 0.95, 1.05);
-            return true;
-        });
-    }
-
-    private static Int32Rect InkBounds(BitmapSource bitmap)
-    {
-        var stride = bitmap.PixelWidth * 4;
-        var pixels = new byte[stride * bitmap.PixelHeight];
-        bitmap.CopyPixels(pixels, stride, 0);
-        var left = bitmap.PixelWidth;
-        var right = -1;
-        var top = bitmap.PixelHeight;
-        var bottom = -1;
-        for (var y = 0; y < bitmap.PixelHeight; y++)
-        for (var x = 0; x < bitmap.PixelWidth; x++)
-        {
-            if (pixels[y * stride + x * 4 + 3] == 0) continue;
-            left = Math.Min(left, x);
-            right = Math.Max(right, x);
-            top = Math.Min(top, y);
-            bottom = Math.Max(bottom, y);
-        }
-        Assert.True(right >= left && bottom >= top);
-        return new Int32Rect(left, top, right - left + 1, bottom - top + 1);
-    }
-
-    private static IReadOnlyList<Int32Rect> InkLineBounds(BitmapSource bitmap)
-    {
-        var stride = bitmap.PixelWidth * 4;
-        var pixels = new byte[stride * bitmap.PixelHeight];
-        bitmap.CopyPixels(pixels, stride, 0);
-        var lines = new List<Int32Rect>();
-        var top = -1;
-        var lastInkRow = -1;
-        var left = bitmap.PixelWidth;
-        var right = -1;
-        for (var y = 0; y < bitmap.PixelHeight; y++)
-        {
-            var rowLeft = bitmap.PixelWidth;
-            var rowRight = -1;
-            for (var x = 0; x < bitmap.PixelWidth; x++)
-            {
-                if (pixels[y * stride + x * 4 + 3] <= 64) continue;
-                rowLeft = Math.Min(rowLeft, x);
-                rowRight = Math.Max(rowRight, x);
-            }
-
-            if (rowRight < 0) continue;
-            if (top >= 0 && y - lastInkRow > 3)
-            {
-                lines.Add(new Int32Rect(left, top, right - left + 1, lastInkRow - top + 1));
-                top = -1;
-                left = bitmap.PixelWidth;
-                right = -1;
-            }
-
-            if (top < 0) top = y;
-            lastInkRow = y;
-            left = Math.Min(left, rowLeft);
-            right = Math.Max(right, rowRight);
-        }
-
-        if (top >= 0)
-        {
-            lines.Add(new Int32Rect(left, top, right - left + 1, lastInkRow - top + 1));
-        }
-
-        return lines;
-    }
     [Fact]
     public void Word_CreatesValidOpenXmlWithOrderedPlainTextImageAndRtl()
     {
@@ -531,51 +366,6 @@ public sealed class NoteExportTests : IDisposable
         Assert.Equal(3, paragraphs.Count);
         Assert.All(paragraphs.Take(2), paragraph => AssertBodyParagraphMatchesValidatedDirection(paragraph, isRtl: true));
         AssertBodyParagraphMatchesValidatedDirection(paragraphs[2], isRtl: false);
-    }
-
-    [Theory]
-    [InlineData("׳ Hello שלום\nAnother line", false)]
-    [InlineData("é שלום Firefox\nEnglish continuation", true)]
-    [InlineData("שלום Firefox 123\nhttps://example.com", true)]
-    [InlineData("English שלום\nעברית", false)]
-    [InlineData("שלום ראשון\n\nEnglish third", true)]
-    public void Pdf_TextBlockLinesMatchEditorDirection(string text, bool expectedRtl)
-    {
-        RunInSta(() =>
-        {
-            const double width = 480;
-            var editor = new NoteDirectionalTextBox { Text = text };
-            Assert.Equal(expectedRtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
-                editor.FlowDirection);
-            using var layout = NotePdfTextLayout.Create(text, width, new Typeface("Segoe UI"), 14);
-            Assert.Equal(text.Split('\n').Length, layout.Lines.Count);
-            Assert.All(layout.Lines, line =>
-            {
-                Assert.True(line.Width < width);
-                if (editor.TextAlignment == TextAlignment.Right)
-                {
-                    Assert.Equal(width, line.Right, precision: 6);
-                }
-                else
-                {
-                    Assert.Equal(0, line.X, precision: 6);
-                }
-            });
-            return true;
-        });
-    }
-
-    [Fact]
-    public void Pdf_ImagePositionIsCenteredInsideContentArea()
-    {
-        const double contentWidth = 500;
-        const double imageWidth = 160;
-        var x = NotePdfExporter.CenterImageX(contentWidth, imageWidth);
-
-        Assert.True(x > 0);
-        var leftEdge = NotePdfExporter.CenterImageX(contentWidth, contentWidth);
-        Assert.Equal(contentWidth / 2, x + imageWidth / 2 - leftEdge, 6);
-        Assert.True(x + imageWidth <= leftEdge + contentWidth);
     }
 
     private static void AssertBodyParagraphMatchesValidatedDirection(W.Paragraph paragraph, bool isRtl)
