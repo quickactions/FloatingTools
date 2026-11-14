@@ -684,11 +684,16 @@
                         AutomationProperties.ItemStatus="{Binding StatusText}"
                         AutomationProperties.HelpText="{Binding StatusText}"
                         MouseLeftButtonDown="DocumentBlock_OnMouseLeftButtonDown"
+                        KeyDown="DocumentBlock_OnKeyDown"
                         MouseRightButtonDown="DocumentBlock_OnMouseRightButtonDown"
                         GotKeyboardFocus="DocumentBlock_OnGotKeyboardFocus">
                     <Border.ContextMenu>
                         <ContextMenu Style="{StaticResource NotesContextMenuStyle}"
                                      DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                            <MenuItem Header="Read"
+                                      Style="{StaticResource NotesActionMenuItemStyle}"
+                                      IsEnabled="{Binding IsAvailable}"
+                                      Click="DocumentReadMenuItem_OnClick" />
                             <MenuItem Header="Open externally"
                                       Style="{StaticResource NotesActionMenuItemStyle}"
                                       IsEnabled="{Binding IsAvailable}"
@@ -702,6 +707,7 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <!-- A page with a folded corner, marked with the document's kind. -->
@@ -738,8 +744,21 @@
                                        FontSize="11.5"
                                        Foreground="{StaticResource NotesPaperMutedInk}" />
                         </StackPanel>
-                        <Button x:Name="DocumentOpenButton"
+                        <!-- N11: read it here, in the internal reader (Enter or a double-click do the same). -->
+                        <Button x:Name="DocumentReadButton"
                                 Grid.Column="2"
+                                Content="Read"
+                                FontWeight="SemiBold"
+                                Style="{StaticResource NotesPaperTextButtonStyle}"
+                                VerticalAlignment="Center"
+                                IsEnabled="{Binding IsAvailable}"
+                                Visibility="{Binding DataContext.CanReadDocuments, RelativeSource={RelativeSource AncestorType={x:Type views:NotesToolView}}, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                AutomationProperties.Name="Read"
+                                AutomationProperties.HelpText="{Binding DisplayName, StringFormat='Reads {0} here, in FloatingTools'}"
+                                ToolTip="Read it here (Enter)"
+                                Click="DocumentReadButton_OnClick" />
+                        <Button x:Name="DocumentOpenButton"
+                                Grid.Column="3"
                                 Content="Open externally"
                                 Style="{StaticResource NotesPaperTextButtonStyle}"
                                 VerticalAlignment="Center"
@@ -1083,6 +1102,28 @@
                     IsEnabled="{Binding CanEdit}"
                     Content="Temporary"
                     ToolTip="Temporary note (Ctrl+Shift+N)" />
+        </Grid>
+
+        <!-- N11: the internal PDF reader. Like the Settings page it takes the note's place below the
+             header (the overview still opens above it); Back returns to the note and its document card. -->
+        <Grid x:Name="NotesReaderPage"
+              Grid.Row="1"
+              Grid.RowSpan="2"
+              Background="{DynamicResource FloatingToolsBrushSurfaceBase}"
+              Panel.ZIndex="4">
+            <Grid.Style>
+                <Style TargetType="{x:Type Grid}">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsReaderPage}" Value="True">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Grid.Style>
+            <views:NotePdfReaderView x:Name="NotesPdfReader"
+                                     DataContext="{Binding ActiveReader}"
+                                     ChromeFlowDirection="{Binding DataContext.UiFlowDirection, ElementName=NotesRoot}" />
         </Grid>
 
         <!-- N7C: the Notes Settings page, the shared settings page of Translation, Quick Chat and

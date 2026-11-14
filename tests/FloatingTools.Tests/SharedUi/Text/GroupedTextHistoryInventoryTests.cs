@@ -36,7 +36,7 @@ public sealed class GroupedTextHistoryInventoryTests
             }
         }
 
-        Assert.Equal(17, grouped); // + the Formula Inspector's source field, the formatting toolbar's link field and font search
+        Assert.Equal(18, grouped); // + the Formula Inspector's source field, the formatting toolbar's link field and font search; N13: the PDF reader's search box
     }
 
     private static bool IsAuthoredTextBox(XElement element) =>

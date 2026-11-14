@@ -1,0 +1,396 @@
+<UserControl x:Class="FloatingTools.App.Views.NotePdfReaderView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:FloatingTools.App.Controls"
+             xmlns:pdf="clr-namespace:FloatingTools.App.Controls.PdfReader"
+             xmlns:converters="clr-namespace:FloatingTools.App.Converters"
+             xmlns:views="clr-namespace:FloatingTools.App.Views"
+             xmlns:textHistory="clr-namespace:FloatingTools.App.SharedUi.Text"
+             Focusable="False"
+             AutomationProperties.Name="PDF reader"
+             PreviewKeyDown="Reader_OnPreviewKeyDown">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+        <converters:NoteTitleDirectionConverter x:Key="NoteTitleDirectionConverter" />
+
+        <Style x:Key="ReaderIconButtonStyle"
+               TargetType="{x:Type Button}"
+               BasedOn="{StaticResource FloatingToolsSharedIconButtonStyle}">
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundMuted}" />
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.4" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="ReaderIconPathStyle" TargetType="{x:Type Path}">
+            <Setter Property="Width" Value="12" />
+            <Setter Property="Height" Value="12" />
+            <Setter Property="Stretch" Value="None" />
+            <Setter Property="StrokeThickness" Value="1.3" />
+            <Setter Property="StrokeStartLineCap" Value="Round" />
+            <Setter Property="StrokeEndLineCap" Value="Round" />
+            <Setter Property="StrokeLineJoin" Value="Round" />
+            <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" />
+        </Style>
+
+        <Style x:Key="ReaderTextButtonStyle"
+               TargetType="{x:Type Button}"
+               BasedOn="{StaticResource FloatingToolsSharedIconButtonStyle}">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="MinWidth" Value="44" />
+            <Setter Property="Padding" Value="6,0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
+        </Style>
+
+        <!-- The thumbs of the reader's horizontal scroll bar (the shared one is vertical only). -->
+        <Style x:Key="ReaderHorizontalThumbStyle" TargetType="{x:Type Thumb}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Thumb}">
+                        <Border x:Name="ThumbSurface"
+                                Height="{StaticResource FloatingToolsSizeScrollThumbWidth}"
+                                VerticalAlignment="Center"
+                                Background="{DynamicResource FloatingToolsBrushScrollThumb}"
+                                CornerRadius="{StaticResource FloatingToolsRadiusScrollThumb}" />
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ThumbSurface" Property="Background" Value="{DynamicResource FloatingToolsBrushScrollThumbHover}" />
+                            </Trigger>
+                            <Trigger Property="IsDragging" Value="True">
+                                <Setter TargetName="ThumbSurface" Property="Background" Value="{DynamicResource FloatingToolsBrushScrollThumbPressed}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ReaderHorizontalScrollBarStyle" TargetType="{x:Type ScrollBar}">
+            <Setter Property="Height" Value="{StaticResource FloatingToolsSizeScrollBarWidth}" />
+            <Setter Property="MinHeight" Value="{StaticResource FloatingToolsSizeScrollBarWidth}" />
+            <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushTransparent}" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ScrollBar}">
+                        <Grid Background="{DynamicResource FloatingToolsBrushTransparent}">
+                            <Track x:Name="PART_Track" Orientation="Horizontal" Focusable="False">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource FloatingToolsSharedScrollTrackButtonStyle}"
+                                                  Command="{x:Static ScrollBar.PageLeftCommand}"
+                                                  CommandTarget="{Binding RelativeSource={RelativeSource AncestorType={x:Type ScrollBar}}}" />
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Style="{StaticResource ReaderHorizontalThumbStyle}" />
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Style="{StaticResource FloatingToolsSharedScrollTrackButtonStyle}"
+                                                  Command="{x:Static ScrollBar.PageRightCommand}"
+                                                  CommandTarget="{Binding RelativeSource={RelativeSource AncestorType={x:Type ScrollBar}}}" />
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Overlay scroll bars both ways (pages scroll sideways when zoomed past the reader's width). -->
+        <Style x:Key="ReaderScrollViewerStyle" TargetType="{x:Type ScrollViewer}">
+            <Setter Property="CanContentScroll" Value="False" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ScrollViewer}">
+                        <Grid ClipToBounds="True">
+                            <ScrollContentPresenter x:Name="PART_ScrollContentPresenter"
+                                                    CanContentScroll="{TemplateBinding CanContentScroll}"
+                                                    Content="{TemplateBinding Content}" />
+                            <ScrollBar x:Name="PART_VerticalScrollBar"
+                                       HorizontalAlignment="Right"
+                                       Panel.ZIndex="1"
+                                       Style="{StaticResource FloatingToolsSharedMinimalScrollBarStyle}"
+                                       Maximum="{TemplateBinding ScrollableHeight}"
+                                       ViewportSize="{TemplateBinding ViewportHeight}"
+                                       Value="{TemplateBinding VerticalOffset}"
+                                       Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}" />
+                            <ScrollBar x:Name="PART_HorizontalScrollBar"
+                                       Orientation="Horizontal"
+                                       VerticalAlignment="Bottom"
+                                       Panel.ZIndex="1"
+                                       Style="{StaticResource ReaderHorizontalScrollBarStyle}"
+                                       Maximum="{TemplateBinding ScrollableWidth}"
+                                       ViewportSize="{TemplateBinding ViewportWidth}"
+                                       Value="{TemplateBinding HorizontalOffset}"
+                                       Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid Background="{DynamicResource FloatingToolsBrushSurfaceBase}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Header: Back, the document's name, the page, zoom, search, Open externally. -->
+        <Grid x:Name="ReaderHeader"
+              Grid.Row="0"
+              Height="38"
+              Margin="6,0,8,0"
+              FlowDirection="{Binding ChromeFlowDirection, RelativeSource={RelativeSource AncestorType={x:Type views:NotePdfReaderView}}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button x:Name="ReaderBackButton"
+                    Grid.Column="0"
+                    Width="30"
+                    Height="30"
+                    Style="{StaticResource ReaderIconButtonStyle}"
+                    Click="BackButton_OnClick"
+                    ToolTip="Back to the note"
+                    AutomationProperties.Name="Back to the note">
+                <Path Style="{StaticResource ReaderIconPathStyle}" Data="M 9,1 L 3,6 L 9,11" />
+            </Button>
+            <TextBlock x:Name="ReaderTitle"
+                       Grid.Column="1"
+                       Margin="4,0,6,0"
+                       Text="{Binding Title}"
+                       ToolTip="{Binding Title}"
+                       FontSize="13"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
+                       TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center"
+                       FlowDirection="{Binding Title, Converter={StaticResource NoteTitleDirectionConverter}}" />
+            <TextBlock x:Name="ReaderPageIndicator"
+                       Grid.Column="2"
+                       Margin="2,0,6,0"
+                       Text="{Binding PageIndicator}"
+                       FontSize="11.5"
+                       Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                       VerticalAlignment="Center"
+                       FlowDirection="LeftToRight"
+                       AutomationProperties.Name="{Binding PageIndicator, StringFormat='Page {0}'}"
+                       Visibility="{Binding IsReady, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            <Button x:Name="ReaderZoomOutButton"
+                    Grid.Column="3"
+                    Style="{StaticResource ReaderIconButtonStyle}"
+                    Command="{Binding ZoomOutCommand}"
+                    IsEnabled="{Binding CanZoomOut}"
+                    ToolTip="Zoom out (Ctrl+Minus)"
+                    AutomationProperties.Name="Zoom out"
+                    Visibility="{Binding IsReady, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Path Style="{StaticResource ReaderIconPathStyle}" Data="M 2,6 L 10,6" />
+            </Button>
+            <Button x:Name="ReaderZoomButton"
+                    Grid.Column="4"
+                    Style="{StaticResource ReaderTextButtonStyle}"
+                    Click="ZoomButton_OnClick"
+                    ToolTip="Zoom: fit width, or a size (Ctrl+wheel or pinch to zoom; Ctrl+0 fits the width)"
+                    AutomationProperties.Name="{Binding ZoomText, StringFormat='Zoom {0}'}"
+                    Visibility="{Binding IsReady, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <TextBlock x:Name="ReaderZoomText" FlowDirection="LeftToRight">
+                    <TextBlock.Style>
+                        <Style TargetType="{x:Type TextBlock}">
+                            <Setter Property="Text" Value="{Binding ZoomText}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsFitWidth}" Value="True">
+                                    <Setter Property="Text" Value="Fit" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <Button.ContextMenu>
+                    <ContextMenu x:Name="ReaderZoomMenu" Style="{StaticResource FloatingToolsSharedContextMenuStyle}">
+                        <MenuItem x:Name="ReaderFitWidthMenuItem" Header="Fit width" IsCheckable="False" Click="FitWidthMenuItem_OnClick" InputGestureText="Ctrl+0" />
+                        <Separator />
+                        <MenuItem Header="50%" Tag="0.5" Click="ZoomMenuItem_OnClick" />
+                        <MenuItem Header="75%" Tag="0.75" Click="ZoomMenuItem_OnClick" />
+                        <MenuItem Header="100%" Tag="1" Click="ZoomMenuItem_OnClick" />
+                        <MenuItem Header="125%" Tag="1.25" Click="ZoomMenuItem_OnClick" />
+                        <MenuItem Header="150%" Tag="1.5" Click="ZoomMenuItem_OnClick" />
+                        <MenuItem Header="200%" Tag="2" Click="ZoomMenuItem_OnClick" />
+                        <MenuItem Header="300%" Tag="3" Click="ZoomMenuItem_OnClick" />
+                        <MenuItem Header="400%" Tag="4" Click="ZoomMenuItem_OnClick" />
+                    </ContextMenu>
+                </Button.ContextMenu>
+            </Button>
+            <Button x:Name="ReaderZoomInButton"
+                    Grid.Column="5"
+                    Style="{StaticResource ReaderIconButtonStyle}"
+                    Command="{Binding ZoomInCommand}"
+                    IsEnabled="{Binding CanZoomIn}"
+                    ToolTip="Zoom in (Ctrl+Plus)"
+                    AutomationProperties.Name="Zoom in"
+                    Visibility="{Binding IsReady, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Path Style="{StaticResource ReaderIconPathStyle}" Data="M 2,6 L 10,6 M 6,2 L 6,10" />
+            </Button>
+            <Button x:Name="ReaderSearchButton"
+                    Grid.Column="6"
+                    Style="{StaticResource ReaderIconButtonStyle}"
+                    Command="{Binding OpenSearchCommand}"
+                    ToolTip="Search in this PDF (Ctrl+F)"
+                    AutomationProperties.Name="Search in this PDF"
+                    Visibility="{Binding IsReady, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Path Style="{StaticResource ReaderIconPathStyle}" Data="M 7.4,7.4 L 11,11 M 8.5,4.8 A 3.7,3.7 0 1 1 1.1,4.8 A 3.7,3.7 0 1 1 8.5,4.8 Z" />
+            </Button>
+            <Button x:Name="ReaderOpenExternallyButton"
+                    Grid.Column="7"
+                    Style="{StaticResource ReaderIconButtonStyle}"
+                    Command="{Binding OpenExternallyCommand}"
+                    IsEnabled="{Binding CanOpenExternally}"
+                    ToolTip="Open externally, in your default PDF app"
+                    AutomationProperties.Name="Open externally">
+                <Path Style="{StaticResource ReaderIconPathStyle}" Data="M 5,2 L 2,2 L 2,10 L 10,10 L 10,7 M 7,1.5 L 10.5,1.5 L 10.5,5 M 10.5,1.5 L 5.5,6.5" />
+            </Button>
+        </Grid>
+
+        <!-- Search: query, result, previous and next, close. -->
+        <Grid x:Name="ReaderSearchBar"
+              Grid.Row="1"
+              Margin="8,0,8,6"
+              Visibility="{Binding IsSearchOpen, Converter={StaticResource BooleanToVisibilityConverter}}"
+              FlowDirection="{Binding FlowDirection, ElementName=ReaderHeader}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <controls:NoteDirectionalTextBox x:Name="ReaderSearchTextBox"
+                                             textHistory:GroupedTextHistory.IsEnabled="True"
+                                             Grid.Column="0"
+                                             Style="{StaticResource FloatingToolsSearchTextBoxStyle}"
+                                             controls:TextBoxWatermark.Text="Search in this PDF"
+                                             Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                                             AutomationProperties.Name="Search in this PDF"
+                                             PreviewKeyDown="SearchTextBox_OnPreviewKeyDown" />
+            <TextBlock x:Name="ReaderSearchStatus"
+                       Grid.Column="1"
+                       Margin="8,0,4,0"
+                       MinWidth="40"
+                       Text="{Binding SearchStatus}"
+                       FontSize="11.5"
+                       Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                       VerticalAlignment="Center"
+                       AutomationProperties.LiveSetting="Polite" />
+            <Button x:Name="ReaderPreviousMatchButton"
+                    Grid.Column="2"
+                    Style="{StaticResource ReaderIconButtonStyle}"
+                    Command="{Binding FindPreviousCommand}"
+                    IsEnabled="{Binding HasMatches}"
+                    ToolTip="Previous result (Shift+Enter)"
+                    AutomationProperties.Name="Previous result">
+                <Path Style="{StaticResource ReaderIconPathStyle}" Data="M 1.5,8 L 6,3.5 L 10.5,8" />
+            </Button>
+            <Button x:Name="ReaderNextMatchButton"
+                    Grid.Column="3"
+                    Style="{StaticResource ReaderIconButtonStyle}"
+                    Command="{Binding FindNextCommand}"
+                    IsEnabled="{Binding HasMatches}"
+                    ToolTip="Next result (Enter)"
+                    AutomationProperties.Name="Next result">
+                <Path Style="{StaticResource ReaderIconPathStyle}" Data="M 1.5,4 L 6,8.5 L 10.5,4" />
+            </Button>
+            <Button x:Name="ReaderCloseSearchButton"
+                    Grid.Column="4"
+                    Style="{StaticResource ReaderIconButtonStyle}"
+                    Click="CloseSearchButton_OnClick"
+                    ToolTip="Close search (Esc)"
+                    AutomationProperties.Name="Close search">
+                <Path Style="{StaticResource ReaderIconPathStyle}" Data="M 2.5,2.5 L 9.5,9.5 M 9.5,2.5 L 2.5,9.5" />
+            </Button>
+        </Grid>
+
+        <!-- The pages. They always read left to right, whatever the interface direction. -->
+        <Grid Grid.Row="2" FlowDirection="LeftToRight">
+            <ScrollViewer x:Name="ReaderScrollViewer"
+                          Style="{StaticResource ReaderScrollViewerStyle}"
+                          controls:SmoothWheelScrollBehavior.IsEnabled="True"
+                          controls:SmoothWheelScrollBehavior.DetentPixels="48"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Auto"
+                          ScrollChanged="ReaderScrollViewer_OnScrollChanged"
+                          SizeChanged="ReaderScrollViewer_OnSizeChanged"
+                          PreviewMouseWheel="ReaderScrollViewer_OnPreviewMouseWheel"
+                          AutomationProperties.Name="Pages">
+                <pdf:PdfPagesSurface x:Name="ReaderPages"
+                                     HorizontalAlignment="Left"
+                                     VerticalAlignment="Top"
+                                     AutomationProperties.Name="{Binding Title, StringFormat='Pages of {0}'}">
+                    <pdf:PdfPagesSurface.ContextMenu>
+                        <ContextMenu x:Name="ReaderPagesMenu"
+                                     Style="{StaticResource FloatingToolsSharedContextMenuStyle}"
+                                     Opened="PagesMenu_OnOpened">
+                            <MenuItem x:Name="ReaderCopyMenuItem" Header="Copy" InputGestureText="Ctrl+C" Click="CopyMenuItem_OnClick" />
+                            <Separator />
+                            <MenuItem Header="Search in this PDF…" InputGestureText="Ctrl+F" Click="SearchMenuItem_OnClick" />
+                        </ContextMenu>
+                    </pdf:PdfPagesSurface.ContextMenu>
+                </pdf:PdfPagesSurface>
+            </ScrollViewer>
+
+            <TextBlock x:Name="ReaderLoadingText"
+                       Text="Opening…"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Top"
+                       Margin="0,40,0,0"
+                       FontSize="12"
+                       Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                       Visibility="{Binding IsLoading, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
+            <StackPanel x:Name="ReaderFailurePanel"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Top"
+                        Margin="20,36,20,0"
+                        MaxWidth="320"
+                        Visibility="{Binding IsFailed, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <TextBlock x:Name="ReaderFailureTitle"
+                           Text="{Binding FailureTitle}"
+                           FontSize="13.5"
+                           FontWeight="SemiBold"
+                           TextAlignment="Center"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
+                <TextBlock x:Name="ReaderFailureDetail"
+                           Margin="0,6,0,12"
+                           Text="{Binding FailureDetail}"
+                           FontSize="12"
+                           TextAlignment="Center"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                    <Button x:Name="ReaderFailureOpenExternallyButton"
+                            Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                            Margin="0,0,8,0"
+                            Content="Open externally"
+                            Command="{Binding OpenExternallyCommand}"
+                            Visibility="{Binding CanOpenExternally, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    <Button x:Name="ReaderFailureBackButton"
+                            Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                            Content="Back to the note"
+                            Click="BackButton_OnClick" />
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+    </Grid>
+</UserControl>

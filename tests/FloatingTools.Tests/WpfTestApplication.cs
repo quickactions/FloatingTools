@@ -14,10 +14,41 @@ internal static class WpfTestApplication
 {
     private static readonly Lazy<Dispatcher> AppDispatcher = new(CreateDispatcher);
 
+    // Test collections run in parallel, but they all share this one dispatcher. Without a gate,
+    // a test that pumps (Drain, a DispatcherFrame) runs other tests' whole actions inside its
+    // own: their Keyboard.ClearFocus, theme swap or windows land in the middle of it (a focused
+    // editor lost keyboard focus while hundreds of render tests ran). One action at a time.
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+    private static readonly TimeSpan GateTimeout = TimeSpan.FromMinutes(5);
+
     public static void Run(Action action, TimeSpan? timeout = null)
     {
         ArgumentNullException.ThrowIfNull(action);
-        var operation = AppDispatcher.Value.InvokeAsync(() =>
+        if (!Gate.Wait(GateTimeout))
+            throw new TimeoutException("Another test kept the shared WPF test dispatcher busy.");
+        DispatcherOperation operation;
+        try
+        {
+            operation = Invoke(action);
+        }
+        catch
+        {
+            Gate.Release();
+            throw;
+        }
+
+        // Released when the action has really finished, even after this caller timed out.
+        operation.Task.ContinueWith(_ => Gate.Release(), TaskScheduler.Default);
+        if (!operation.Task.Wait(timeout ?? TimeSpan.FromSeconds(20)))
+        {
+            throw new TimeoutException("The shared WPF test dispatcher did not complete in time.");
+        }
+
+        operation.Task.GetAwaiter().GetResult();
+    }
+
+    private static DispatcherOperation Invoke(Action action) =>
+        AppDispatcher.Value.InvokeAsync(() =>
         {
             // Keyboard focus is dispatcher-wide and can outlive an individual
             // test window. Keep each resource-backed WPF invocation isolated.
@@ -29,13 +60,6 @@ internal static class WpfTestApplication
                 CloseLeftOverPopups();
             }
         });
-        if (!operation.Task.Wait(timeout ?? TimeSpan.FromSeconds(20)))
-        {
-            throw new TimeoutException("The shared WPF test dispatcher did not complete in time.");
-        }
-
-        operation.Task.GetAwaiter().GetResult();
-    }
 
     // A test that closes its window while a dropdown (or any popup) is still open leaves the
     // popup's own window behind, open and on screen (WPF moves it onto a monitor), for the rest

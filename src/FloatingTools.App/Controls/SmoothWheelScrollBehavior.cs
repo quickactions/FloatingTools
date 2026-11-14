@@ -25,6 +25,24 @@ public static class SmoothWheelScrollBehavior
     public static void SetIsEnabled(DependencyObject element, bool value) =>
         element.SetValue(IsEnabledProperty, value);
 
+    /// <summary>
+    /// How far one wheel notch scrolls this viewer (DIPs); a single event moves at most twice
+    /// that. The panel's default is <see cref="PixelsPerWheelDetent"/>; the PDF reader reads
+    /// whole pages and uses a longer step.
+    /// </summary>
+    public static readonly DependencyProperty DetentPixelsProperty =
+        DependencyProperty.RegisterAttached(
+            "DetentPixels",
+            typeof(double),
+            typeof(SmoothWheelScrollBehavior),
+            new PropertyMetadata(PixelsPerWheelDetent));
+
+    public static void SetDetentPixels(DependencyObject element, double value) =>
+        element.SetValue(DetentPixelsProperty, value);
+
+    public static double GetDetentPixels(DependencyObject element) =>
+        (double)element.GetValue(DetentPixelsProperty);
+
     public static bool GetIsEnabled(DependencyObject element) =>
         (bool)element.GetValue(IsEnabledProperty);
 
@@ -42,14 +60,16 @@ public static class SmoothWheelScrollBehavior
         state.MoveTo(viewer.ScrollableHeight, isProgrammatic: true);
     }
 
-    public static double NormalizeDelta(int wheelDelta)
+    public static double NormalizeDelta(int wheelDelta) => NormalizeDelta(wheelDelta, PixelsPerWheelDetent);
+
+    public static double NormalizeDelta(int wheelDelta, double detentPixels)
     {
         var pixels = wheelDelta / (double)Mouse.MouseWheelDeltaForOneLine
-            * PixelsPerWheelDetent;
+            * detentPixels;
         return Math.Clamp(
             pixels,
-            -MaximumPixelsPerEvent,
-            MaximumPixelsPerEvent);
+            -detentPixels * (MaximumPixelsPerEvent / PixelsPerWheelDetent),
+            detentPixels * (MaximumPixelsPerEvent / PixelsPerWheelDetent));
     }
 
     public static double CalculateTargetOffset(
@@ -119,7 +139,7 @@ public static class SmoothWheelScrollBehavior
         }
 
         var state = States.GetValue(viewer, static value => new ScrollState(value));
-        var movement = NormalizeDelta(e.Delta);
+        var movement = NormalizeDelta(e.Delta, GetDetentPixels(viewer));
         var targetOffset = CalculateTargetOffset(
             state.IsActive ? state.TargetOffset : viewer.VerticalOffset,
             movement,

@@ -2027,6 +2027,10 @@ public sealed partial class PanelVisibilityRuntimeTests
         QuickChatViewModel quickChat,
         CalendarToolViewModel calendar) : IDisposable
     {
+        /// <summary>A Notes view model for the next fixtures this thread creates (null: an empty one).</summary>
+        [ThreadStatic]
+        public static Func<NotesToolViewModel>? NotesOverride;
+
         public PanelWindow Window { get; } = window;
 
         public TranslationToolViewModel Translation { get; } = translation;
@@ -2060,7 +2064,7 @@ public sealed partial class PanelVisibilityRuntimeTests
                 frequentWords,
                 new TestOpenAiConfigurationProvider(),
                 screenTextCaptureService: screenTextCaptureService);
-            var notes = new NotesToolViewModel(
+            var notes = NotesOverride?.Invoke() ?? new NotesToolViewModel(
                 new EmptyNotesStore(),
                 TimeSpan.Zero);
             notes.InitializeAsync().GetAwaiter().GetResult();

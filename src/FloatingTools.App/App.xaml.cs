@@ -9,6 +9,7 @@ using FloatingTools.App.Models;
 using FloatingTools.App.Services.Ai;
 using FloatingTools.App.Services;
 using FloatingTools.App.Services.OpenAI;
+using FloatingTools.App.Services.Pdf.Pdfium;
 using FloatingTools.App.ViewModels;
 using FloatingTools.App.Views;
 
@@ -19,6 +20,8 @@ public partial class App : Application
     private HttpClient? _translationHttpClient;
     private HttpClient? _quickChatHttpClient;
     private ILocalOcrService? _localOcrService;
+    private PdfiumEngine? _pdfEngine;
+    private JsonNotesReaderStateStore? _notesReaderState;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -135,6 +138,12 @@ public partial class App : Application
             imageStore: new LocalNotesImageStore(notesAssets),
             documentStore: new LocalNotesDocumentStore(notesAssets),
             documentService: new WindowsNoteDocumentService(),
+            // N10–N13: the internal PDF reader. Nothing native starts until a document is read.
+            pdfEngine: _pdfEngine = new PdfiumEngine(),
+            readerState: _notesReaderState = new JsonNotesReaderStateStore(Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "FloatingTools",
+                "notes-reader-state.json")),
             clipboardService: new WindowsClipboardService(),
             linkLauncher: new WindowsNoteLinkLauncher(),
             exportService: new WindowsNoteExportService(),
@@ -243,6 +252,9 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        // After the exit workflow saved the reading position: close any open PDF, then PDFium.
+        _pdfEngine?.Dispose();
+        _notesReaderState?.Dispose();
         _localOcrService?.Dispose();
         _translationHttpClient?.Dispose();
         _quickChatHttpClient?.Dispose();

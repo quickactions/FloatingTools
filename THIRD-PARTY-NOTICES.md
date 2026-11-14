@@ -183,6 +183,50 @@ The package does not bundle a license file. The license text is included at
 (`56e9c238584a44a169f174c881855c049768634c`, the commit named in the
 package's own `nuspec`).
 
+## PDFium (bblanchon.PDFium.Win32 157.0.8086)
+
+FloatingTools reads PDF documents attached to Notes inside the app with PDFium,
+the PDF library of the Chromium project: it renders pages, reads their text for
+search and selection, and reports page sizes. PDFium is used to parse and
+render only. This build has no JavaScript engine (V8 and XFA are disabled), and
+FloatingTools never runs PDF actions, follows links, opens attachments or
+fetches anything a PDF refers to.
+
+- PDFium: https://pdfium.googlesource.com/pdfium/ (Chromium build 8086)
+- Prebuilt binaries: https://github.com/bblanchon/pdfium-binaries, release
+  `chromium/8086` (`pdfium-win-x64.tgz`; its `pdfium.dll` is byte-identical to the
+  NuGet package's, SHA-256 `1f2aee4286b8cf0413ab4562b7121aa454f9cfd9afd6ca8609bcef80927b3f80`)
+- NuGet: https://www.nuget.org/packages/bblanchon.PDFium.Win32/157.0.8086
+- License: BSD-3-Clause and Apache-2.0 (PDFium); the package is published under
+  Apache-2.0
+- Copyright: (c) 2014 The PDFium Authors
+
+PDFium links these libraries into `pdfium.dll`. Their license texts, as the
+binaries' release ships them, are included verbatim in `licenses/PDFium/`:
+
+- PDFium itself: `pdfium.txt` (BSD-3-Clause, then Apache License 2.0)
+- Abseil: `abseil.txt` (Apache-2.0)
+- Anti-Grain Geometry 2.3: `agg23.txt`
+- dragonbox: `dragonbox-Apache2-LLVM.txt`, `dragonbox-Boost.txt`
+- fast_float: `fast_float.txt` (MIT)
+- FreeType: `freetype.txt` (The FreeType Project License). Portions of this
+  software are copyright © The FreeType Project (www.freetype.org). All rights
+  reserved.
+- HarfBuzz: `harfbuzz.txt` (Old MIT)
+- ICU: `icu.txt` (Unicode License V3)
+- Little CMS: `lcms.txt` (MIT)
+- libjpeg-turbo: `libjpeg_turbo-md.txt`, `libjpeg_turbo-ijg.txt` (IJG, BSD-3-Clause,
+  zlib). This software is based in part on the work of the Independent JPEG Group.
+- OpenJPEG: `libopenjpeg.txt` (BSD-2-Clause)
+- libpng: `libpng.txt` (PNG Reference Library License v2)
+- LLVM libc: `llvm-libc.txt` (Apache-2.0 with LLVM exceptions)
+- simdutf: `simdutf.txt` (MIT)
+- zlib: `zlib.txt` (zlib License)
+
+The release archive names two of these files `libjpeg_turbo.md` and
+`libjpeg_turbo.ijg`; they are included unchanged under the names above so that
+the license folder holds only `.txt` files.
+
 ## Scope of this document
 
 This document covers every third-party NuGet package and native library that

@@ -8,6 +8,7 @@ using FloatingTools.App.Notes;
 using FloatingTools.App.Notes.Import;
 using FloatingTools.App.Notes.Persistence;
 using FloatingTools.App.Services;
+using FloatingTools.App.Services.Pdf;
 using NotesTextDefaults = FloatingTools.App.Notes.Formatting.NotesTextDefaults;
 
 namespace FloatingTools.App.ViewModels;
@@ -29,6 +30,8 @@ public partial class NotesToolViewModel : ObservableObject
     private readonly INoteImportService _importService;
     private readonly INotesDocumentStore _documentStore;
     private readonly INoteDocumentService _documentService;
+    private readonly INotePdfEngine? _pdfEngine;
+    private readonly INotesReaderStateStore _readerState;
     private readonly IScreenImageCaptureService _screenImageCaptureService;
     private readonly Func<DateTimeOffset> _now;
     private readonly NoteCollectionViewModel _collection;
@@ -50,7 +53,9 @@ public partial class NotesToolViewModel : ObservableObject
         NotesDefaultsViewModel? defaults = null,
         INoteImportService? importService = null,
         INotesDocumentStore? documentStore = null,
-        INoteDocumentService? documentService = null)
+        INoteDocumentService? documentService = null,
+        INotePdfEngine? pdfEngine = null,
+        INotesReaderStateStore? readerState = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         var resolvedDebounceDelay = debounceDelay ?? TimeSpan.FromMilliseconds(850);
@@ -63,6 +68,8 @@ public partial class NotesToolViewModel : ObservableObject
         _importService = importService ?? new NullNoteImportService();
         _documentStore = documentStore ?? new NullNotesDocumentStore();
         _documentService = documentService ?? new NullNoteDocumentService();
+        _pdfEngine = pdfEngine;
+        _readerState = readerState ?? new NullNotesReaderStateStore();
         Defaults = defaults ?? NotesDefaultsViewModel.Detached();
         _screenImageCaptureService = screenImageCaptureService
             ?? new UnavailableScreenImageCaptureService();
@@ -102,10 +109,13 @@ public partial class NotesToolViewModel : ObservableObject
     /// (the same internal-page pattern as Translation, Quick Chat and Calendar).
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsSettingsPage))]
+    [NotifyPropertyChangedFor(nameof(IsSettingsPage), nameof(IsReaderPage))]
     private NotesPage _currentPage;
 
     public bool IsSettingsPage => CurrentPage == NotesPage.Settings;
+
+    /// <summary>The internal PDF reader fills the Notes area (N11).</summary>
+    public bool IsReaderPage => CurrentPage == NotesPage.Reader;
 
     /// <summary>
     /// The direction of the Notes interface itself — the overview's rows, the header — as
@@ -721,6 +731,70 @@ public partial class NotesToolViewModel : ObservableObject
         }
     }
 
+    // ------------------------------------------------------------------ N11: the internal reader
+
+    /// <summary>The document open in the internal reader, while <see cref="IsReaderPage"/>.</summary>
+    [ObservableProperty]
+    private NotePdfReaderViewModel? _activeReader;
+
+    /// <summary>Whether this build can read documents inside FloatingTools (a PDF engine is present).</summary>
+    public bool CanReadDocuments => _pdfEngine is not null;
+
+    /// <summary>Raised after the reader closed (Back, another note, exit), with the document it showed.</summary>
+    public event EventHandler<DocumentNoteBlock>? ReaderClosed;
+
+    /// <summary>
+    /// Opens a document of the active note in the internal reader. Only the Notes-owned copy is
+    /// opened, through the document store (never a path from the note). Reading changes nothing
+    /// in the note, so it works in read-only Notes too.
+    /// </summary>
+    public async Task<NotePdfReaderViewModel?> OpenDocumentInReaderAsync(DocumentNoteBlock document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        if (_pdfEngine is null || !ActiveBlocks.Contains(document)) return null;
+        InitializeDocument(document);
+        if (!document.IsAvailable || _documentStore.Resolve(document.AssetFileName) is not { } path)
+        {
+            _documentService.ShowProblem($"“{document.DisplayName}” is not available: its copy in Notes was not found.");
+            return null;
+        }
+
+        if (ActiveReader is not null) await CloseReaderAsync();
+        SetSelectedDocument(document);
+        var reader = new NotePdfReaderViewModel(document, path, _pdfEngine, _readerState, _clipboardService,
+            openExternally: target => OpenDocumentExternallyAsync(target), back: () => CloseReaderAsync());
+        ActiveReader = reader;
+        if (IsMenuOpen) _collection.ToggleMenu();
+        CurrentPage = NotesPage.Reader;
+        await reader.LoadAsync();
+        return reader;
+    }
+
+    /// <summary>Back to the note: saves the reading position and closes the document.</summary>
+    public async Task CloseReaderAsync()
+    {
+        var reader = ActiveReader;
+        ActiveReader = null;
+        if (CurrentPage == NotesPage.Reader) CurrentPage = NotesPage.Note;
+        if (reader is null) return;
+        await reader.DisposeAsync();
+        ReaderClosed?.Invoke(this, reader.Document);
+    }
+
+    // Leaving the reader page any other way (another note, Settings) closes the reader too.
+    partial void OnCurrentPageChanged(NotesPage oldValue, NotesPage newValue)
+    {
+        if (oldValue != NotesPage.Reader || newValue == NotesPage.Reader || ActiveReader is not { } reader) return;
+        ActiveReader = null;
+        _ = CloseDetachedReaderAsync(reader);
+    }
+
+    private async Task CloseDetachedReaderAsync(NotePdfReaderViewModel reader)
+    {
+        await reader.DisposeAsync();
+        ReaderClosed?.Invoke(this, reader.Document);
+    }
+
     /// <summary>Removes a document block as one undoable step; its copy stays while undo can bring it back.</summary>
     public async Task DeleteDocumentAsync(
         DocumentNoteBlock document,
@@ -1206,6 +1280,7 @@ public partial class NotesToolViewModel : ObservableObject
 
     public async Task PrepareForExitAsync(CancellationToken cancellationToken = default)
     {
+        await CloseReaderAsync(); // saves the reading position, releases the document
         var undoAssets = _activeNoteEditor.DiscardAllUndoHistory();
         if (ActiveNote is { IsTemporary: true } temporary)
         {
@@ -1537,6 +1612,9 @@ public partial class NotesToolViewModel : ObservableObject
             preserved ??= PreservedJson().ToList();
             if (NotesCompatibility.MayReferenceAsset(preserved, asset)) continue;
             await DeleteImportedAssetAsync(asset, cancellationToken);
+            // A document copy that is gone takes its remembered reading position with it.
+            if (asset.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+                await _readerState.ForgetAssetAsync(asset, cancellationToken);
         }
     }
 

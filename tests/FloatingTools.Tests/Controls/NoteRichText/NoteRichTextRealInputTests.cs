@@ -162,6 +162,7 @@ public sealed class NoteRichTextRealInputTests(ITestOutputHelper output)
         Back = 0x08, Shift = 0x10, Control = 0x11, End = 0x23, Home = 0x24, Left = 0x25, Right = 0x27, Delete = 0x2E,
         A = 0x41, C = 0x43, V = 0x56, X = 0x58, Y = 0x59, Z = 0x5A, Space = 0x20, Enter = 0x0D, Escape = 0x1B, F2 = 0x71,
         Alt = 0x12, B = 0x42, I = 0x49, K = 0x4B, F10 = 0x79,
+        F = 0x46, PageDown = 0x22, D0 = 0x30, OemPlus = 0xBB, OemMinus = 0xBD,
     }
 
     /// <summary>Sends input only while the test window is the foreground window under the pointer.</summary>
@@ -258,6 +259,69 @@ public sealed class NoteRichTextRealInputTests(ITestOutputHelper output)
             if (!Safe(point)) return;
             Send(new Input { Type = 0, Mouse = new MouseInput { Flags = WheelFlag, Data = unchecked((uint)delta) } });
             Pump(500);
+        }
+
+        /// <summary>
+        /// A real Ctrl+wheel notch at a point of an element — exactly what a touchpad pinch sends
+        /// (N3: Ctrl down, WM_MOUSEWHEEL ±120, Ctrl up, all injected by Windows).
+        /// </summary>
+        public void CtrlWheelAt(FrameworkElement element, Point at, int delta)
+        {
+            if (Aborted || PresentationSource.FromVisual(element) is null) return;
+            var point = ToScreen(element, at);
+            if (!Safe(point)) return;
+            SetCursorPos(point.X, point.Y);
+            Pump(80);
+            if (!Safe(point)) return;
+            Send(KeyInput((ushort)Key.Control, false),
+                new Input { Type = 0, Mouse = new MouseInput { Flags = WheelFlag, Data = unchecked((uint)delta) } },
+                KeyInput((ushort)Key.Control, true));
+            Pump(400);
+        }
+
+        /// <summary>A real left click at a point of an element.</summary>
+        public void ClickAt(FrameworkElement element, Point at, int clicks = 1)
+        {
+            if (Aborted || PresentationSource.FromVisual(element) is null) return;
+            var point = ToScreen(element, at);
+            if (!Safe(point)) return;
+            SetCursorPos(point.X, point.Y);
+            Pump(80);
+            for (var click = 0; click < clicks; click++)
+            {
+                if (!Safe(point)) return;
+                Mouse(LeftDown);
+                Pump(40);
+                Mouse(LeftUp);
+                Pump(clicks > 1 ? 60 : 200);
+            }
+        }
+
+        /// <summary>A real left-button drag between two points of an element.</summary>
+        public void DragAt(FrameworkElement element, Point from, Point to)
+        {
+            if (Aborted || PresentationSource.FromVisual(element) is null) return;
+            var (start, end) = (ToScreen(element, from), ToScreen(element, to));
+            if (!Safe(start) || !Safe(end)) return;
+            SetCursorPos(start.X, start.Y);
+            Pump(80);
+            Mouse(LeftDown);
+            Pump(80);
+            for (var step = 1; step <= 12; step++)
+            {
+                if (!Safe()) { Mouse(LeftUp); return; }
+                SetCursorPos(start.X + (end.X - start.X) * step / 12, start.Y + (end.Y - start.Y) * step / 12);
+                Pump(40);
+            }
+
+            Mouse(LeftUp);
+            Pump(300);
+        }
+
+        private static NativePoint ToScreen(FrameworkElement element, Point at)
+        {
+            var screen = element.PointToScreen(at);
+            return new NativePoint { X = (int)Math.Round(screen.X), Y = (int)Math.Round(screen.Y) };
         }
 
         /// <summary>

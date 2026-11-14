@@ -67,6 +67,7 @@ public partial class NotesToolView : UserControl
         NotePageScrollViewer.PreviewMouseWheel += (_, _) => _imageToggleGeneration++;
         NotePageScrollViewer.PreviewMouseDown += (_, _) => _imageToggleGeneration++;
         DataContextChanged += (_, _) => ObserveImageMetadataOwner();
+        DataContextChanged += (_, e) => ObserveReader(e.OldValue as NotesToolViewModel, e.NewValue as NotesToolViewModel);
         Loaded += (_, _) => ObserveImageMetadataOwner();
         Unloaded += (_, _) =>
         {
@@ -98,6 +99,7 @@ public partial class NotesToolView : UserControl
 
     private void OnNotesPreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
+        if (DataContext is NotesToolViewModel { IsReaderPage: true }) return; // the reader owns its presses (N11)
         if (OpenFormulaFromRepeatPress(e) || CommitEditingFormulaOnPress(e)) return;
 
         var owner = PressOwner(e.OriginalSource as DependencyObject);
@@ -248,6 +250,13 @@ public partial class NotesToolView : UserControl
 
     public void FocusSearch()
     {
+        // Ctrl+F while reading searches the PDF (N13), not the notes.
+        if (DataContext is NotesToolViewModel { IsReaderPage: true, ActiveReader: { } reader })
+        {
+            reader.OpenSearch();
+            return;
+        }
+
         if (DataContext is NotesToolViewModel viewModel)
         {
             viewModel.IsMenuOpen = true;
@@ -294,6 +303,10 @@ public partial class NotesToolView : UserControl
         {
             return;
         }
+
+        // N11: while the reader shows, the note's shortcuts (undo, delete the selected card, new
+        // note, etc.) must not act on the hidden note. The reader handles its own keys.
+        if (viewModel.IsReaderPage) return;
 
         var focusedTextBox = FindAncestor<TextBoxBase>(Keyboard.FocusedElement as DependencyObject);
         var isNoteEditor = focusedTextBox is { Name: "TextBlockEditor" } and INoteTextEditor;
@@ -1149,7 +1162,48 @@ public partial class NotesToolView : UserControl
         viewModel.SelectDocument(document);
         card.Focus();
         e.Handled = true;
+        // A double-click reads it here (N11); it never opens another app.
+        if (e.ClickCount == 2 && document.IsAvailable) _ = ReadDocumentAsync(document);
     }
+
+    // Enter on a focused card reads it (N11), like its Read button.
+    private void DocumentBlock_OnKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.None
+            || sender is not FrameworkElement { DataContext: DocumentNoteBlock document }
+            || !document.IsAvailable)
+            return;
+        e.Handled = true;
+        _ = ReadDocumentAsync(document);
+    }
+
+    private async void DocumentReadButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: DocumentNoteBlock document }) await ReadDocumentAsync(document);
+    }
+
+    private async void DocumentReadMenuItem_OnClick(object sender, RoutedEventArgs e)
+    {
+        if ((sender as MenuItem)?.DataContext is DocumentNoteBlock document) await ReadDocumentAsync(document);
+    }
+
+    /// <summary>Opens a document of the note in the internal reader (N11).</summary>
+    internal Task<NotePdfReaderViewModel?> ReadDocumentAsync(DocumentNoteBlock document) =>
+        DataContext is NotesToolViewModel viewModel ? viewModel.OpenDocumentInReaderAsync(document) : Task.FromResult<NotePdfReaderViewModel?>(null);
+
+    private void ObserveReader(NotesToolViewModel? old, NotesToolViewModel? current)
+    {
+        if (old is not null) old.ReaderClosed -= ViewModel_OnReaderClosed;
+        if (current is not null) current.ReaderClosed += ViewModel_OnReaderClosed;
+    }
+
+    // Back from the reader: the keyboard returns to the document's card in the note.
+    private void ViewModel_OnReaderClosed(object? sender, DocumentNoteBlock document) =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
+        {
+            if (DataContext is NotesToolViewModel { IsReaderPage: false } viewModel && viewModel.ActiveBlocks.Contains(document))
+                FocusDocumentCard(document);
+        });
 
     private void DocumentBlock_OnMouseRightButtonDown(object sender, MouseButtonEventArgs e)
     {
