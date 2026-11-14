@@ -133,7 +133,12 @@ internal sealed class NoteRichTextMap
             Resolve(paragraph.End),
             paragraph.Pieces.Select(piece => piece.IsFormula
                 ? (Entry)new FormulaEntry((InlineUIContainer)piece.Element, layout.Offsets[piece.Span][0], layout.Offsets[piece.Span][1])
-                : new TextEntry(piece.Element, layout.Offsets[piece.Span][piece.Char..(piece.Char + piece.Length + 1)])).ToList())).ToList();
+                // An empty Run (Backspace over the last character of a formatted run leaves one) has
+                // no text span of its own when nothing follows it, or comes just before a formula:
+                // it sits at that one offset.
+                : piece.Length == 0 && (piece.Span >= layout.Spans.Count || layout.Spans[piece.Span] is not InlineTextSpan)
+                    ? new TextEntry(piece.Element, [Resolve((piece.Span, piece.Char))])
+                    : new TextEntry(piece.Element, layout.Offsets[piece.Span][piece.Char..(piece.Char + piece.Length + 1)])).ToList())).ToList();
         return new NoteRichTextMap(layout, entries);
     }
 

@@ -4,6 +4,7 @@ using System.Windows;
 #if DEBUG
 using FloatingTools.App.Debugging;
 #endif
+using FloatingTools.App.Notes.MathInput;
 using FloatingTools.App.Platform.Windows;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services.Ai;
@@ -127,6 +128,11 @@ public partial class App : Application
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "FloatingTools",
             "notes.json");
+        // The user's own names for math words, read when formulas are typed (created on first use).
+        MathAliasFile.Configure(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "FloatingTools",
+            MathAliasFile.FileName));
         var notesAssetsPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "FloatingTools",

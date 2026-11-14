@@ -51,8 +51,26 @@ public sealed partial class NoteRichTextEditor
     private ContextMenu? _formulaMenu;
     private readonly List<object> _formulaMenuItems = [];
 
-    /// <summary>The F2-A interpreter (tests may replace it); the editor has no math grammar.</summary>
-    internal IMathInputInterpreter Interpreter { get; set; } = ShorthandMathInterpreter.Default;
+    private IMathInputInterpreter? _interpreter;
+
+    /// <summary>Counts document changes, so a remembered conversion knows nothing happened since.</summary>
+    private long _documentChanges;
+
+    /// <summary>The last typed conversion while nothing else has changed: Backspace right after it restores the typing.</summary>
+    private (InlineUIContainer Formula, long Changes, int Start, string Word)? _revertibleConversion;
+
+    /// <summary>A conversion Backspace undid: the same word at the same place is not converted again.</summary>
+    private (int Start, string Word)? _declinedConversion;
+
+    /// <summary>
+    /// The F2-A interpreter with the user's aliases (<see cref="MathAliasFile"/>); tests may
+    /// replace it. The editor has no math grammar.
+    /// </summary>
+    internal IMathInputInterpreter Interpreter
+    {
+        get => _interpreter ?? MathAliasFile.Interpreter;
+        set => _interpreter = value;
+    }
 
     private UIElement InspectorHost => GetValue(FormulaInspectorHostProperty) as UIElement ?? this;
 
@@ -157,7 +175,11 @@ public sealed partial class NoteRichTextEditor
                 || shorthand.InterpretWord(word) is not { Interpretation.Confidence: MathConfidence.High } math)
                 return false;
             var start = wordStart + math.Start;
-            return Replace(offsets[start], offsets[start + math.Length], InlineFormulaSpan.From(math.Interpretation));
+            var input = math.Interpretation.OriginalInput;
+            if (_declinedConversion == (offsets[start], input)) return false;
+            var formula = Replace(offsets[start], offsets[start + math.Length], InlineFormulaSpan.From(math.Interpretation));
+            _revertibleConversion = (formula, _documentChanges, offsets[start], input);
+            return true;
         }
 
         if (boundary == '$')
@@ -193,11 +215,29 @@ public sealed partial class NoteRichTextEditor
         if (latex.Length == 0 || char.IsWhiteSpace(latex[0]) || char.IsWhiteSpace(latex[^1])) return false;
         if (InlineMathText.Parse(prose[start..end]) is not [InlineFormulaSpan { } formula] || formula.Latex != latex) return false;
         if (!InlineFormulaRendering.Render(latex, FormulaFontSize * InlineFormulaElement.ScaleRatio).IsRendered) return false;
-        return Replace(offsets[start], offsets[end], new InlineFormulaSpan(latex));
+        Replace(offsets[start], offsets[end], new InlineFormulaSpan(latex));
+        return true;
+    }
+
+    /// <summary>
+    /// Backspace right after a typed conversion (the caret just after its space, nothing
+    /// changed since) undoes it, as Ctrl+Z does: the typed word is back, and is not
+    /// converted again when its space is retyped.
+    /// </summary>
+    private bool TryRevertTypedConversion()
+    {
+        if (_revertibleConversion is not { } conversion) return false;
+        _revertibleConversion = null;
+        if (conversion.Changes != _documentChanges || !Selection.IsEmpty || conversion.Formula.Parent is null) return false;
+        if (conversion.Formula.ElementEnd.CompareTo(CaretPosition) >= 0
+            || new TextRange(conversion.Formula.ElementEnd, CaretPosition).Text != " ") return false;
+        if (!_history.Undo()) return false;
+        _declinedConversion = (conversion.Start, conversion.Word);
+        return true;
     }
 
     /// <summary>Replaces saved range [start, end) with a formula as one undo step; the caret stays put.</summary>
-    private bool Replace(int start, int end, InlineFormulaSpan formula)
+    private InlineUIContainer Replace(int start, int end, InlineFormulaSpan formula)
     {
         var from = Map.PointerAt(start, Document);
         var to = Map.PointerAt(end, Document);
@@ -214,7 +254,7 @@ public sealed partial class NoteRichTextEditor
         }, new TextEdit(startUnit, endUnit - startUnit, 1));
         if (caretAtEnd) CaretPosition = inserted!.ElementEnd;
         else if (caret is not null) CaretPosition = caret;
-        return true;
+        return inserted!;
     }
 
     private InlineUIContainer NewFormula(InlineFormulaSpan formula, TextPointer position) =>
@@ -377,6 +417,7 @@ public sealed partial class NoteRichTextEditor
         }
 
         if (modifiers != ModifierKeys.None || IsReadOnly) return false;
+        if (e.Key == Key.Back && TryRevertTypedConversion()) return true;
         // Esc in the text also dismisses this editor's Inspector when a stray press left it open.
         if (e.Key == Key.Escape && EditingFormula is not null)
         {

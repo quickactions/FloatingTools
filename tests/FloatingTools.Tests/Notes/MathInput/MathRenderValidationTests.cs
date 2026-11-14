@@ -16,7 +16,13 @@ public sealed class MathRenderValidationTests(ITestOutputHelper output)
         @"\frac", @"\binom", @"\sqrt", @"\left", @"\right", @"\cdot", @"\sin", @"\cos", @"\tan", @"\log", @"\ln", @"\exp",
         @"\cup", @"\cap", @"\in", @"\subseteq", @"\emptyset", @"\pi", @"\infty", @"\alpha", @"\beta", @"\gamma", @"\delta",
         @"\theta", @"\lambda", @"\sigma", @"\le", @"\ge", @"\ne",
+        // Long formulas: \mathrm only for Var, Cov and distribution names (\operatorname fails).
+        @"\sum", @"\prod", @"\lim", @"\to", @"\int", @"\mathrm", @"\mid", @"\sim", @"\pm", @"\approx", @"\setminus",
+        @"\bar", @"\hat", @"\mu", @"\rho", @"\epsilon", @"\tau", @"\omega", @"\phi",
     ];
+
+    private static readonly (string Input, string Latex, MathConfidence Confidence)[] AllUnderstood =
+        [.. ShorthandCorpusTests.Understood, .. LongFormulaCorpusTests.Understood];
 
     // Valid LaTeX that WpfMath 2.1.0 cannot render: never produced by shorthand.
     private static readonly string[] KnownUnsupported =
@@ -28,7 +34,7 @@ public sealed class MathRenderValidationTests(ITestOutputHelper output)
     public static TheoryData<string, string> GeneratedForms()
     {
         var data = new TheoryData<string, string>();
-        foreach (var (input, latex, _) in ShorthandCorpusTests.Understood) data.Add(input, latex);
+        foreach (var (input, latex, _) in AllUnderstood) data.Add(input, latex);
         return data;
     }
 
@@ -45,7 +51,7 @@ public sealed class MathRenderValidationTests(ITestOutputHelper output)
     [Fact]
     public void GeneratedLatex_UsesOnlyVerifiedCommands()
     {
-        var used = ShorthandCorpusTests.Understood
+        var used = AllUnderstood
             .SelectMany(item => Regex.Matches(item.Latex, @"\\[A-Za-z]+").Select(match => match.Value))
             .ToHashSet();
         Assert.Subset(VerifiedCommands, used);
@@ -58,9 +64,11 @@ public sealed class MathRenderValidationTests(ITestOutputHelper output)
     public void EveryVocabularyConceptAppearsInARenderedForm()
     {
         // A concept whose output is never exercised could hide an unverified command.
-        var interpreted = ShorthandCorpusTests.Understood.Select(item => item.Input).ToList();
+        var interpreted = AllUnderstood.Select(item => item.Input).ToList();
         foreach (var concept in MathVocabulary.Default.Concepts)
         {
+            // Glue words print nothing of their own.
+            if (concept.Role is MathConceptRole.Connector or MathConceptRole.Keyword) continue;
             var forms = concept.Hebrew.Concat(concept.English).ToList();
             Assert.True(forms.Any(form => interpreted.Any(input => input.Contains(form, StringComparison.OrdinalIgnoreCase))),
                 $"no corpus case uses concept '{concept.Id}'");

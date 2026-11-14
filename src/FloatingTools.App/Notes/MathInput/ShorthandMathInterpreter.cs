@@ -12,7 +12,11 @@ public sealed record MathWordInterpretation(int Start, int Length, MathInterpret
 /// </summary>
 public sealed class ShorthandMathInterpreter(MathVocabulary? vocabulary = null) : IMathInputInterpreter
 {
-    public const int MaximumLength = 64;
+    /// <summary>Long formulas typed as one word (Σ with bounds, P(…)=…) fit comfortably.</summary>
+    public const int MaximumLength = 400;
+
+    /// <summary>A word read with a typo is High only when it is this long: short ones may be prose.</summary>
+    public const int TypoMinimumLength = 8;
 
     // One-letter Hebrew prefixes ("and", "the", "in", "to", "from", "that", "as").
     private const string HebrewPrefixLetters = "ובהכלמש";
@@ -27,16 +31,26 @@ public sealed class ShorthandMathInterpreter(MathVocabulary? vocabulary = null) 
         ArgumentNullException.ThrowIfNull(input);
         var normalized = Normalize(input);
         if (normalized.Length is 0 or > MaximumLength) return null;
-        if (ShorthandLexer.Tokenize(normalized, _vocabulary) is not { Count: > 0 } tokens) return null;
-
-        var parser = new ShorthandParser(tokens);
-        if (parser.ParseAll() is not { } node) return null;
+        // Exact words first; only when Hebrew is left over, words with one typo.
+        if ((Parse(normalized, fuzzy: false) ?? Parse(normalized, fuzzy: true)) is not { } parsed) return null;
+        var (node, parser, typos) = parsed;
         var confidence = node is ConstantNode
             ? MathConfidence.Medium // alpha, pi, ∅ alone: plausible prose
             : parser.UsedMedium ? MathConfidence.Medium
             : parser.UsedStructure ? MathConfidence.High
             : MathConfidence.Low;
+        if (typos && confidence == MathConfidence.High && normalized.Length < TypoMinimumLength) confidence = MathConfidence.Medium;
         return new MathInterpretation(MathLatexPrinter.Print(node), input, MathInputKind.Shorthand, confidence);
+    }
+
+    private (MathNode Node, ShorthandParser Parser, bool Typos)? Parse(string normalized, bool fuzzy)
+    {
+        if (ShorthandLexer.Tokenize(normalized, _vocabulary, fuzzy, out var typos) is not { Count: > 0 } tokens) return null;
+        if (fuzzy && !typos) return null; // nothing new to read
+        // Glue never starts a formula ("לשורש9": the "ל" stays prose) and never ends one.
+        if (tokens[0].Concept?.Role is MathConceptRole.Connector or MathConceptRole.Keyword || tokens[^1].IsConnector) return null;
+        var parser = new ShorthandParser(tokens);
+        return parser.ParseAll() is { } node ? (node, parser, typos) : null;
     }
 
     /// <summary>
@@ -105,7 +119,8 @@ public sealed class ShorthandMathInterpreter(MathVocabulary? vocabulary = null) 
 
     /// <summary>
     /// Interpretation-only normalization: NFC, niqqud and cantillation removed, LRM/RLM/ALM
-    /// removed, maqaf and the minus sign read as '-'. The original input is kept as typed.
+    /// removed, maqaf and the minus sign read as '-', a Hebrew letter typed three or more
+    /// times in a row read twice (שוווה). The original input is kept as typed.
     /// </summary>
     public static string Normalize(string input)
     {
@@ -113,6 +128,8 @@ public sealed class ShorthandMathInterpreter(MathVocabulary? vocabulary = null) 
         foreach (var character in input.Normalize(NormalizationForm.FormC))
         {
             if (IsIgnorableMark(character)) continue;
+            if (MathVocabulary.IsHebrewLetter(character) && builder.Length >= 2
+                && builder[^1] == character && builder[^2] == character) continue;
             builder.Append(character is '־' or '−' ? '-' : character);
         }
 

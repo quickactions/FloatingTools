@@ -406,6 +406,7 @@ public sealed partial class NoteRichTextEditor : RichTextBox, INoteTextEditor
     protected override void OnTextChanged(TextChangedEventArgs e)
     {
         _map = null;
+        _documentChanges++;
         if (_applying == 0)
         {
             WriteBack();
