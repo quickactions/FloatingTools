@@ -509,6 +509,72 @@ public sealed class ActiveQuickChatConversationTests : IDisposable
             kind == QuickChatConversationChangeKind.IsGeneratingChanged));
     }
 
+    // Notes AI hands a finished answer to Quick Chat: it joins the conversation, saved, with no request.
+
+    [Fact]
+    public async Task AppendCompletedExchange_AddsBothMessagesSavesOnceAndStartsNoRequest()
+    {
+        var store = new RecordingStore(new QuickChatConversationState { Messages = [User("earlier"), Assistant("reply", QuickChatMessageStatus.Completed)] });
+        var service = new ScriptedService();
+        var session = CreateSession(store, service);
+        await session.InitializeAsync();
+        var changes = new List<(QuickChatConversationChangeKind Kind, QuickChatMessageRole? Role)>();
+        session.Changed += (_, args) => changes.Add((args.Kind, args.Message?.Role));
+
+        await session.AppendCompletedExchangeAsync("Explain this\n\nx = 1", "Because x is one.");
+
+        Assert.Equal(0, service.CallCount);
+        Assert.False(session.IsGenerating);
+        Assert.Equal(4, session.Messages.Count); // the earlier conversation is kept
+        Assert.Equal("earlier", session.Messages[0].Text);
+        var question = session.Messages[2];
+        var answer = session.Messages[3];
+        Assert.Equal((QuickChatMessageRole.User, "Explain this\n\nx = 1"), (question.Role, question.Text));
+        Assert.Equal((QuickChatMessageRole.Assistant, "Because x is one."), (answer.Role, answer.Text));
+        Assert.Equal(QuickChatMessageStatus.Completed, answer.Status);
+        Assert.NotEqual(question.Id, answer.Id);
+        Assert.Equal(4, Assert.Single(store.Saves).Messages.Count);
+        Assert.Equal(
+            [(QuickChatConversationChangeKind.MessageAdded, QuickChatMessageRole.User), (QuickChatConversationChangeKind.MessageAdded, QuickChatMessageRole.Assistant)],
+            changes);
+
+        // The conversation goes on from there like any other.
+        var next = CreateSession(store, new ScriptedService(_ => Complete("more")));
+        await next.InitializeAsync();
+    }
+
+    [Fact]
+    public async Task AppendCompletedExchange_IsRefusedWhileGeneratingOrBeforeInitialization_AndChangesNothing()
+    {
+        var fresh = CreateSession();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => fresh.AppendCompletedExchangeAsync("q", "a"));
+
+        var blocking = new BlockingScript("partial");
+        var store = new RecordingStore();
+        var session = CreateSession(store, new ScriptedService(blocking.Run));
+        await session.InitializeAsync();
+        var sending = session.SendAsync("hello");
+        await blocking.DeltaEmitted.Task;
+        var count = session.Messages.Count;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.AppendCompletedExchangeAsync("q", "a"));
+        Assert.Equal(count, session.Messages.Count);
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => session.AppendCompletedExchangeAsync(" ", "a"));
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => session.AppendCompletedExchangeAsync("q", ""));
+
+        await session.StopAsync();
+        await sending;
+        await session.AppendCompletedExchangeAsync("q", "a"); // free again
+        Assert.Equal(count + 2, session.Messages.Count);
+    }
+
+    private static async IAsyncEnumerable<QuickChatStreamEvent> Complete(string text)
+    {
+        yield return new QuickChatStreamEvent(QuickChatStreamEventKind.TextDelta, text);
+        yield return new QuickChatStreamEvent(QuickChatStreamEventKind.Completed);
+        await Task.CompletedTask;
+    }
+
     private ActiveQuickChatConversation CreateSession(
         RecordingStore? store = null,
         ScriptedService? openAiService = null,

@@ -34,7 +34,7 @@ namespace FloatingTools.App.Controls.NoteRichText;
 /// </summary>
 public sealed partial class NoteFormattingToolbar : UserControl
 {
-    internal enum ToolbarFlyout { None, Link, Size, Font, Alignment }
+    internal enum ToolbarFlyout { None, Link, Size, Font, Alignment, AiMore, AiResult }
 
     public static readonly DependencyProperty IsKeyboardModeProperty = DependencyProperty.Register(
         nameof(IsKeyboardMode), typeof(bool), typeof(NoteFormattingToolbar), new PropertyMetadata(false));
@@ -162,9 +162,9 @@ public sealed partial class NoteFormattingToolbar : UserControl
             return;
         }
 
-        if (focused is null && _editor is not null && OpenFlyout != ToolbarFlyout.None)
+        if (focused is null && _editor is not null && (OpenFlyout != ToolbarFlyout.None || Mode != ToolbarMode.Formatting))
         {
-            // The app lost the keyboard (Alt+Tab) with a flyout open: its draft waits, hidden.
+            // The app lost the keyboard (Alt+Tab) with a flyout open or AI at work: it waits, hidden.
             Conceal();
             return;
         }
@@ -219,10 +219,13 @@ public sealed partial class NoteFormattingToolbar : UserControl
         // open described the old one.
         if (!ReferenceEquals(_editor, editor) || _target is { } previous && !previous.Matches(editor))
             CloseFlyout(refocus: false);
+        // AI was opened for one selection of one text: anything else ends it (and its request).
+        if (Mode != ToolbarMode.Formatting && _ai?.Matches(editor) != true) ResetAi();
         _editor = editor;
 
         _target = Snapshot.Of(editor);
         UpdateState(editor);
+        UpdateAiAvailability();
         Attach();
         NoteFontCatalog.Prepare();
         UpdatePlacement();
@@ -241,6 +244,7 @@ public sealed partial class NoteFormattingToolbar : UserControl
         StripBounds = FlyoutBounds = Rect.Empty;
         // Never leave the keyboard in a toolbar that is going away.
         if (hadKeyboard && editor is not null && IsUsable(editor)) editor.TakeKeyboardBackFromInspector();
+        ResetAi();
         Detach();
     }
 
@@ -255,6 +259,7 @@ public sealed partial class NoteFormattingToolbar : UserControl
     internal bool OpenLinkEditor(NoteRichTextEditor editor)
     {
         _dismissed = null;
+        if (Mode != ToolbarMode.Formatting) ExitAi(refocus: false); // Ctrl+K is a formatting action
         if (!editor.IsKeyboardFocusWithin && !IsKeyboardFocusWithin) editor.Focus();
         if (!ShouldShow(editor)) return false;
         Show(editor);
@@ -267,8 +272,9 @@ public sealed partial class NoteFormattingToolbar : UserControl
     {
         if (!IsShown || _editor is null) return false;
         IsKeyboardMode = true;
-        BoldButton.Focus();
-        return BoldButton.IsKeyboardFocused;
+        var first = Mode == ToolbarMode.Formatting ? BoldButton : FirstAiControl();
+        first.Focus();
+        return first.IsKeyboardFocused;
     }
 
     private void OnKeyboardFocusWithinChanged(object sender, DependencyPropertyChangedEventArgs e)
@@ -497,6 +503,10 @@ public sealed partial class NoteFormattingToolbar : UserControl
             case ToolbarFlyout.Alignment when option.Value is NoteParagraphAlignment alignment:
                 ApplyAlignment(alignment);
                 break;
+            case ToolbarFlyout.AiMore when option.Value is FloatingTools.App.Notes.Ai.NoteAiAction action:
+                CloseFlyout(refocus: false);
+                RunAiAction(action);
+                break;
         }
     }
 
@@ -529,6 +539,7 @@ public sealed partial class NoteFormattingToolbar : UserControl
         SizePanel.Visibility = Shown(flyout == ToolbarFlyout.Size);
         FontPanel.Visibility = Shown(flyout == ToolbarFlyout.Font);
         AlignOptions.Visibility = Shown(flyout == ToolbarFlyout.Alignment);
+        AiMoreOptions.Visibility = AiResultPanel.Visibility = Visibility.Collapsed;
         Flyout.Visibility = Visibility.Visible;
 
         switch (flyout)
@@ -594,6 +605,8 @@ public sealed partial class NoteFormattingToolbar : UserControl
         ToolbarFlyout.Size => SizeButton,
         ToolbarFlyout.Font => FontButton,
         ToolbarFlyout.Alignment => AlignButton,
+        ToolbarFlyout.AiMore => AiMoreButton,
+        ToolbarFlyout.AiResult => AiBackButton,
         _ => null,
     };
 
@@ -603,10 +616,12 @@ public sealed partial class NoteFormattingToolbar : UserControl
         if (OpenFlyout == ToolbarFlyout.None) return;
         var trigger = TriggerOf(OpenFlyout);
         var hadKeyboard = IsKeyboardFocusWithin;
+        var closed = OpenFlyout;
         OpenFlyout = ToolbarFlyout.None;
         Flyout.Visibility = Visibility.Collapsed;
         FlyoutBounds = Rect.Empty;
         MarkLinkInvalid(false);
+        if (closed is ToolbarFlyout.AiMore or ToolbarFlyout.AiResult) OnAiFlyoutClosed(closed);
         if (_editor is { } editor && State is not null) UpdateState(editor);
         if (!refocus || !hadKeyboard) return;
         if (IsKeyboardMode && trigger is not null) trigger.Focus();
@@ -752,6 +767,7 @@ public sealed partial class NoteFormattingToolbar : UserControl
         if (e.Key != Key.Escape || Keyboard.Modifiers != ModifierKeys.None) return;
         // Esc closes the open flyout first; otherwise the keyboard goes back to the text.
         e.Handled = true;
+        if (HandleAiEscape()) return;
         if (OpenFlyout != ToolbarFlyout.None)
         {
             CloseFlyout(refocus: true);
@@ -853,8 +869,10 @@ public sealed partial class NoteFormattingToolbar : UserControl
         Place(Strip, layout.Strip.TopLeft);
         if (OpenFlyout != ToolbarFlyout.None && TriggerOf(OpenFlyout) is { } trigger)
         {
-            var anchor = layout.Strip.Left + trigger.TranslatePoint(new Point(), Strip).X;
             var width = Flyout.DesiredSize.Width > 0 ? Flyout.DesiredSize.Width : Flyout.ActualWidth;
+            var anchor = OpenFlyout is ToolbarFlyout.AiMore or ToolbarFlyout.AiResult
+                ? AiFlyoutAnchor(layout.Strip, width)
+                : layout.Strip.Left + trigger.TranslatePoint(new Point(), Strip).X;
             var rect = FormattingToolbarPlacement.PlaceFlyout(layout.Strip, layout.Side, new Size(width, _flyoutHeight), anchor, view);
             LimitList(rect.Height);
             FlyoutBounds = rect;
@@ -872,7 +890,7 @@ public sealed partial class NoteFormattingToolbar : UserControl
     {
         if (_listHeight <= 0) return;
         var height = room < _flyoutHeight - 0.5 ? Math.Max(48, _listHeight - (_flyoutHeight - room)) : _listHeight;
-        var list = OpenFlyout == ToolbarFlyout.Font ? (FrameworkElement)FontList : SizePanel;
+        var list = OpenFlyout == ToolbarFlyout.Font ? (FrameworkElement)FontList : OpenFlyout == ToolbarFlyout.AiResult ? AiResultScroll : SizePanel;
         if (Math.Abs(list.MaxHeight - height) >= 0.5) list.MaxHeight = height;
     }
 
@@ -885,6 +903,16 @@ public sealed partial class NoteFormattingToolbar : UserControl
     // The font button gives way in a narrow page, so the whole strip always fits.
     private void FitStrip(Rect view)
     {
+        if (Mode != ToolbarMode.Formatting)
+        {
+            // AI modes: the size the strip had as the formatting toolbar (only a page that became
+            // narrower than it can make it smaller).
+            Strip.Width = Math.Min(_aiFootprint.Width, Math.Max(0, view.Width - 2 * FormattingToolbarPlacement.EdgeMargin));
+            Strip.Height = _aiFootprint.Height;
+            Strip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            return;
+        }
+
         Strip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var others = Strip.DesiredSize.Width - FontButton.DesiredSize.Width;
         var fit = Math.Clamp(view.Width - 2 * FormattingToolbarPlacement.EdgeMargin - others, FontButtonMinWidth, FontButtonMaxWidth);

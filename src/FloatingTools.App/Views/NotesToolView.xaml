@@ -1247,6 +1247,23 @@
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
+
+                    <!-- The formula shortcuts guide: what the automatic converter understands, and
+                         when to use AI instead. Opens below its button; built on first open. -->
+                    <TextBlock Text="Formulas"
+                               Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                               FontSize="11"
+                               Margin="0,18,0,7" />
+                    <Button x:Name="FormulaGuideButton"
+                            HorizontalAlignment="Left"
+                            Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                            Content="Formula shortcuts guide"
+                            AutomationProperties.Name="Formula shortcuts guide"
+                            ToolTip="What to type for fractions, sums, probability and more (Hebrew)"
+                            Click="FormulaGuideButton_OnClick" />
+                    <controls:FormulaGuidePanel x:Name="FormulaGuide"
+                                                Margin="0,8,0,4"
+                                                Visibility="Collapsed" />
                 </StackPanel>
             </sharedControls:SettingsPageShell>
         </Grid>

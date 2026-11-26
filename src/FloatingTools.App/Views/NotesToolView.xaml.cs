@@ -67,6 +67,8 @@ public partial class NotesToolView : UserControl
         NotePageScrollViewer.PreviewMouseWheel += (_, _) => _imageToggleGeneration++;
         NotePageScrollViewer.PreviewMouseDown += (_, _) => _imageToggleGeneration++;
         DataContextChanged += (_, _) => ObserveImageMetadataOwner();
+        // Notes AI: the toolbar of this page's editors finds the assistant through the tree.
+        DataContextChanged += (_, e) => NoteFormattingToolbar.SetAssistant(this, (e.NewValue as NotesToolViewModel)?.Ai);
         DataContextChanged += (_, e) => ObserveReader(e.OldValue as NotesToolViewModel, e.NewValue as NotesToolViewModel);
         Loaded += (_, _) => ObserveImageMetadataOwner();
         Unloaded += (_, _) =>
@@ -501,6 +503,15 @@ public partial class NotesToolView : UserControl
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Input, ReturnToTheNote);
         }
+    }
+
+    // The guide opens and closes under its button; it stays as it was while Settings is open.
+    private void FormulaGuideButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        var open = FormulaGuide.Visibility != Visibility.Visible;
+        FormulaGuide.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        FormulaGuideButton.Content = open ? "Hide formula shortcuts" : "Formula shortcuts guide";
+        if (open) FormulaGuide.BringIntoView();
     }
 
     private void ReturnToTheNote()

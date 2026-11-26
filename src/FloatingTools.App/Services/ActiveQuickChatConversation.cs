@@ -179,6 +179,55 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
         await generation;
     }
 
+    public async Task AppendCompletedExchangeAsync(
+        string userText,
+        string assistantText,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userText);
+        ArgumentException.ThrowIfNullOrWhiteSpace(assistantText);
+        await _stateGate.WaitAsync(cancellationToken);
+        try
+        {
+            EnsureCanStartGeneration();
+            var userMessage = new QuickChatMessage
+            {
+                Id = Guid.NewGuid(),
+                Role = QuickChatMessageRole.User,
+                Text = userText,
+                CreatedAt = _timeProvider.GetUtcNow()
+            };
+            var assistantMessage = new QuickChatMessage
+            {
+                Id = Guid.NewGuid(),
+                Role = QuickChatMessageRole.Assistant,
+                Text = assistantText,
+                CreatedAt = _timeProvider.GetUtcNow(),
+                Status = QuickChatMessageStatus.Completed
+            };
+            CurrentState.Messages.Add(userMessage);
+            CurrentState.Messages.Add(assistantMessage);
+            try
+            {
+                await _store.SaveAsync(CurrentState, cancellationToken);
+            }
+            catch
+            {
+                // Not saved: the conversation stays exactly as it was.
+                CurrentState.Messages.Remove(assistantMessage);
+                CurrentState.Messages.Remove(userMessage);
+                throw;
+            }
+
+            RaiseChanged(QuickChatConversationChangeKind.MessageAdded, userMessage);
+            RaiseChanged(QuickChatConversationChangeKind.MessageAdded, assistantMessage);
+        }
+        finally
+        {
+            _stateGate.Release();
+        }
+    }
+
     public async Task StopAsync(CancellationToken cancellationToken = default)
     {
         Task? generation;

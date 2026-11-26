@@ -2,6 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:FloatingTools.App.Controls.NoteRichText"
+             xmlns:controls="clr-namespace:FloatingTools.App.Controls"
              xmlns:textHistory="clr-namespace:FloatingTools.App.SharedUi.Text"
              FlowDirection="LeftToRight"
              FontFamily="{DynamicResource FloatingToolsFontFamilyDefault}"
@@ -78,6 +79,11 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+        </Style>
+
+        <!-- An AI action: a short label, the same height and spacing as every toolbar button. -->
+        <Style x:Key="ToolbarAiButtonStyle" TargetType="{x:Type local:NoteFormattingToolbarButton}" BasedOn="{StaticResource ToolbarButtonStyle}">
+            <Setter Property="Padding" Value="7,0" />
         </Style>
 
         <Style x:Key="ToolbarChevronStyle" TargetType="{x:Type TextBlock}">
@@ -268,6 +274,7 @@
         <Border x:Name="Strip"
                 Style="{StaticResource ToolbarPaperStyle}"
                 Padding="3">
+            <Grid x:Name="StripContent">
             <StackPanel x:Name="StripButtons"
                         Orientation="Horizontal"
                         KeyboardNavigation.TabNavigation="Cycle"
@@ -329,7 +336,85 @@
                         <TextBlock Style="{StaticResource ToolbarChevronStyle}" />
                     </StackPanel>
                 </local:NoteFormattingToolbarButton>
+                <Border x:Name="AiSeparator" Style="{StaticResource ToolbarSeparatorStyle}" />
+                <local:NoteFormattingToolbarButton x:Name="AiButton"
+                                                   Style="{StaticResource ToolbarButtonStyle}"
+                                                   Click="AiButton_OnClick">
+                    <TextBlock Text="AI" FontWeight="SemiBold" FontSize="12" Foreground="{StaticResource NotesPaperAccent}" />
+                </local:NoteFormattingToolbarButton>
             </StackPanel>
+
+            <!-- The AI modes take the formatting controls' place in the same strip, at the same
+                 size (the strip's width and height are locked while they show): Back, then compact
+                 controls packed next to each other from the leading edge. -->
+            <DockPanel x:Name="AiStrip"
+                       Visibility="Collapsed"
+                       LastChildFill="True"
+                       KeyboardNavigation.TabNavigation="Cycle"
+                       KeyboardNavigation.DirectionalNavigation="Cycle">
+                <local:NoteFormattingToolbarButton x:Name="AiBackButton"
+                                                   DockPanel.Dock="Left"
+                                                   Style="{StaticResource ToolbarButtonStyle}"
+                                                   Click="AiBackButton_OnClick">
+                    <TextBlock x:Name="AiBackIcon" Text="&#xE72B;" FontFamily="Segoe MDL2 Assets" FontSize="11" />
+                </local:NoteFormattingToolbarButton>
+                <Grid>
+                    <StackPanel x:Name="AiActions"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Left">
+                        <local:NoteFormattingToolbarButton x:Name="AiRewriteButton" Style="{StaticResource ToolbarAiButtonStyle}" Click="AiAction_OnClick" />
+                        <local:NoteFormattingToolbarButton x:Name="AiCorrectButton" Style="{StaticResource ToolbarAiButtonStyle}" Click="AiAction_OnClick" />
+                        <local:NoteFormattingToolbarButton x:Name="AiTranslateButton" Style="{StaticResource ToolbarAiButtonStyle}" Click="AiAction_OnClick" />
+                        <local:NoteFormattingToolbarButton x:Name="AiFormulaButton" Style="{StaticResource ToolbarAiButtonStyle}" Click="AiAction_OnClick" />
+                        <local:NoteFormattingToolbarButton x:Name="AiOtherButton" Style="{StaticResource ToolbarAiButtonStyle}" Click="AiAction_OnClick" />
+                        <local:NoteFormattingToolbarButton x:Name="AiMoreButton"
+                                                           Style="{StaticResource ToolbarButtonStyle}"
+                                                           Visibility="Collapsed"
+                                                           Click="AiMoreButton_OnClick">
+                            <TextBlock Text="&#xE712;" FontFamily="Segoe MDL2 Assets" FontSize="12" Margin="0,4,0,0" />
+                        </local:NoteFormattingToolbarButton>
+                    </StackPanel>
+
+                    <DockPanel x:Name="AiCustom" Visibility="Collapsed" LastChildFill="True">
+                        <local:NoteFormattingToolbarButton x:Name="AiSendButton"
+                                                           DockPanel.Dock="Right"
+                                                           Style="{StaticResource ToolbarButtonStyle}"
+                                                           Click="AiSendButton_OnClick">
+                            <TextBlock x:Name="AiSendIcon" Text="&#xE724;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="{StaticResource NotesPaperAccent}" />
+                        </local:NoteFormattingToolbarButton>
+                        <controls:NoteDirectionalTextBox x:Name="AiInstruction"
+                                                         Margin="2,0"
+                                                         Height="26"
+                                                         MaxLength="600"
+                                                         Style="{StaticResource ToolbarFieldStyle}"
+                                                         textHistory:GroupedTextHistory.IsEnabled="True"
+                                                         textHistory:GroupedTextHistory.EnterMode="Submit"
+                                                         SpellCheck.IsEnabled="False"
+                                                         PreviewKeyDown="AiInstruction_OnPreviewKeyDown"
+                                                         TextChanged="AiInstruction_OnTextChanged" />
+                    </DockPanel>
+
+                    <StackPanel x:Name="AiBusy" Orientation="Horizontal" HorizontalAlignment="Left" Visibility="Collapsed">
+                        <ProgressBar x:Name="AiProgress"
+                                     Width="36"
+                                     Height="3"
+                                     Margin="6,0,8,0"
+                                     VerticalAlignment="Center"
+                                     IsIndeterminate="False"
+                                     BorderThickness="0"
+                                     Background="{StaticResource NotesPaperControlHover}"
+                                     Foreground="{StaticResource NotesPaperAccent}" />
+                        <TextBlock x:Name="AiBusyLabel" VerticalAlignment="Center" Foreground="{StaticResource NotesPaperMutedInk}" />
+                    </StackPanel>
+
+                    <StackPanel x:Name="AiLanguages" Orientation="Horizontal" HorizontalAlignment="Left" Visibility="Collapsed">
+                        <TextBlock x:Name="AiLanguageLabel" Margin="5,0,4,0" VerticalAlignment="Center" Foreground="{StaticResource NotesPaperMutedInk}" />
+                        <local:NoteFormattingToolbarButton x:Name="AiHebrewButton" Style="{StaticResource ToolbarAiButtonStyle}" Click="AiLanguage_OnClick" />
+                        <local:NoteFormattingToolbarButton x:Name="AiEnglishButton" Style="{StaticResource ToolbarAiButtonStyle}" Click="AiLanguage_OnClick" />
+                    </StackPanel>
+                </Grid>
+            </DockPanel>
+            </Grid>
         </Border>
 
         <Border x:Name="Flyout"
@@ -426,6 +511,51 @@
                               KeyboardNavigation.DirectionalNavigation="Cycle"
                               KeyboardNavigation.TabNavigation="Cycle"
                               Visibility="Collapsed" />
+
+                <!-- AI actions that do not fit a narrow strip. -->
+                <ItemsControl x:Name="AiMoreOptions"
+                              Width="150"
+                              ItemTemplate="{StaticResource ToolbarOptionTemplate}"
+                              KeyboardNavigation.DirectionalNavigation="Cycle"
+                              KeyboardNavigation.TabNavigation="Cycle"
+                              Visibility="Collapsed" />
+
+                <!-- The AI result: a preview or an answer and what to do with it. The note itself
+                     is untouched until Replace or Insert below. -->
+                <DockPanel x:Name="AiResultPanel" Width="264" Margin="2" Visibility="Collapsed" AutomationProperties.Name="AI result">
+                    <WrapPanel x:Name="AiResultActions"
+                                DockPanel.Dock="Bottom"
+                                Margin="0,6,0,0"
+                                Orientation="Horizontal"
+                                HorizontalAlignment="Right"
+                                KeyboardNavigation.TabNavigation="Cycle"
+                                KeyboardNavigation.DirectionalNavigation="Cycle">
+                        <local:NoteFormattingToolbarButton x:Name="AiReplaceButton" Style="{StaticResource ToolbarAiButtonStyle}" FontWeight="SemiBold" Click="AiReplaceButton_OnClick" />
+                        <local:NoteFormattingToolbarButton x:Name="AiInsertButton" Style="{StaticResource ToolbarAiButtonStyle}" Click="AiInsertButton_OnClick" />
+                        <local:NoteFormattingToolbarButton x:Name="AiCopyButton" Style="{StaticResource ToolbarAiButtonStyle}" Click="AiCopyButton_OnClick" />
+                        <local:NoteFormattingToolbarButton x:Name="AiQuickChatButton" Style="{StaticResource ToolbarAiButtonStyle}" Click="AiQuickChatButton_OnClick" />
+                        <local:NoteFormattingToolbarButton x:Name="AiRetryButton" Style="{StaticResource ToolbarAiButtonStyle}" Click="AiRetryButton_OnClick" />
+                        <local:NoteFormattingToolbarButton x:Name="AiCloseButton" Style="{StaticResource ToolbarAiButtonStyle}" Click="AiCloseButton_OnClick" />
+                    </WrapPanel>
+                    <TextBlock x:Name="AiResultNote"
+                               DockPanel.Dock="Bottom"
+                               Margin="2,4,2,0"
+                               FontSize="11"
+                               TextWrapping="Wrap"
+                               Foreground="{StaticResource NotesPaperMutedInk}"
+                               Visibility="Collapsed" />
+                    <ScrollViewer x:Name="AiResultScroll"
+                                  Style="{StaticResource FloatingToolsSharedScrollViewerStyle}"
+                                  MaxHeight="180"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  Focusable="False">
+                        <StackPanel Margin="2,1,2,0">
+                            <TextBlock x:Name="AiResultText" TextWrapping="Wrap" LineHeight="17" />
+                            <ItemsControl x:Name="AiFormulaChoices" Focusable="False" Visibility="Collapsed" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
             </Grid>
         </Border>
     </Canvas>

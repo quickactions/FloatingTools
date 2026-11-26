@@ -473,8 +473,10 @@ public sealed class NoteFormattingToolbarActionTests
         var last = editor.TransformToAncestor(f.Scroll).TransformBounds(editor.Selection.End.GetCharacterRect(LogicalDirection.Backward));
         var centre = (first.Left + last.Left) / 2;
         Assert.InRange(centre, toolbar.StripBounds.Left - 1, toolbar.StripBounds.Right + 1); // over the selection, in either direction
-        var buttons = toolbar.StripButtons.Children.OfType<NoteFormattingToolbarButton>().ToList();
+        // The AI button (after Alignment) shows only in a Notes with AI: none here.
+        var buttons = toolbar.StripButtons.Children.OfType<NoteFormattingToolbarButton>().Where(button => button.Visibility == Visibility.Visible).ToList();
         Assert.Equal([toolbar.BoldButton, toolbar.ItalicButton, toolbar.LinkButton, toolbar.SizeButton, toolbar.FontButton, toolbar.AlignButton], buttons);
+        Assert.Equal(Visibility.Collapsed, toolbar.AiButton.Visibility);
         Assert.True(buttons.Select(button => button.TranslatePoint(new Point(), toolbar.StripButtons).X).SequenceEqual(
             buttons.Select(button => button.TranslatePoint(new Point(), toolbar.StripButtons).X).Order()), "left to right, whatever the text");
 

@@ -37,6 +37,17 @@ public interface IActiveQuickChatConversation
         string assetFileName,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Adds a finished exchange made elsewhere in the app (Notes AI hands a long answer over
+    /// this way): the question and its already generated answer join the conversation as if
+    /// asked here, saved, with no request to the provider. Refused while a response is generating.
+    /// </summary>
+    Task AppendCompletedExchangeAsync(
+        string userText,
+        string assistantText,
+        CancellationToken cancellationToken = default) =>
+        Task.FromException(new NotSupportedException());
+
     Task NewChatAsync(CancellationToken cancellationToken = default);
 
     Task PrepareForExitAsync(CancellationToken cancellationToken = default);

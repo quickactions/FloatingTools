@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FloatingTools.App.Models;
 using FloatingTools.App.Notes;
+using FloatingTools.App.Notes.Ai;
 using FloatingTools.App.Notes.Import;
 using FloatingTools.App.Notes.Persistence;
 using FloatingTools.App.Services;
@@ -55,7 +56,8 @@ public partial class NotesToolViewModel : ObservableObject
         INotesDocumentStore? documentStore = null,
         INoteDocumentService? documentService = null,
         INotePdfEngine? pdfEngine = null,
-        INotesReaderStateStore? readerState = null)
+        INotesReaderStateStore? readerState = null,
+        NoteAiAssistant? ai = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         var resolvedDebounceDelay = debounceDelay ?? TimeSpan.FromMilliseconds(850);
@@ -70,6 +72,7 @@ public partial class NotesToolViewModel : ObservableObject
         _documentService = documentService ?? new NullNoteDocumentService();
         _pdfEngine = pdfEngine;
         _readerState = readerState ?? new NullNotesReaderStateStore();
+        Ai = ai;
         Defaults = defaults ?? NotesDefaultsViewModel.Detached();
         _screenImageCaptureService = screenImageCaptureService
             ?? new UnavailableScreenImageCaptureService();
@@ -100,6 +103,12 @@ public partial class NotesToolViewModel : ObservableObject
                 OnPropertyChanged(nameof(RenamingNote));
         };
     }
+
+    /// <summary>
+    /// Notes AI for selected text (the AI button of the formatting toolbar). Null: no AI in this
+    /// Notes instance, and the button is not shown.
+    /// </summary>
+    public NoteAiAssistant? Ai { get; }
 
     /// <summary>The Notes settings, shown on the Notes Settings page (N7).</summary>
     public NotesDefaultsViewModel Defaults { get; }
@@ -1280,6 +1289,7 @@ public partial class NotesToolViewModel : ObservableObject
 
     public async Task PrepareForExitAsync(CancellationToken cancellationToken = default)
     {
+        Ai?.Shutdown(); // no AI request outlives the app
         await CloseReaderAsync(); // saves the reading position, releases the document
         var undoAssets = _activeNoteEditor.DiscardAllUndoHistory();
         if (ActiveNote is { IsTemporary: true } temporary)

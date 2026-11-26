@@ -97,6 +97,8 @@ public sealed partial class NoteRichTextEditor
         if (NoteFormattingToolbar.Existing(InspectorHost) is not { IsShown: true } toolbar || !ReferenceEquals(toolbar.Editor, this)) return false;
         if (e.Key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None)
         {
+            // In an AI state Esc steps back out of it first (result, request, AI), then hides the toolbar.
+            if (toolbar.HandleAiEscape()) return true;
             toolbar.Dismiss();
             return true;
         }

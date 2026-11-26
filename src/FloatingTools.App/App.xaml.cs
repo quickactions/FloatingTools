@@ -4,6 +4,7 @@ using System.Windows;
 #if DEBUG
 using FloatingTools.App.Debugging;
 #endif
+using FloatingTools.App.Notes.Ai;
 using FloatingTools.App.Notes.MathInput;
 using FloatingTools.App.Platform.Windows;
 using FloatingTools.App.Models;
@@ -139,6 +140,15 @@ public partial class App : Application
             "notes-assets");
         // N9: one Notes asset store for every file a note owns (images, captures, documents).
         var notesAssets = new NotesAssetStore(notesAssetsPath);
+        // Notes AI: the assistant of selected text. It uses the provider, key and model configured
+        // for Quick Chat (the app's general assistant), and hands long answers to Quick Chat.
+        Func<string, string, string, Task<bool>>? openInQuickChat = null;
+        var applicationLanguageResolver = new ApplicationLanguageResolver();
+        var notesAi = new NoteAiAssistant(
+            new OpenAiNoteAiService(_quickChatHttpClient, quickChatConfigurationProvider),
+            openInQuickChat: (question, selectedText, answer) =>
+                openInQuickChat?.Invoke(question, selectedText, answer) ?? Task.FromResult(false),
+            language: applicationLanguageResolver.Resolve(settings.ApplicationLanguage));
         var notesToolViewModel = new NotesToolViewModel(
             new JsonNotesStore(notesPath),
             imageStore: new LocalNotesImageStore(notesAssets),
@@ -156,7 +166,8 @@ public partial class App : Application
             importService: new WindowsNoteImportService(),
             screenImageCaptureService: screenTextCaptureService,
             // N7: the Notes settings live in the Notes overview, saved with the other settings.
-            defaults: new NotesDefaultsViewModel(settings, settingsService));
+            defaults: new NotesDefaultsViewModel(settings, settingsService),
+            ai: notesAi);
         await notesToolViewModel.InitializeAsync();
         var quickChatImageStore = new LocalQuickChatImageStore();
         var quickChatAttachmentContentCache = new QuickChatAttachmentContentCache();
@@ -220,6 +231,19 @@ public partial class App : Application
             new WindowsClipboardService());
         translationToolViewModel.Settings.ApplicationLanguageChanged +=
             _ => calendarToolViewModel.RefreshApplicationLanguage();
+        translationToolViewModel.Settings.ApplicationLanguageChanged +=
+            mode => notesAi.Language = applicationLanguageResolver.Resolve(mode);
+        // A long Notes AI answer continues in Quick Chat: the finished exchange joins the
+        // conversation (no second request) and the panel shows it.
+        openInQuickChat = async (question, selectedText, answer) =>
+        {
+            await activeQuickChatConversation.InitializeAsync();
+            await activeQuickChatConversation.AppendCompletedExchangeAsync(
+                NoteAiAssistant.QuickChatQuestion(question, selectedText), answer);
+            quickChatViewModel.BackToChatCommand.Execute(null);
+            viewModel.SelectToolCommand.Execute(ToolId.QuickChat);
+            return true;
+        };
         translationToolViewModel.Settings.AppearanceChanged +=
             themeService.ApplyAppearance;
         await calendarToolViewModel.InitializeAsync();

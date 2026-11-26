@@ -257,9 +257,12 @@ public sealed class NotesOverviewTests
         Assert.True(o.OnScreen(o.Reset).Top > o.OnScreen(o.Alignment).Bottom, "Reset below the fields");
         Assert.Equal(o.OnScreen(o.Font).Left, o.OnScreen(o.Reset).Left, 1);   // at the start edge
 
-        // Only the four settings.
+        // Only the four settings, and the formula shortcuts guide below them.
         Assert.Equal(3, Descendants(o.Shell).OfType<ComboBox>().Count());
-        Assert.Single(Descendants(o.Shell).OfType<Button>(), button => button.IsVisible && !ReferenceEquals(button, o.Back));
+        var buttons = Descendants(o.Shell).OfType<Button>().Where(button => button.IsVisible && !ReferenceEquals(button, o.Back)).ToList();
+        Assert.Equal(2, buttons.Count);
+        Assert.Contains(buttons, button => button.Name == "FormulaGuideButton");
+        Assert.True(o.OnScreen(buttons.Single(button => button.Name == "FormulaGuideButton")).Top > o.OnScreen(o.Reset).Bottom, "the guide after the settings");
     });
 
     [Fact]
