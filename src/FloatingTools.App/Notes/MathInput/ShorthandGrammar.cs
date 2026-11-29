@@ -21,7 +21,7 @@ internal readonly record struct ShorthandToken(ShorthandTokenKind Kind, string T
 internal static class ShorthandLexer
 {
     private static readonly string[] Symbols =
-        ["<=", ">=", "!=", "->", "→", "(", ")", "[", "]", ",", "^", "_", "!", "/", "*", "·", "×", "+", "-", "=", "<", ">", "≤", "≥", "≠", "~", "≈", "±", "|"];
+        ["<=", ">=", "!=", "->", "→", "(", ")", "[", "]", "{", "}", ",", "^", "_", "!", "/", "*", "·", "×", "+", "-", "=", "<", ">", "≤", "≥", "≠", "~", "≈", "±", "|"];
 
     private const int WordCost = 10;
     private const int ConnectorCost = 4;
@@ -64,6 +64,13 @@ internal static class ShorthandLexer
                 while (end < text.Length && MathVocabulary.IsHebrewLetter(text[end])) end++;
                 if (!HebrewRun(text[index..end], vocabulary, tokens, fuzzy, ref usedFuzzy)) return null;
                 index = end;
+                continue;
+            }
+
+            if (character == '∫')
+            {
+                tokens.Add(Token("∫", vocabulary.Concept("integral"), isHebrew: false));
+                index++;
                 continue;
             }
 
@@ -212,6 +219,10 @@ internal sealed record AccentNode(string Command, MathNode Value) : MathNode;
 internal sealed record BigOperatorNode(string Command, MathNode? Lower, MathNode? Upper, MathNode? Body) : MathNode;
 internal sealed record LimitNode(MathNode Variable, MathNode Target, MathNode Body) : MathNode;
 internal sealed record IntegralNode(MathNode? Lower, MathNode? Upper, MathNode? Body, string? Differential) : MathNode;
+/// <summary>f(x) inside an integral: a one-letter function applied to its argument.</summary>
+internal sealed record AppliedNode(string Name, MathNode Argument) : MathNode;
+/// <summary>Factors written side by side inside an integral (x e^x, 2π).</summary>
+internal sealed record ImplicitProductNode(IReadOnlyList<MathNode> Factors) : MathNode;
 internal sealed record StatisticNode(string Id, IReadOnlyList<MathNode> Arguments) : MathNode;
 internal sealed record DistributionNode(string Name, IReadOnlyList<MathNode>? Parameters) : MathNode;
 
@@ -231,6 +242,10 @@ internal sealed class ShorthandParser(List<ShorthandToken> tokens)
     private int _groupDepth;
     private int _stopAtOf;
     private int _afterSim;
+    // Inside an integral (its bounds and body) the input is unmistakably math, so a few readings
+    // that stay text elsewhere are allowed there: sin x, f(x), x e^x, 2π, and פי as π in a bound.
+    private int _integral;
+    private int _integralBounds;
 
     public bool UsedStructure { get; private set; }
     public bool UsedMedium { get; private set; }
@@ -478,8 +493,18 @@ internal sealed class ShorthandParser(List<ShorthandToken> tokens)
             return new DotNode(value, root);
         }
 
+        if (_integral > 0 && IsFactor(value) && rest.All(IsFactor))
+        {
+            UsedStructure = true;
+            return new ImplicitProductNode([value, .. rest]);
+        }
+
         throw new ShorthandSyntaxException();
     }
+
+    private static bool IsFactor(MathNode node) =>
+        node is NumberNode or VariableNode or ConstantNode or GroupNode or PowerNode or SubscriptNode or RootNode
+            or AbsoluteNode or FunctionNode or AppliedNode or CoefficientNode or AccentNode;
 
     private static bool IsSimpleValue(MathNode node) =>
         node is NumberNode or VariableNode or ConstantNode or GroupNode
@@ -602,7 +627,15 @@ internal sealed class ShorthandParser(List<ShorthandToken> tokens)
             case ShorthandTokenKind.Concept when token.Concept!.Role == MathConceptRole.Constant:
                 return new ConstantNode(token.Concept.Latex);
             case ShorthandTokenKind.Concept when IsHebrewP(token):
-                return new VariableNode("p", false);
+                return _integralBounds > 0 ? new ConstantNode(@"\pi") : new VariableNode("p", false);
+            case ShorthandTokenKind.Symbol when token.Text == "{" && _integral > 0:
+            {
+                _groupDepth++;
+                var inner = Relation();
+                _groupDepth--;
+                Expect("}");
+                return new GroupNode(inner);
+            }
             case ShorthandTokenKind.Symbol when token.Text == "(":
                 _position--;
                 return Group();
@@ -661,6 +694,15 @@ internal sealed class ShorthandParser(List<ShorthandToken> tokens)
                 return Statistic(MathVocabulary.Default.Concept(token.Text == "P" ? "probability" : "expectation"), token);
             }
 
+            if (_integral > 0 && next.IsSymbol("("))
+            {
+                _position++;
+                var arguments = Arguments();
+                if (arguments.Count != 1) throw new ShorthandSyntaxException();
+                UsedStructure = true;
+                return new AppliedNode(token.Text, arguments[0]);
+            }
+
             if (_afterSim > 0 && char.IsAsciiLetterUpper(token.Text[0]) && next.IsSymbol("("))
             {
                 _position++;
@@ -673,6 +715,13 @@ internal sealed class ShorthandParser(List<ShorthandToken> tokens)
             return token.IsSymbol("(") ? Group() : Operand();
 
         var concept = token.Concept!;
+        // X∼Exp(λ): after ∼, "Exp" is the exponential distribution, not the function exp.
+        if (_afterSim > 0 && concept.Id == "exp" && _position + 1 < tokens.Count && tokens[_position + 1].IsSymbol("("))
+        {
+            _position++;
+            return Distribution(MathVocabulary.Default.Concept("exponential"));
+        }
+
         if (IsFunctionForm(_position))
         {
             _position++;
@@ -722,6 +771,17 @@ internal sealed class ShorthandParser(List<ShorthandToken> tokens)
                     return concept.Id == "cardinality"
                         ? new AbsoluteNode(arguments[0])
                         : new FunctionNode(concept.Latex, arguments[0], false);
+                }
+
+                // Inside an integral, sin x and ln x take a bare variable (sinxdx). A power right
+                // after it (sinx^2: sin(x²) or (sin x)²?) is left for the user to parenthesise.
+                if (_integral > 0 && concept.AllowsBareNumber && Peek() is { } bare
+                    && (bare.Kind == ShorthandTokenKind.Letter || bare.IsConcept(MathConceptRole.Variable)))
+                {
+                    var argument = Operand();
+                    if (Peek() is { } power && IsPowerOperator(power)) throw new ShorthandSyntaxException();
+                    UsedStructure = true;
+                    return new FunctionNode(concept.Latex, argument, true);
                 }
 
                 // sin30: a real reading, but "cost", "sine" and "logo" must stay words.
@@ -780,7 +840,7 @@ internal sealed class ShorthandParser(List<ShorthandToken> tokens)
         return new BigOperatorNode(concept.Latex, lower, upper, body);
     }
 
-    private (MathNode? Lower, MathNode? Upper, bool Bounded) Bounds(bool allowAssignment)
+    private (MathNode? Lower, MathNode? Upper, bool Bounded) Bounds(bool allowAssignment, bool bareLower = false)
     {
         MathNode? lower = null, upper = null;
         var bounded = false;
@@ -798,6 +858,11 @@ internal sealed class ShorthandParser(List<ShorthandToken> tokens)
                 lower = Bound();
                 bounded = true;
             }
+            else if (bareLower && BareLowerBoundAhead())
+            {
+                lower = Power();
+                bounded = true;
+            }
 
             if (PeekKeyword("upTo"))
             {
@@ -812,6 +877,35 @@ internal sealed class ShorthandParser(List<ShorthandToken> tokens)
         }
 
         return (lower, upper, bounded);
+    }
+
+    // ∫0עד1, int0to1: a simple value right before "עד"/"to" is the lower bound.
+    private bool BareLowerBoundAhead()
+    {
+        if (Peek() is null) return false;
+        var index = _position;
+        if (IsMinus(tokens[index])) index++;
+        if (index >= tokens.Count) return false;
+        var value = tokens[index];
+        var simple = value.Kind is ShorthandTokenKind.Number or ShorthandTokenKind.Letter
+            || value.IsConcept(MathConceptRole.Variable) || value.IsConcept(MathConceptRole.Constant) || IsHebrewP(value);
+        var next = NextWordIndex(index + 1);
+        return simple && next < tokens.Count && tokens[next].IsConcept("upTo");
+    }
+
+    // ∫_a^b, ∫^b_a: limits written as in LaTeX, each a value or a {group}.
+    private (MathNode? Lower, MathNode? Upper, bool Bounded)? ScriptBounds()
+    {
+        if (Peek() is not { } first || !(first.IsSymbol("_") || first.IsSymbol("^"))) return null;
+        MathNode? lower = null, upper = null;
+        for (var script = 0; script < 2 && Peek() is { } token && (token.IsSymbol("_") || token.IsSymbol("^")); script++)
+        {
+            _position++;
+            if (token.IsSymbol("_")) lower = lower is null ? Operand() : throw new ShorthandSyntaxException();
+            else upper = upper is null ? Operand() : throw new ShorthandSyntaxException();
+        }
+
+        return (lower, upper, true);
     }
 
     // k=1: a variable, then "=" or "שווה".
@@ -856,10 +950,43 @@ internal sealed class ShorthandParser(List<ShorthandToken> tokens)
         return new LimitNode(variable, target, body);
     }
 
-    /// <summary>∫ [מ a] [עד b] [של] body [dx]. English "int" needs bounds, "of" or a differential.</summary>
+    /// <summary>
+    /// ∫ [מ a | a] [עד b] [של] body [dx], or with written limits ∫_a^b (either order, braces
+    /// allowed). English "int" needs bounds, "of" or a differential. An integral with a
+    /// differential or bounds is unmistakably math, so the Medium readings inside it (2x, 1/x)
+    /// do not lower its confidence.
+    /// </summary>
     private MathNode Integral(bool hebrew)
     {
-        var (lower, upper, bounded) = Bounds(allowAssignment: false);
+        var medium = UsedMedium;
+        _integral++;
+        try
+        {
+            var node = IntegralParts(hebrew);
+            if (node is IntegralNode { Differential: not null } or IntegralNode { Lower: not null } or IntegralNode { Upper: not null })
+                UsedMedium = medium;
+            return node;
+        }
+        finally
+        {
+            _integral--;
+        }
+    }
+
+    private IntegralNode IntegralParts(bool hebrew)
+    {
+        MathNode? lower, upper;
+        bool bounded;
+        _integralBounds++;
+        try
+        {
+            (lower, upper, bounded) = ScriptBounds() ?? Bounds(allowAssignment: false, bareLower: true);
+        }
+        finally
+        {
+            _integralBounds--;
+        }
+
         var explicitBody = TakeOf();
         var body = Peek() is not null && StartsPrimary(_position) || Peek() is { } sign && IsMinus(sign) ? Sum() : null;
         string? differential = null;
@@ -903,7 +1030,9 @@ internal sealed class ShorthandParser(List<ShorthandToken> tokens)
         switch (id)
         {
             case "probability":
-                if (!starts) return IsHebrewP(word) ? new VariableNode("p", false) : throw new ShorthandSyntaxException();
+                if (!starts)
+                    return !IsHebrewP(word) ? throw new ShorthandSyntaxException()
+                        : _integralBounds > 0 ? new ConstantNode(@"\pi") : new VariableNode("p", false);
                 UsedStructure = true;
                 return new StatisticNode(id, [CompactEvent()]);
 
@@ -1047,6 +1176,8 @@ internal static class MathLatexPrinter
         FractionNode fraction => @"\frac{" + Bare(fraction.Numerator, random) + "}{" + Bare(fraction.Denominator, random) + "}",
         BinomialNode binomial => @"\binom{" + Bare(binomial.Top, random) + "}{" + Bare(binomial.Bottom, random) + "}",
         FunctionNode { BareNumber: true } function => function.Command + " " + Print(function.Argument, random),
+        AppliedNode applied => applied.Name + @"\left(" + Bare(applied.Argument, random) + @"\right)",
+        ImplicitProductNode product => string.Join(" ", product.Factors.Select(factor => Print(factor, random))),
         FunctionNode function => function.Command + @"\left(" + Bare(function.Argument, random) + @"\right)",
         CoefficientNode coefficient => coefficient.Number.Text + Print(coefficient.Term, random),
         DotNode dot => Print(dot.Left, random) + @" \cdot " + Print(dot.Right, random),
@@ -1084,7 +1215,7 @@ internal static class MathLatexPrinter
 
     // A power, subscript or factorial base that is not atomic is parenthesised.
     private static string Base(MathNode node, bool random) => node is NumberNode or VariableNode or ConstantNode or GroupNode
-        or FunctionNode { BareNumber: false } or RootNode or AbsoluteNode or AccentNode
+        or FunctionNode { BareNumber: false } or RootNode or AbsoluteNode or AccentNode or AppliedNode
         ? Print(node, random)
         : @"\left(" + Print(node, random) + @"\right)";
 }

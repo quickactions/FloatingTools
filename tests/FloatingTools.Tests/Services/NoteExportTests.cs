@@ -131,18 +131,43 @@ public sealed class NoteExportTests : IDisposable
         var wordDocument = Assert.IsType<W.Document>(mainPart.Document);
         var body = Assert.IsType<W.Body>(wordDocument.Body);
         var content = body.Elements().Where(element => element is W.Paragraph).Cast<W.Paragraph>().ToList();
-        Assert.True(content.Count >= 4);
-        Assert.Contains("Export note", content[0].InnerText);
-        Assert.Contains("Read docs now", content[1].InnerText);
-        Assert.NotNull(content[2].Descendants<W.Drawing>().SingleOrDefault());
-        Assert.Contains("שלום עולם", content[3].InnerText);
-        AssertBodyParagraphMatchesValidatedDirection(content[3], isRtl: true);
-        Assert.Empty(content[1].Descendants<W.Hyperlink>());
+        // The content only; the note's title is the document's title (as in PDF), not a paragraph.
+        Assert.Equal("Export note", document.PackageProperties.Title);
+        Assert.DoesNotContain(content, paragraph => paragraph.InnerText.Contains("Export note", StringComparison.Ordinal));
+        Assert.True(content.Count >= 3);
+        Assert.Contains("Read docs now", content[0].InnerText);
+        Assert.NotNull(content[1].Descendants<W.Drawing>().SingleOrDefault());
+        Assert.Contains("שלום עולם", content[2].InnerText);
+        AssertBodyParagraphMatchesValidatedDirection(content[2], isRtl: true);
+        Assert.Empty(content[0].Descendants<W.Hyperlink>());
         Assert.Empty(mainPart.HyperlinkRelationships);
-        var extent = Assert.Single(content[2].Descendants<DocumentFormat.OpenXml.Drawing.Wordprocessing.Extent>());
+        var extent = Assert.Single(content[1].Descendants<DocumentFormat.OpenXml.Drawing.Wordprocessing.Extent>());
         Assert.Equal(2d, (double)extent.Cx!.Value / extent.Cy!.Value, 2);
         Assert.NotEmpty(mainPart.ImageParts);
         Assert.Equal(before, Snapshot(note));
+    }
+
+    // N15: a chosen relative size is that share of the Word page whichever panel it was chosen in;
+    // an image saved without one keeps the width it always exported at.
+    [Theory]
+    [InlineData(150, 0.5)]
+    [InlineData(420, 0.5)]
+    [InlineData(400, null)]
+    public void Word_AnImagesWidth_DoesNotDependOnThePanelItWasSizedIn(double displayWidth, double? fraction)
+    {
+        var imagePath = CreatePng($"relative-{displayWidth}-{fraction}.png", 1200, 600);
+        var image = new ImageNoteBlock { AssetPath = imagePath, NaturalWidth = 1200, NaturalHeight = 600, DisplayWidth = displayWidth };
+        if (fraction is { } share) image.SetChosenWidth(displayWidth, share);
+
+        var result = NoteWordExporter.Create(new NoteDocument { Title = "Sizes", Blocks = new ObservableCollection<NoteBlock> { image } });
+
+        using var stream = new MemoryStream(result.Content);
+        using var document = WordprocessingDocument.Open(stream, false);
+        var extent = Assert.Single(document.MainDocumentPart!.Document!.Body!.Descendants<DocumentFormat.OpenXml.Drawing.Wordprocessing.Extent>());
+        const long contentWidthEmus = (11906L - 2 * 1440L) * 635L;
+        var expected = fraction is { } chosen ? chosen * contentWidthEmus : displayWidth * 9525;
+        Assert.Equal(expected, extent.Cx!.Value, 0.01 * expected);
+        Assert.Equal(2d, (double)extent.Cx.Value / extent.Cy!.Value, 2);
     }
 
     [Fact]
@@ -183,15 +208,11 @@ public sealed class NoteExportTests : IDisposable
         Assert.Equal((uint)1440, margins.Left?.Value);
 
         var paragraphs = body.Elements<W.Paragraph>().ToList();
-        Assert.Equal(3, paragraphs.Count);
-        Assert.Equal("Distinct title", paragraphs[0].InnerText);
-        var titleRun = Assert.Single(paragraphs[0].Elements<W.Run>());
-        Assert.NotNull(titleRun.RunProperties?.Bold);
-        Assert.Equal("36", titleRun.RunProperties?.FontSize?.Val?.Value);
-        Assert.Equal("Segoe UI", titleRun.RunProperties?.RunFonts?.Ascii?.Value);
-        Assert.Equal("English body text", paragraphs[1].InnerText);
-        AssertBodyParagraphMatchesValidatedDirection(paragraphs[1], isRtl: false);
-        var extent = Assert.Single(paragraphs[2].Descendants<DocumentFormat.OpenXml.Drawing.Wordprocessing.Extent>());
+        Assert.Equal(2, paragraphs.Count); // no title paragraph: the title is the document's title
+        Assert.Equal("Distinct title", document.PackageProperties.Title);
+        Assert.Equal("English body text", paragraphs[0].InnerText);
+        AssertBodyParagraphMatchesValidatedDirection(paragraphs[0], isRtl: false);
+        var extent = Assert.Single(paragraphs[1].Descendants<DocumentFormat.OpenXml.Drawing.Wordprocessing.Extent>());
         const long contentWidthEmus = (11906L - 2 * 1440L) * 635L;
         Assert.InRange(extent.Cx!.Value, 1, contentWidthEmus);
         Assert.Equal(2d, (double)extent.Cx.Value / extent.Cy!.Value, 2);
@@ -211,7 +232,7 @@ public sealed class NoteExportTests : IDisposable
             }
         };
 
-        var result = NoteWordExporter.Create(note);
+        var result = NoteWordExporter.Create(note, FloatingTools.App.Notes.Formatting.NoteTextDefaults.BuiltIn, includeTitle: true); // only when asked for
 
         using var stream = new MemoryStream(result.Content);
         using var document = WordprocessingDocument.Open(stream, false);
@@ -338,7 +359,7 @@ public sealed class NoteExportTests : IDisposable
         using var stream = new MemoryStream(result.Content);
         using var document = WordprocessingDocument.Open(stream, false);
         var body = Assert.IsType<W.Body>(document.MainDocumentPart?.Document?.Body);
-        var paragraphs = body.Elements<W.Paragraph>().Skip(1).ToList();
+        var paragraphs = body.Elements<W.Paragraph>().ToList(); // the content only: no title paragraph
         var sourceLines = text.Split('\n');
         Assert.Equal(sourceLines, paragraphs.Select(paragraph => paragraph.InnerText));
         Assert.Equal(expectedRtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight, editorDirection);
@@ -362,7 +383,7 @@ public sealed class NoteExportTests : IDisposable
         using var stream = new MemoryStream(result.Content);
         using var document = WordprocessingDocument.Open(stream, false);
         var body = Assert.IsType<W.Body>(document.MainDocumentPart?.Document?.Body);
-        var paragraphs = body.Elements<W.Paragraph>().Skip(1).ToList();
+        var paragraphs = body.Elements<W.Paragraph>().ToList();
         Assert.Equal(3, paragraphs.Count);
         Assert.All(paragraphs.Take(2), paragraph => AssertBodyParagraphMatchesValidatedDirection(paragraph, isRtl: true));
         AssertBodyParagraphMatchesValidatedDirection(paragraphs[2], isRtl: false);

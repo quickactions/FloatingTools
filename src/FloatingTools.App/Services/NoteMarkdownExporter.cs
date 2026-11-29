@@ -22,16 +22,25 @@ public static class NoteMarkdownExporter
         return note.Blocks.OfType<ImageNoteBlock>().Any();
     }
 
-    public static NoteExportResult Create(NoteDocument note, string markdownFileNameStem)
+    /// <summary>
+    /// The note's content as Markdown: no title is added (the note's title names the file;
+    /// <paramref name="includeTitle"/> writes it as a first "#" heading). A line that is all
+    /// bold at a heading size (what Markdown import makes of "#", "##" and "###", relative to
+    /// <paramref name="defaultPoints"/>, the Notes default size) is written back as that heading.
+    /// </summary>
+    public static NoteExportResult Create(NoteDocument note, string markdownFileNameStem, double? defaultPoints = null, bool includeTitle = false)
     {
         ArgumentNullException.ThrowIfNull(note);
         var stem = SafeZipFileName(markdownFileNameStem);
+        var options = new Options(defaultPoints ?? NoteTextDefaults.BuiltIn.Points, includeTitle);
         return HasImageBlocks(note)
-            ? CreateZip(note, stem)
-            : new NoteExportResult(Utf8WithoutBom.GetBytes(CreateMarkdown(note, null)), false);
+            ? CreateZip(note, stem, options)
+            : new NoteExportResult(Utf8WithoutBom.GetBytes(CreateMarkdown(note, null, options)), false);
     }
 
-    private static NoteExportResult CreateZip(NoteDocument note, string stem)
+    private sealed record Options(double DefaultPoints, bool IncludeTitle);
+
+    private static NoteExportResult CreateZip(NoteDocument note, string stem, Options options)
     {
         using var output = new MemoryStream();
         var images = new List<ExportedImage>();
@@ -48,7 +57,7 @@ public static class NoteMarkdownExporter
             hadImageError = true;
             images.Add(new ExportedImage(number, string.Empty, []));
             return new ImageMarkdown(number, string.Empty, IsAvailable: false);
-        });
+        }, options);
 
         using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true, Utf8WithoutBom))
         {
@@ -64,12 +73,11 @@ public static class NoteMarkdownExporter
 
     private static string CreateMarkdown(
         NoteDocument note,
-        Func<ImageNoteBlock, ImageMarkdown>? exportImage)
+        Func<ImageNoteBlock, ImageMarkdown>? exportImage,
+        Options options)
     {
-        var sections = new List<string>
-        {
-            $"# {EscapeInline(GetTitle(note).Replace('\r', ' ').Replace('\n', ' '))}"
-        };
+        var sections = new List<string>();
+        if (options.IncludeTitle) sections.Add($"# {EscapeInline(GetTitle(note).Replace('\r', ' ').Replace('\n', ' '))}");
         var imageNumber = 0;
         foreach (var block in note.Blocks)
         {
@@ -78,7 +86,7 @@ public static class NoteMarkdownExporter
                 case TextNoteBlock text:
                     var formatting = TextBlockFormatting.Resolve(text, out _);
                     sections.Add(formatting.Marks.Any(IsMarkdownMark)
-                        ? FormattedTextBlock(text, formatting)
+                        ? FormattedTextBlock(text, formatting, options.DefaultPoints)
                         : EscapeTextBlock(text.Text, text.MathEscapes));
                     break;
 
@@ -149,7 +157,7 @@ public static class NoteMarkdownExporter
     private static bool IsMarkdownMark(NoteTextMark mark) =>
         mark.Type is NoteMarkKind.Bold or NoteMarkKind.Italic or NoteMarkKind.Link;
 
-    private static string FormattedTextBlock(TextNoteBlock block, TextFormatting formatting)
+    private static string FormattedTextBlock(TextNoteBlock block, TextFormatting formatting, double defaultPoints)
     {
         var spans = InlineMathText.Parse(block.Text, block.MathInputs, block.MathEscapes);
         var lines = new List<List<(InlineMathSpan Span, int Unit)>> { new() };
@@ -181,7 +189,7 @@ public static class NoteMarkdownExporter
         var result = new StringBuilder();
         for (var index = 0; index < lines.Count; index++)
         {
-            result.Append(FormattedLine(lines[index], formatting));
+            result.Append(FormattedLine(lines[index], formatting, defaultPoints));
             if (index == lines.Count - 1) continue;
             if (lines[index].Count > 0 && lines[index + 1].Count > 0) result.Append("  ");
             result.Append(Environment.NewLine);
@@ -193,9 +201,10 @@ public static class NoteMarkdownExporter
     // Emphasis and links as a stack (a link outermost, then bold, then italic), so overlapping
     // ranges become properly nested Markdown. Whitespace never opens emphasis and is moved
     // outside a delimiter ("**a** b", never "**a **b"), which Markdown would not read as bold.
-    private static string FormattedLine(List<(InlineMathSpan Span, int Unit)> pieces, TextFormatting formatting)
+    private static string FormattedLine(List<(InlineMathSpan Span, int Unit)> pieces, TextFormatting formatting, double defaultPoints)
     {
         var lineSpans = pieces.Select(piece => piece.Span).ToList();
+        var heading = HeadingLevel(pieces, formatting, defaultPoints);
         var escapeDollar = lineSpans.Any(span => span is InlineFormulaSpan);
         var output = new StringBuilder();
         var open = new List<(char Kind, string? Url)>();
@@ -214,6 +223,7 @@ public static class NoteMarkdownExporter
 
         void Emit(string text, CharacterStyle style, bool whitespace)
         {
+            if (heading > 0) style = style with { Bold = false }; // a heading is bold itself
             var desired = new List<(char Kind, string? Url)>();
             if (style.Link is { } link) desired.Add(('L', link));
             if (style.Bold) desired.Add(('B', null));
@@ -263,7 +273,33 @@ public static class NoteMarkdownExporter
         }
 
         while (open.Count > 0) Close();
-        return EscapeOrderedListMarker(output.ToString());
+        return heading > 0 ? new string('#', heading) + " " + output.ToString().TrimStart() : EscapeOrderedListMarker(output.ToString());
+    }
+
+    // A line all bold at one heading size (and nothing else, no link): Markdown's heading of that level.
+    private static int HeadingLevel(List<(InlineMathSpan Span, int Unit)> pieces, TextFormatting formatting, double defaultPoints)
+    {
+        double? size = null;
+        var any = false;
+        foreach (var (span, unit) in pieces)
+        {
+            IEnumerable<CharacterStyle> styles = span is InlineTextSpan text
+                ? formatting.Runs(unit, unit + text.Text.Length)
+                    .Where(run => !string.IsNullOrWhiteSpace(text.Text.Substring(run.Start - unit, run.Length))).Select(run => run.Style)
+                : [formatting.StyleAt(unit)];
+            foreach (var style in styles)
+            {
+                if (!style.Bold || style.Points is not { } points || style.Link is not null
+                    || size is { } seen && Math.Abs(seen - points) > 0.01) return 0;
+                size = points;
+                any = true;
+            }
+        }
+
+        if (!any) return 0;
+        for (var level = NoteHeadingStyle.MinimumLevel; level <= 3; level++)
+            if (NoteHeadingStyle.PointsFor(level, defaultPoints) is { } heading && Math.Abs(heading - size!.Value) < 0.01) return level;
+        return 0;
     }
 
     // A text line is prose and inline formulas: prose is escaped (including '$', so a price

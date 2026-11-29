@@ -318,6 +318,34 @@ public sealed class NoteRichTextRealInputTests(ITestOutputHelper output)
             Pump(300);
         }
 
+        /// <summary>
+        /// A real left-button drag that starts at a point of an element and then follows screen
+        /// offsets from that start, one small step at a time (the pointer never jumps), calling
+        /// <paramref name="afterStep"/> after each move with the button still down.
+        /// </summary>
+        public void DragPath(FrameworkElement element, Point from, IReadOnlyList<Vector> offsets, Action<int>? afterStep = null)
+        {
+            if (Aborted || PresentationSource.FromVisual(element) is null) return;
+            var start = ToScreen(element, from);
+            if (!Safe(start)) return;
+            SetCursorPos(start.X, start.Y);
+            Pump(120);
+            if (!Safe(start)) return;
+            Mouse(LeftDown);
+            Pump(120);
+            for (var step = 0; step < offsets.Count; step++)
+            {
+                var point = new NativePoint { X = start.X + (int)Math.Round(offsets[step].X), Y = start.Y + (int)Math.Round(offsets[step].Y) };
+                if (!Safe(point)) { Mouse(LeftUp); return; }
+                SetCursorPos(point.X, point.Y);
+                Pump(35);
+                afterStep?.Invoke(step);
+            }
+
+            Mouse(LeftUp);
+            Pump(300);
+        }
+
         private static NativePoint ToScreen(FrameworkElement element, Point at)
         {
             var screen = element.PointToScreen(at);

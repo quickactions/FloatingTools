@@ -44,6 +44,24 @@ public sealed class NotePdfImageTests : IDisposable
     private static IReadOnlyList<(Page Page, IPdfImage Image)> Images(UglyToad.PdfPig.PdfDocument document) =>
         Pages(document).SelectMany(page => page.GetImages().Select(image => (page, image))).ToList();
 
+    // N15: a size the user chose is a share of the page, so the PDF does not depend on the panel
+    // it was chosen in; an image saved without one is exported exactly as before.
+    [Theory]
+    [InlineData(150)] // chosen in a narrow panel
+    [InlineData(420)] // the same share chosen in a wide one
+    public void AChosenRelativeSize_IsThatShareOfThePdfPage_WhicheverPanelItWasChosenIn(double chosenWidth)
+    {
+        var path = Create("relative.png", 1600, 800);
+        var block = Block(path, 1600, 800, chosenWidth);
+        block.SetChosenWidth(chosenWidth, 0.5);
+
+        using var document = Open(Export(Note("Image", block)));
+
+        var (_, image) = Assert.Single(Images(document));
+        Assert.Equal(ContentWidth / 2, image.BoundingBox.Width, 1);
+        Assert.Equal(image.BoundingBox.Width / 2, image.BoundingBox.Height, 0.5);
+    }
+
     [Fact]
     public void AnImageKeepsItsAspectRatioAndIsCentered_AtTheSizeNotesShowsIt()
     {

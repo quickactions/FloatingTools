@@ -236,7 +236,7 @@ public sealed class NotesDocumentViewTests : IDisposable
         {
             "insertion" => Descendants(h.View).OfType<Border>().First(border => border.Name == "InsertionZone"),
             "rich" => Descendants(h.View).OfType<NoteRichTextEditor>().First(),
-            "legacy" => Descendants(h.View).OfType<FloatingTools.App.Controls.NoteDirectionalTextBox>().First(),
+            "legacy" => Descendants(h.View).OfType<FloatingTools.App.Controls.NoteDirectionalTextBox>().First(box => box.Name == "TextBlockEditor"), // the note's editor (not the find box)
             _ => throw new ArgumentOutOfRangeException(nameof(surface))
         };
         var menu = target.ContextMenu!;

@@ -3,8 +3,14 @@ using FloatingTools.App.Notes.MathInput;
 
 namespace FloatingTools.App.Notes.Formatting;
 
-/// <summary>A piece of a paragraph's saved text in one character style.</summary>
-public sealed record FormattedSegment(string Text, CharacterStyle Style);
+/// <summary>
+/// A piece of a paragraph in one character style: prose (its text as shown, escapes resolved),
+/// or one inline formula (<see cref="Latex"/>; <see cref="Text"/> is then its saved $…$ form).
+/// </summary>
+public sealed record FormattedSegment(string Text, CharacterStyle Style, string? Latex = null)
+{
+    public bool IsFormula => Latex is not null;
+}
 
 /// <summary>One paragraph (a line of the saved text) for an export.</summary>
 public sealed record FormattedParagraph(int Index, string Text, IReadOnlyList<FormattedSegment> Segments, NoteParagraphAlignment Alignment);
@@ -46,6 +52,77 @@ public static class FormattedTextExport
             paragraphs.Add(new FormattedParagraph(index, text[start..end], segments, formatting.AlignmentOf(index)));
         }
 
+        return paragraphs;
+    }
+
+    /// <summary>
+    /// As <see cref="Paragraphs"/>, with every inline formula a segment of its own (its LaTeX in
+    /// <see cref="FormattedSegment.Latex"/>) and prose as it reads (escapes resolved): what an
+    /// export that draws formulas natively needs (Word's equations).
+    /// </summary>
+    public static IReadOnlyList<FormattedParagraph> ParagraphsWithFormulas(TextNoteBlock block)
+    {
+        var formatting = TextBlockFormatting.Resolve(block, out var units);
+        var unitStyles = new CharacterStyle[units.Length];
+        if (formatting.Marks.Count > 0)
+            foreach (var run in formatting.Runs(0, units.Length))
+                for (var unit = run.Start; unit < run.End; unit++) unitStyles[unit] = run.Style;
+        CharacterStyle StyleOf(int unit) => formatting.Marks.Count > 0 && unit < unitStyles.Length ? unitStyles[unit] : CharacterStyle.Plain;
+
+        var lines = Lines(block.Text).ToList();
+        var paragraphs = new List<FormattedParagraph>();
+        var segments = new List<FormattedSegment>();
+        var prose = new System.Text.StringBuilder();
+        CharacterStyle proseStyle = default;
+        void FlushProse()
+        {
+            if (prose.Length > 0) segments.Add(new FormattedSegment(prose.ToString(), proseStyle));
+            prose.Clear();
+        }
+
+        void EndParagraph()
+        {
+            FlushProse();
+            var index = paragraphs.Count;
+            var (start, end) = index < lines.Count ? lines[index] : (block.Text.Length, block.Text.Length);
+            paragraphs.Add(new FormattedParagraph(index, block.Text[start..end], segments, formatting.AlignmentOf(index)));
+            segments = [];
+        }
+
+        var spans = InlineMathText.Parse(block.Text, block.MathInputs, block.MathEscapes);
+        var next = 0;
+        for (var spanIndex = 0; spanIndex < spans.Count; spanIndex++)
+        {
+            switch (spans[spanIndex])
+            {
+                case InlineTextSpan text:
+                    for (var character = 0; character < text.Text.Length; character++, next++)
+                    {
+                        var value = text.Text[character];
+                        if (value is '\r' or '\n')
+                        {
+                            if (value == '\r' && character + 1 < text.Text.Length && text.Text[character + 1] == '\n') { character++; next++; }
+                            EndParagraph();
+                            continue;
+                        }
+
+                        var style = StyleOf(next);
+                        if (prose.Length > 0 && style != proseStyle) FlushProse();
+                        proseStyle = style;
+                        prose.Append(value);
+                    }
+
+                    break;
+
+                case InlineFormulaSpan formula:
+                    FlushProse();
+                    segments.Add(new FormattedSegment(InlineMathText.WriteFormula(spans, spanIndex), StyleOf(next), formula.Latex));
+                    next++;
+                    break;
+            }
+        }
+
+        EndParagraph();
         return paragraphs;
     }
 

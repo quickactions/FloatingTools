@@ -723,14 +723,14 @@ public sealed class MarkdownNoteConverterTests(ITestOutputHelper output)
         var imported = Note(Import(markdown));
         imported.Title = "Round trip";
 
-        var exported = Encoding.UTF8.GetString(FloatingTools.App.Services.NoteMarkdownExporter.Create(imported, "round-trip").Content);
+        var exported = Encoding.UTF8.GetString(FloatingTools.App.Services.NoteMarkdownExporter.Create(imported, "round-trip", DefaultPoints).Content);
         var again = Import(exported).Cast<TextNoteBlock>().ToList();
 
         static string Whole(IEnumerable<TextNoteBlock> blocks) => string.Join("\n\n", blocks.Select(Visible));
         var before = Whole(imported.Blocks.Cast<TextNoteBlock>());
         var after = Whole(again);
-        Assert.StartsWith("Round trip\n\n", after); // the export's own title line
-        Assert.Equal(before, after["Round trip\n\n".Length..]);
+        Assert.Equal(before, after); // the content only: no title line is added
+        Assert.StartsWith("# Heading one", exported); // the heading is written back as a heading
 
         // Bold, italic, links and formulas survive; sizes, code font and alignment are what
         // Markdown cannot say, so they come back as plain text (the documented degradation).
@@ -740,7 +740,9 @@ public sealed class MarkdownNoteConverterTests(ITestOutputHelper output)
         Assert.Equal(NoteLinkPolicy.Normalize("https://example.com/rt"), StyleOf(block, "a link").Link);
         Assert.Contains("x^2", Formulas(block));
         var heading = again.First(text => Visible(text).Contains("Heading one", StringComparison.Ordinal));
-        Assert.Equal(Bold, StyleOf(heading, "Heading one"));
+        var original = imported.Blocks.Cast<TextNoteBlock>().First(text => Visible(text).Contains("Heading one", StringComparison.Ordinal));
+        Assert.Equal(StyleOf(original, "Heading one"), StyleOf(heading, "Heading one")); // bold at the H1 size, as imported
+        Assert.True(StyleOf(heading, "Heading one").Bold);
         var list = again.First(text => Visible(text).Contains("• second", StringComparison.Ordinal));
         Assert.True(StyleOf(list, "strong").Bold);
         Assert.Null(StyleOf(again.First(text => Visible(text).Contains("code stays", StringComparison.Ordinal)), "code").Family);

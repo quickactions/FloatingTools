@@ -298,8 +298,8 @@ internal sealed class NotePdfDocumentBuilder
             }
 
             double naturalWidth = image.Width, naturalHeight = image.Height;
-            var requested = block.DisplayWidth > 0 ? block.DisplayWidth : naturalWidth;
-            var width = Math.Min(Math.Min(requested, naturalWidth), NotePdfLayout.ContentWidthDips);
+            // N15: a chosen size is relative to the page; an older one is exported as it always was.
+            var width = Math.Min(FloatingTools.App.Notes.NoteImageLayout.ExportWidth(block, NotePdfLayout.ContentWidthDips, naturalWidth), NotePdfLayout.ContentWidthDips);
             var height = width * naturalHeight / naturalWidth;
             if (height > NotePdfLayout.ContentHeightDips)
             {

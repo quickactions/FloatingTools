@@ -20,6 +20,21 @@ public sealed class WindowsNoteImportService : INoteImportService
         return Task.FromResult(accepted == true ? dialog.FileName : null);
     }
 
+    public Task<string?> PickImportFileAsync(CancellationToken cancellationToken = default)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Import into Notes",
+            Filter = "Markdown and HTML (*.md;*.markdown;*.html;*.htm)|*.md;*.markdown;*.html;*.htm"
+                + "|Markdown files (*.md;*.markdown)|*.md;*.markdown|HTML files (*.html;*.htm)|*.html;*.htm",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+        var owner = Owner();
+        var accepted = owner is null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
+        return Task.FromResult(accepted == true ? dialog.FileName : null);
+    }
+
     public void ShowImportFailed(string fileName, string reason) =>
         MessageBox.Show(
             $"Could not import “{fileName}”.\n\n{reason}",

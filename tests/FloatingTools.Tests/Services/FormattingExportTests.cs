@@ -45,7 +45,7 @@ public sealed class FormattingExportTests
         Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors.Select(error => $"{error.Description} {error.Path?.XPath}")));
 
         var mainPart = document.MainDocumentPart!;
-        var paragraphs = mainPart.Document!.Body!.Elements<W.Paragraph>().Skip(1).ToList(); // after the title
+        var paragraphs = mainPart.Document!.Body!.Elements<W.Paragraph>().ToList(); // the content only (the title is the document's title)
         W.Run Run(string text) => paragraphs[0].Descendants<W.Run>().Single(run => run.InnerText == text);
 
         Assert.NotNull(Run("Bold").RunProperties!.Bold);
@@ -72,7 +72,7 @@ public sealed class FormattingExportTests
         var result = NoteWordExporter.Create(Note(hebrew));
         using var stream = new MemoryStream(result.Content);
         using var document = WordprocessingDocument.Open(stream, false);
-        var paragraphs = document.MainDocumentPart!.Document!.Body!.Elements<W.Paragraph>().Skip(1).ToList();
+        var paragraphs = document.MainDocumentPart!.Document!.Body!.Elements<W.Paragraph>().ToList();
 
         Assert.Null(paragraphs[0].ParagraphProperties!.Justification);  // as N4 validated: no override
         Assert.Null(paragraphs[0].ParagraphProperties!.BiDi);
@@ -87,7 +87,7 @@ public sealed class FormattingExportTests
         var result = NoteWordExporter.Create(Note(plain));
         using var stream = new MemoryStream(result.Content);
         using var document = WordprocessingDocument.Open(stream, false);
-        var paragraphs = document.MainDocumentPart!.Document!.Body!.Elements<W.Paragraph>().Skip(1).ToList();
+        var paragraphs = document.MainDocumentPart!.Document!.Body!.Elements<W.Paragraph>().ToList();
         Assert.Equal(["Plain line", "Second"], paragraphs.Select(paragraph => paragraph.InnerText));
         Assert.All(paragraphs, paragraph => Assert.Single(paragraph.Descendants<W.Run>()));
         Assert.Empty(document.MainDocumentPart.HyperlinkRelationships);
@@ -100,8 +100,8 @@ public sealed class FormattingExportTests
     private static string Markdown(params NoteBlock[] blocks) =>
         Encoding.UTF8.GetString(NoteMarkdownExporter.Create(Note(blocks), "note").Content);
 
-    private static string Body(string markdown) =>
-        string.Join(Environment.NewLine, markdown.Split(Environment.NewLine).Skip(2)).TrimEnd();
+    // The content only: no title line is added.
+    private static string Body(string markdown) => markdown.TrimEnd();
 
     [Fact]
     public void Markdown_BoldItalicAndLinks_AreStandardMarkdown()

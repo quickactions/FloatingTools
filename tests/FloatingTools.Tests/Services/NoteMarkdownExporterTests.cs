@@ -40,7 +40,7 @@ public sealed class NoteMarkdownExporterTests : IDisposable
     }
 
     [Fact]
-    public void TextOnly_ProducesUtf8MarkdownWithTitleFallbackAndNoBom()
+    public void TextOnly_ProducesUtf8MarkdownOfTheContentOnly_AndNoBom()
     {
         var note = new NoteDocument
         {
@@ -55,9 +55,11 @@ public sealed class NoteMarkdownExporterTests : IDisposable
 
         Assert.False(result.HasMissingOrUnreadableImages);
         Assert.False(result.Content.AsSpan().StartsWith(Encoding.UTF8.GetPreamble()));
-        Assert.Equal($"# Untitled note{Environment.NewLine}{Environment.NewLine}שלום English 123{Environment.NewLine}",
-            Encoding.UTF8.GetString(result.Content));
+        Assert.Equal($"שלום English 123{Environment.NewLine}", Encoding.UTF8.GetString(result.Content)); // no title line is added
         Assert.Throws<InvalidDataException>(() => OpenZip(result.Content));
+        // Only when asked for, the title (with its fallback) is the first heading.
+        Assert.Equal($"# Untitled note{Environment.NewLine}{Environment.NewLine}שלום English 123{Environment.NewLine}",
+            Encoding.UTF8.GetString(NoteMarkdownExporter.Create(note, "Untitled note", includeTitle: true).Content));
     }
 
     [Fact]
@@ -75,7 +77,8 @@ public sealed class NoteMarkdownExporterTests : IDisposable
 
         var markdown = Encoding.UTF8.GetString(NoteMarkdownExporter.Create(note, "Title").Content);
 
-        Assert.StartsWith("# Title \\#1", markdown);
+        Assert.StartsWith("\\# heading", markdown); // the content first: no title line
+        Assert.StartsWith("# Title \\#1", Encoding.UTF8.GetString(NoteMarkdownExporter.Create(note, "Title", includeTitle: true).Content));
         Assert.Contains("\\# heading  " + Environment.NewLine + "\\- item", markdown);
         Assert.Contains(Environment.NewLine + Environment.NewLine + "1\\. item", markdown);
         Assert.Contains("\\*literal\\* \\[text\\] \\`code\\`", markdown);
@@ -191,13 +194,13 @@ public sealed class NoteMarkdownExporterTests : IDisposable
     }
 
     [Fact]
-    public void EmptyNote_ProducesTitleOnlyMarkdown()
+    public void EmptyNote_ProducesEmptyMarkdown()
     {
         var note = new NoteDocument { Title = "Empty" };
 
         var markdown = Encoding.UTF8.GetString(NoteMarkdownExporter.Create(note, "Empty").Content);
 
-        Assert.Equal($"# Empty{Environment.NewLine}", markdown);
+        Assert.Equal(Environment.NewLine, markdown); // nothing is invented for an empty note
     }
 
     [Fact]

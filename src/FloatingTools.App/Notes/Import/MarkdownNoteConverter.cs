@@ -75,8 +75,8 @@ public static class MarkdownNoteConverter
     public const string QuotePrefix = "│ ";
     public const string Rule = "────────────";
     public const string CellSeparator = " | ";
-    private const string Indent = "    ";
-    private static readonly string[] Bullets = ["•", "◦", "▪"];
+    internal const string Indent = "    ";
+    internal static readonly string[] Bullets = ["•", "◦", "▪"];
 
     private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
         .UsePipeTables()
@@ -111,15 +111,15 @@ public static class MarkdownNoteConverter
 
     // ------------------------------------------------------------------ the intermediate model
 
-    private readonly record struct Style(bool Bold, bool Italic, string? Link, double? Points, string? Family);
+    internal readonly record struct Style(bool Bold, bool Italic, string? Link, double? Points, string? Family);
 
-    private abstract record Piece(Style Style);
+    internal abstract record Piece(Style Style);
 
-    private sealed record TextPiece(string Text, Style Style) : Piece(Style);
+    internal sealed record TextPiece(string Text, Style Style) : Piece(Style);
 
-    private sealed record FormulaPiece(string Latex, Style Style) : Piece(Style);
+    internal sealed record FormulaPiece(string Latex, Style Style) : Piece(Style);
 
-    private sealed class Line
+    internal sealed class Line
     {
         public List<Piece> Pieces { get; } = [];
         public NoteParagraphAlignment Alignment { get; set; }
@@ -128,11 +128,14 @@ public static class MarkdownNoteConverter
     }
 
     /// <summary>One top-level Markdown block's lines, or a formula block.</summary>
-    private abstract record Segment;
+    internal abstract record Segment;
 
-    private sealed record LinesSegment(List<Line> Lines) : Segment;
+    internal sealed record LinesSegment(List<Line> Lines) : Segment;
 
-    private sealed record FormulaSegment(string Latex) : Segment;
+    internal sealed record FormulaSegment(string Latex) : Segment;
+
+    /// <summary>An image block of the source (HTML import's embedded pictures).</summary>
+    internal sealed record ImageSegment(ImageNoteBlock Image) : Segment;
 
     // ------------------------------------------------------------------ Markdown → lines
 
@@ -525,133 +528,148 @@ public static class MarkdownNoteConverter
 
         // ------------------------------------------------------------------ lines → Notes blocks
 
-        public IReadOnlyList<NoteBlock> Finish()
+        public IReadOnlyList<NoteBlock> Finish() => Assemble(_segments);
+    }
+
+    /// <summary>
+    /// Segments (a source document's top-level blocks as lines, and its formula blocks) as Notes
+    /// blocks: consecutive segments of one reading direction share a text block, a change of
+    /// direction or a long document starts a new one (<see cref="BlockCharacters"/>). Shared by
+    /// the Markdown and HTML imports.
+    /// </summary>
+    internal static IReadOnlyList<NoteBlock> Assemble(IReadOnlyList<Segment> segments)
+    {
+        var blocks = new List<NoteBlock>();
+        var group = new List<Line>();
+        var characters = 0;
+        var direction = TextDirection.Neutral;
+
+        void Flush()
         {
-            var blocks = new List<NoteBlock>();
-            var group = new List<Line>();
-            var characters = 0;
-            var direction = TextDirection.Neutral;
+            if (group.Count == 0) return;
+            var text = BuildTextBlock(group);
+            text.PreserveBoundaryBefore = blocks.Count > 0; // its own direction or size: never joined with the one before
+            blocks.Add(text);
+            group = [];
+            characters = 0;
+            direction = TextDirection.Neutral;
+        }
 
-            void Flush()
+        void Add(Line line)
+        {
+            group.Add(line);
+            characters += Length(line) + 1;
+        }
+
+        foreach (var segment in segments)
+        {
+            if (segment is FormulaSegment formula)
             {
-                if (group.Count == 0) return;
-                var text = BuildTextBlock(group);
-                text.PreserveBoundaryBefore = blocks.Count > 0; // its own direction or size: never joined with the one before
-                blocks.Add(text);
-                group = [];
-                characters = 0;
-                direction = TextDirection.Neutral;
+                Flush();
+                blocks.Add(new FormulaNoteBlock { Source = formula.Latex });
+                continue;
             }
 
-            void Add(Line line)
+            if (segment is ImageSegment image)
             {
-                group.Add(line);
-                characters += Length(line) + 1;
+                Flush();
+                blocks.Add(image.Image);
+                continue;
             }
 
-            foreach (var segment in _segments)
+            var lines = ((LinesSegment)segment).Lines;
+            var segmentDirection = TextDirectionResolver.Resolve(Prose(lines)).Direction;
+            if (segmentDirection != TextDirection.Neutral && direction != TextDirection.Neutral && segmentDirection != direction) Flush();
+            if (group.Count + 1 + lines.Count > BlockLines || characters + lines.Sum(Length) + lines.Count > BlockCharacters) Flush();
+            if (group.Count > 0) Add(new Line()); // a blank line between Markdown blocks
+            foreach (var line in lines)
             {
-                if (segment is FormulaSegment formula)
+                if (group.Count >= BlockLines || characters >= BlockCharacters) Flush(); // one Markdown block longer than a text block
+                Add(line);
+            }
+
+            if (direction == TextDirection.Neutral) direction = segmentDirection;
+        }
+
+        Flush();
+        return TrimEmpty(blocks);
+    }
+
+    private static IReadOnlyList<NoteBlock> TrimEmpty(List<NoteBlock> blocks) =>
+        blocks.Where(block => block is not TextNoteBlock text || !string.IsNullOrWhiteSpace(text.Text)).ToList();
+
+    private static int Length(Line line) =>
+        line.Pieces.Sum(piece => piece is TextPiece text ? text.Text.Length : 1);
+
+    private static string Prose(List<Line> lines)
+    {
+        var text = new StringBuilder();
+        foreach (var line in lines)
+        {
+            foreach (var piece in line.Pieces)
+                if (piece is TextPiece textPiece) text.Append(textPiece.Text);
+            text.Append('\n');
+        }
+
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// One Notes text block: its spans (prose and formulas), its marks counted in content
+    /// units (a formula is one unit), its paragraph alignments by line — then the saved
+    /// form, written as every Notes writer writes it (metadata before the text).
+    /// </summary>
+    private static TextNoteBlock BuildTextBlock(List<Line> lines)
+    {
+        var spans = new List<InlineMathSpan>();
+        var prose = new StringBuilder();
+        var marks = new MarkBuilder();
+        var paragraphs = new List<NoteParagraphFormat>();
+        var unit = 0;
+        for (var index = 0; index < lines.Count; index++)
+        {
+            if (index > 0)
+            {
+                prose.Append('\n');
+                unit++;
+            }
+
+            var line = lines[index];
+            if (line.Alignment != NoteParagraphAlignment.Auto)
+                paragraphs.Add(new NoteParagraphFormat { Index = index, Align = NoteParagraphFormat.Format(line.Alignment) });
+            foreach (var piece in line.Pieces)
+            {
+                if (piece is FormulaPiece formula)
                 {
-                    Flush();
-                    blocks.Add(new FormulaNoteBlock { Source = formula.Latex });
+                    if (prose.Length > 0)
+                    {
+                        spans.Add(new InlineTextSpan(prose.ToString()));
+                        prose.Clear();
+                    }
+
+                    spans.Add(new InlineFormulaSpan(formula.Latex));
+                    marks.Add(unit, 1, formula.Style);
+                    unit++;
                     continue;
                 }
 
-                var lines = ((LinesSegment)segment).Lines;
-                var segmentDirection = TextDirectionResolver.Resolve(Prose(lines)).Direction;
-                if (segmentDirection != TextDirection.Neutral && direction != TextDirection.Neutral && segmentDirection != direction) Flush();
-                if (group.Count + 1 + lines.Count > BlockLines || characters + lines.Sum(Length) + lines.Count > BlockCharacters) Flush();
-                if (group.Count > 0) Add(new Line()); // a blank line between Markdown blocks
-                foreach (var line in lines)
-                {
-                    if (group.Count >= BlockLines || characters >= BlockCharacters) Flush(); // one Markdown block longer than a text block
-                    Add(line);
-                }
-
-                if (direction == TextDirection.Neutral) direction = segmentDirection;
+                var text = ((TextPiece)piece).Text;
+                prose.Append(text);
+                marks.Add(unit, text.Length, piece.Style);
+                unit += text.Length;
             }
-
-            Flush();
-            return TrimEmpty(blocks);
         }
 
-        private static IReadOnlyList<NoteBlock> TrimEmpty(List<NoteBlock> blocks) =>
-            blocks.Where(block => block is not TextNoteBlock text || !string.IsNullOrWhiteSpace(text.Text)).ToList();
-
-        private static int Length(Line line) =>
-            line.Pieces.Sum(piece => piece is TextPiece text ? text.Text.Length : 1);
-
-        private static string Prose(List<Line> lines)
+        if (prose.Length > 0) spans.Add(new InlineTextSpan(prose.ToString()));
+        var content = InlineMathText.Serialize(spans);
+        var formatting = TextFormatting.Create(marks.Build(), paragraphs, TextUnits.From(spans));
+        return new TextNoteBlock
         {
-            var text = new StringBuilder();
-            foreach (var line in lines)
-            {
-                foreach (var piece in line.Pieces)
-                    if (piece is TextPiece textPiece) text.Append(textPiece.Text);
-                text.Append('\n');
-            }
-
-            return text.ToString();
-        }
-
-        /// <summary>
-        /// One Notes text block: its spans (prose and formulas), its marks counted in content
-        /// units (a formula is one unit), its paragraph alignments by line — then the saved
-        /// form, written as every Notes writer writes it (metadata before the text).
-        /// </summary>
-        private static TextNoteBlock BuildTextBlock(List<Line> lines)
-        {
-            var spans = new List<InlineMathSpan>();
-            var prose = new StringBuilder();
-            var marks = new MarkBuilder();
-            var paragraphs = new List<NoteParagraphFormat>();
-            var unit = 0;
-            for (var index = 0; index < lines.Count; index++)
-            {
-                if (index > 0)
-                {
-                    prose.Append('\n');
-                    unit++;
-                }
-
-                var line = lines[index];
-                if (line.Alignment != NoteParagraphAlignment.Auto)
-                    paragraphs.Add(new NoteParagraphFormat { Index = index, Align = NoteParagraphFormat.Format(line.Alignment) });
-                foreach (var piece in line.Pieces)
-                {
-                    if (piece is FormulaPiece formula)
-                    {
-                        if (prose.Length > 0)
-                        {
-                            spans.Add(new InlineTextSpan(prose.ToString()));
-                            prose.Clear();
-                        }
-
-                        spans.Add(new InlineFormulaSpan(formula.Latex));
-                        marks.Add(unit, 1, formula.Style);
-                        unit++;
-                        continue;
-                    }
-
-                    var text = ((TextPiece)piece).Text;
-                    prose.Append(text);
-                    marks.Add(unit, text.Length, piece.Style);
-                    unit += text.Length;
-                }
-            }
-
-            if (prose.Length > 0) spans.Add(new InlineTextSpan(prose.ToString()));
-            var content = InlineMathText.Serialize(spans);
-            var formatting = TextFormatting.Create(marks.Build(), paragraphs, TextUnits.From(spans));
-            return new TextNoteBlock
-            {
-                MathEscapes = content.Escapes,
-                MathInputs = content.Inputs.Count > 0 ? content.Inputs.ToList() : null,
-                Formatting = NoteTextFormatting.From(formatting, content.Text, content.Escapes),
-                Text = content.Text
-            };
-        }
+            MathEscapes = content.Escapes,
+            MathInputs = content.Inputs.Count > 0 ? content.Inputs.ToList() : null,
+            Formatting = NoteTextFormatting.From(formatting, content.Text, content.Escapes),
+            Text = content.Text
+        };
     }
 
     /// <summary>Marks for styled runs, one mark per kind and value over each contiguous run.</summary>

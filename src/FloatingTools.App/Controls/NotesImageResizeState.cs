@@ -47,9 +47,7 @@ public sealed class NotesImageResizeState
             var horizontalWidthChange = NormalizeFinite(horizontalChange) * 2;
             var verticalWidthChange = NormalizeFinite(verticalChange)
                 * NormalizePositive(aspectRatio, 1);
-            var widthDelta = Math.Abs(verticalWidthChange) > Math.Abs(horizontalWidthChange)
-                ? verticalWidthChange
-                : horizontalWidthChange;
+            var widthDelta = Blend(horizontalWidthChange, verticalWidthChange);
             var proposed = Math.Clamp(
                 OriginalWidth + widthDelta,
                 MinimumWidth,
@@ -80,6 +78,21 @@ public sealed class NotesImageResizeState
 
         _isCompleted = true;
         return true;
+    }
+
+    /// <summary>
+    /// One width change from the two axes' estimates (2 × horizontal for a centred image, the
+    /// vertical times the aspect ratio): each weighted by its own size. It is the dominant axis's
+    /// estimate when one axis moved much more, exactly the estimate when both agree (the pointer
+    /// on the corner's own path), and it passes smoothly through zero when they disagree — never
+    /// the jump from growing to shrinking that choosing the larger axis makes (that choice flips
+    /// sign wherever the two are equal and opposite: dragging a bottom corner out sideways while
+    /// drifting up near the bottom of the page).
+    /// </summary>
+    internal static double Blend(double horizontal, double vertical)
+    {
+        var weight = Math.Abs(horizontal) + Math.Abs(vertical);
+        return weight < 1e-9 ? 0 : (horizontal * Math.Abs(horizontal) + vertical * Math.Abs(vertical)) / weight;
     }
 
     private static double NormalizeFinite(double value) =>

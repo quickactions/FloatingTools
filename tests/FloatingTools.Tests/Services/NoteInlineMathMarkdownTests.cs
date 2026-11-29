@@ -11,7 +11,7 @@ public sealed class NoteInlineMathMarkdownTests
     {
         var note = new NoteDocument { Title = "Inline", Blocks = [new TextNoteBlock { Text = text, MathInputs = inputs }] };
         var markdown = Encoding.UTF8.GetString(NoteMarkdownExporter.Create(note, "Inline").Content).Replace("\r\n", "\n");
-        return markdown[(markdown.IndexOf("\n\n", StringComparison.Ordinal) + 2)..].TrimEnd('\n');
+        return markdown.TrimEnd('\n'); // the content only: no title line is added
     }
 
     [Fact]

@@ -231,8 +231,12 @@ public partial class App : Application
             new WindowsClipboardService());
         translationToolViewModel.Settings.ApplicationLanguageChanged +=
             _ => calendarToolViewModel.RefreshApplicationLanguage();
-        translationToolViewModel.Settings.ApplicationLanguageChanged +=
-            mode => notesAi.Language = applicationLanguageResolver.Resolve(mode);
+        notesToolViewModel.ApplicationLanguage = applicationLanguageResolver.Resolve(settings.ApplicationLanguage);
+        translationToolViewModel.Settings.ApplicationLanguageChanged += mode =>
+        {
+            notesAi.Language = applicationLanguageResolver.Resolve(mode);
+            notesToolViewModel.ApplicationLanguage = notesAi.Language;
+        };
         // A long Notes AI answer continues in Quick Chat: the finished exchange joins the
         // conversation (no second request) and the panel shows it.
         openInQuickChat = async (question, selectedText, answer) =>

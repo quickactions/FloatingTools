@@ -143,7 +143,60 @@ public partial class ImageNoteBlock : NoteBlock
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LayoutWidth))]
     [NotifyPropertyChangedFor(nameof(LayoutHeight))]
+    [NotifyPropertyChangedFor(nameof(HasValidWidthFraction))]
     private double _displayWidth;
+
+    /// <summary>
+    /// The width the user chose, as a fraction of the page (0–1]: the image keeps it when the
+    /// panel changes size (see Notes.NoteImageLayout). Absent for an image never resized, and in
+    /// notes saved before relative sizes; older builds keep it as an unknown property.
+    /// </summary>
+    [ObservableProperty]
+    [property: JsonPropertyName("widthFraction")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [NotifyPropertyChangedFor(nameof(HasValidWidthFraction))]
+    private double? _widthFraction;
+
+    /// <summary>
+    /// The <see cref="DisplayWidth"/> saved with <see cref="WidthFraction"/>. An older build that
+    /// resizes the image changes only DisplayWidth; then the fraction no longer describes it and
+    /// is not used (the saved width is).
+    /// </summary>
+    [property: JsonPropertyName("widthFractionOf")]
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasValidWidthFraction))]
+    private double? _widthFractionOf;
+
+    /// <summary>Whether <see cref="WidthFraction"/> is the size to show (it describes the saved width).</summary>
+    [JsonIgnore]
+    public bool HasValidWidthFraction => WidthFraction is > 0 and <= 1
+        && WidthFractionOf is { } of && Math.Abs(of - DisplayWidth) < 0.5;
+
+    /// <summary>Sets the user's chosen size: the width it was shown at, and the page fraction it is.</summary>
+    public void SetChosenWidth(double width, double fraction) => SetSize(width, fraction, width);
+
+    /// <summary>
+    /// Sets the saved size as one change: every field first, then the notifications, so nothing
+    /// bound to the size (the shown width, the decoded picture) ever sees a half-updated size —
+    /// a resize or an undo decodes the picture once, at its new size.
+    /// </summary>
+    public void SetSize(double displayWidth, double? fraction, double? fractionOf)
+    {
+        var changed = Math.Abs(DisplayWidth - displayWidth) > 1e-9 || WidthFraction != fraction || WidthFractionOf != fractionOf;
+        if (!changed) return;
+#pragma warning disable MVVMTK0034 // the fields are set together on purpose; the notifications follow
+        _widthFraction = fraction;
+        _widthFractionOf = fractionOf;
+        _displayWidth = displayWidth;
+#pragma warning restore MVVMTK0034
+        OnPropertyChanged(nameof(WidthFraction));
+        OnPropertyChanged(nameof(WidthFractionOf));
+        OnPropertyChanged(nameof(HasValidWidthFraction));
+        OnPropertyChanged(nameof(DisplayWidth));
+        OnPropertyChanged(nameof(LayoutWidth));
+        OnPropertyChanged(nameof(LayoutHeight));
+    }
 
     [property: JsonIgnore]
     [ObservableProperty]

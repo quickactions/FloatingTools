@@ -36,7 +36,7 @@ public sealed class NotesDefaultExportTests
     private static List<W.Paragraph> Body(byte[] docx, out WordprocessingDocument document)
     {
         document = WordprocessingDocument.Open(new MemoryStream(docx), false);
-        return document.MainDocumentPart!.Document!.Body!.Elements<W.Paragraph>().Skip(1).ToList(); // after the title
+        return document.MainDocumentPart!.Document!.Body!.Elements<W.Paragraph>().ToList(); // the content only (the title is the document's title)
     }
 
     [Fact]

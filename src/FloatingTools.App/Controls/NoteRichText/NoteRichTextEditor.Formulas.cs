@@ -321,7 +321,8 @@ public sealed partial class NoteRichTextEditor
     protected override void OnPreviewMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         if (TryOpenLinkAt(e.GetPosition(this), e.ClickCount, Keyboard.Modifiers)
-            || HandleFormulaPress(e.GetPosition(this), e.ClickCount, Keyboard.Modifiers))
+            || HandleFormulaPress(e.GetPosition(this), e.ClickCount, Keyboard.Modifiers)
+            || HandleLineEdgePress(e.GetPosition(this), e.ClickCount, Keyboard.Modifiers))
         {
             e.Handled = true;
             return;
@@ -382,7 +383,7 @@ public sealed partial class NoteRichTextEditor
         if (_formulaDragAnchor is not { } anchor
             || Math.Abs(point.X - _formulaPressPoint.X) < SystemParameters.MinimumHorizontalDragDistance
                 && Math.Abs(point.Y - _formulaPressPoint.Y) < SystemParameters.MinimumVerticalDragDistance
-            || GetPositionFromPoint(point, true) is not { } pointer) return;
+            || DragPositionAt(point) is not { } pointer) return;
         Selection.Select(anchor, Map.PointerAt(Map.OffsetOf(pointer), Document));
     }
 

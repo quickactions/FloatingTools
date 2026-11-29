@@ -10,6 +10,8 @@ using A = DocumentFormat.OpenXml.Drawing;
 using DW = DocumentFormat.OpenXml.Drawing.Wordprocessing;
 using PIC = DocumentFormat.OpenXml.Drawing.Pictures;
 using W = DocumentFormat.OpenXml.Wordprocessing;
+using M = DocumentFormat.OpenXml.Math;
+using FloatingTools.App.Services.NoteWord;
 
 namespace FloatingTools.App.Services;
 
@@ -25,11 +27,14 @@ public static class NoteWordExporter
     public static NoteExportResult Create(NoteDocument note) => Create(note, NoteTextDefaults.BuiltIn);
 
     /// <summary>
-    /// The note as a Word document. Text without its own font, size or alignment uses the
-    /// Notes <paramref name="defaults"/> (N7); at the built-in defaults the output is what this
-    /// exporter always wrote (Arial 11 pt, the per-direction alignment).
+    /// The note as a Word document: its content only. The note's title is the document's title
+    /// (File → Info), not a paragraph of it, as in PDF export; <paramref name="includeTitle"/>
+    /// writes it as a first heading too. Text without its own font, size or alignment uses the
+    /// Notes <paramref name="defaults"/> (N7). Inline formulas and formula blocks are Word
+    /// equations (editable); a formula Word's equations cannot represent here is a picture of
+    /// it with its LaTeX as alt text, and one that cannot even be drawn is its LaTeX source.
     /// </summary>
-    public static NoteExportResult Create(NoteDocument note, NoteTextDefaults defaults)
+    public static NoteExportResult Create(NoteDocument note, NoteTextDefaults defaults, bool includeTitle = false)
     {
         ArgumentNullException.ThrowIfNull(note);
         using var output = new MemoryStream();
@@ -39,12 +44,13 @@ public static class NoteWordExporter
                    WordprocessingDocumentType.Document,
                    autoSave: true))
         {
+            document.PackageProperties.Title = GetTitle(note);
             var mainPart = document.AddMainDocumentPart();
             var body = new W.Body();
             mainPart.Document = new W.Document(body);
-            body.Append(CreateTitleParagraph(GetTitle(note)));
+            if (includeTitle) body.Append(CreateTitleParagraph(GetTitle(note)));
 
-            uint imageId = 1;
+            var ids = new DrawingIds();
             foreach (var block in note.Blocks)
             {
                 switch (block)
@@ -52,14 +58,14 @@ public static class NoteWordExporter
                     case TextNoteBlock text:
                         var isRtl = ParagraphDirectionResolver.Resolve(text.Text)
                             == System.Windows.FlowDirection.RightToLeft;
-                        foreach (var line in FormattedTextExport.Paragraphs(text))
+                        foreach (var line in FormattedTextExport.ParagraphsWithFormulas(text))
                         {
-                            body.Append(CreateFormattedParagraph(mainPart, line, isRtl, defaults));
+                            body.Append(CreateFormattedParagraph(mainPart, line, isRtl, defaults, ids));
                         }
                         break;
 
                     case ImageNoteBlock image:
-                        if (TryCreateImageParagraph(mainPart, image, ImageTitlePolicy.GetDisplayTitle(note, image), imageId++, out var paragraph))
+                        if (TryCreateImageParagraph(mainPart, image, ImageTitlePolicy.GetDisplayTitle(note, image), ids.Next(), out var paragraph))
                         {
                             body.Append(paragraph);
                         }
@@ -71,7 +77,7 @@ public static class NoteWordExporter
                         break;
 
                     case FormulaNoteBlock formula:
-                        if (CreateFormulaParagraph(mainPart, formula, imageId++) is { } formulaParagraph)
+                        if (CreateFormulaParagraph(mainPart, formula, ids.Next()) is { } formulaParagraph)
                         {
                             body.Append(formulaParagraph);
                         }
@@ -131,7 +137,8 @@ public static class NoteWordExporter
         MainDocumentPart mainPart,
         FormattedParagraph source,
         bool isRtl,
-        NoteTextDefaults defaults)
+        NoteTextDefaults defaults,
+        DrawingIds ids)
     {
         var alignment = source.Alignment == NoteParagraphAlignment.Auto ? defaults.Alignment : source.Alignment;
         var paragraph = new W.Paragraph(CreateBodyParagraphProperties(isRtl, alignment));
@@ -139,6 +146,14 @@ public static class NoteWordExporter
         string? linkUrl = null;
         foreach (var segment in source.Segments)
         {
+            if (segment.Latex is { } latex)
+            {
+                // An inline formula: a Word equation in the line (never inside a hyperlink).
+                link = null;
+                paragraph.Append(CreateInlineFormula(mainPart, latex, segment.Style, defaults, ids));
+                continue;
+            }
+
             var run = new W.Run(CreateRunProperties(isRtl, segment.Style, defaults), CreateText(segment.Text));
             if (segment.Style.Link is not { } url)
             {
@@ -159,12 +174,51 @@ public static class NoteWordExporter
             link.Append(run);
         }
 
-        if (!paragraph.Descendants<W.Run>().Any())
+        if (!paragraph.Descendants<W.Run>().Any() && !paragraph.Elements<M.OfficeMath>().Any())
         {
             paragraph.Append(new W.Run(CreateRunProperties(isRtl), CreateText(string.Empty)));
         }
 
         return paragraph;
+    }
+
+    /// <summary>Drawing ids, unique in the document (pictures and formula pictures).</summary>
+    private sealed class DrawingIds
+    {
+        private uint _next = 1;
+
+        public uint Next() => _next++;
+    }
+
+    /// <summary>
+    /// An inline formula: a Word equation; when Word's equations cannot represent it here, a
+    /// picture of it at the line's size (its LaTeX as the alt text); when it cannot even be
+    /// drawn, its LaTeX source in a monospace font, so nothing is ever silently wrong or lost.
+    /// </summary>
+    private static OpenXmlElement CreateInlineFormula(MainDocumentPart mainPart, string latex, CharacterStyle style, NoteTextDefaults defaults, DrawingIds ids)
+    {
+        if (LatexOfficeMath.Convert(latex) is { } math) return math;
+        if (FormulaRendering.RenderBitmap(new FormulaNoteBlock { Source = latex }, FormulaExportDpi) is { } bitmap)
+        {
+            var imagePart = mainPart.AddImagePart(ImagePartType.Png);
+            using (var png = new MemoryStream())
+            {
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                encoder.Save(png);
+                png.Position = 0;
+                imagePart.FeedData(png);
+            }
+
+            // Drawn at display size (WpfMathFormulaRenderer.Scale); shown at the line's size.
+            var points = style.Points ?? defaults.Points;
+            var scale = points * 96 / 72 / WpfMathFormulaRenderer.Scale;
+            var widthEmus = Math.Min(PrintableWidthEmus, Math.Max(1, (long)Math.Round(bitmap.PixelWidth * 96d / bitmap.DpiX * scale * EmusPerDip)));
+            var heightEmus = Math.Max(1, (long)Math.Round(widthEmus * (double)bitmap.PixelHeight / bitmap.PixelWidth));
+            return new W.Run(CreateDrawing(mainPart.GetIdOfPart(imagePart), "Formula", ids.Next(), widthEmus, heightEmus, latex));
+        }
+
+        return new W.Run(CreateRunProperties(isRtl: false, fontFamily: "Consolas"), CreateText("$" + latex + "$"));
     }
 
     private static W.Paragraph CreateTextParagraph(
@@ -224,9 +278,8 @@ public static class NoteWordExporter
             }
 
             var (naturalWidth, naturalHeight) = ReadImageDimensions(image.AssetPath);
-            var requestedWidth = image.DisplayWidth > 0
-                ? Math.Min(image.DisplayWidth, naturalWidth)
-                : naturalWidth;
+            // N15: a chosen size is relative to the page; an older one is exported as it always was.
+            var requestedWidth = NoteImageLayout.ExportWidth(image, PrintableWidthEmus / (double)EmusPerDip, naturalWidth);
             var widthEmus = Math.Min(
                 PrintableWidthEmus,
                 Math.Max(1, (long)Math.Round(requestedWidth * EmusPerDip)));
@@ -265,6 +318,19 @@ public static class NoteWordExporter
         FormulaNoteBlock formula,
         uint imageId)
     {
+        // A formula block is a display equation, editable in Word; a picture when Word's
+        // equations cannot represent its LaTeX here.
+        if (string.Equals(formula.Syntax, FormulaNoteBlock.LatexSyntax, StringComparison.OrdinalIgnoreCase)
+            && LatexOfficeMath.ConvertDisplay(formula.Source) is { } equation)
+        {
+            return new W.Paragraph(
+                new W.ParagraphProperties(
+                    new W.BiDi { Val = false },
+                    new W.SpacingBetweenLines { After = "120" },
+                    new W.Justification { Val = W.JustificationValues.Center }),
+                equation);
+        }
+
         if (FormulaRendering.RenderBitmap(formula, FormulaExportDpi) is not { } bitmap)
         {
             return string.IsNullOrWhiteSpace(formula.Source) ? null : CreateFormulaSourceParagraph(formula.Source);

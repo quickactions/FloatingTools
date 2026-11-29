@@ -108,7 +108,7 @@ public sealed class MathVocabulary
         new("t", MathConceptRole.Variable, "t", ["טי"], []),
 
         new("pi", MathConceptRole.Constant, @"\pi", ["פאי"], ["pi"]),
-        new("infinity", MathConceptRole.Constant, @"\infty", ["אינסוף"], ["infinity"]),
+        new("infinity", MathConceptRole.Constant, @"\infty", ["אינסוף"], ["infinity", "inf"]),
         new("alpha", MathConceptRole.Constant, @"\alpha", ["אלפא"], ["alpha"]),
         new("beta", MathConceptRole.Constant, @"\beta", ["בטא"], ["beta"]),
         new("gamma", MathConceptRole.Constant, @"\gamma", ["גמא", "גאמה"], ["gamma"]),

@@ -116,6 +116,7 @@ public sealed partial class NoteRichTextEditor : RichTextBox, INoteTextEditor
         // A hidden editor stops listening; shown again, it reloads only if the block changed.
         Unloaded += (_, _) =>
         {
+            ClearSearchMatches(); // a find in note shows matches only on editors on screen
             _history.CloseGroup();
             if (_block is not null) _block.PropertyChanged -= OnBlockPropertyChanged;
             _listening = false;

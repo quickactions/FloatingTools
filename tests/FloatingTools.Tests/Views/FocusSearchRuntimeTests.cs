@@ -40,8 +40,9 @@ public sealed class FocusSearchRuntimeTests
             }
         });
 
+    // With the overview open, Ctrl+F is the search of all notes, its query selected (as before N17).
     [Fact]
-    public void Notes_FocusSearch_OpensNotesMenuAndSelectsExistingQuery()
+    public void Notes_FocusSearch_InTheOverview_SelectsTheExistingNotesQuery()
         => WpfTestApplication.Run(() =>
         {
             var viewModel = new NotesToolViewModel(
@@ -49,6 +50,7 @@ public sealed class FocusSearchRuntimeTests
                 TimeSpan.Zero);
             viewModel.InitializeAsync().GetAwaiter().GetResult();
             viewModel.SearchQuery = "meeting";
+            viewModel.IsMenuOpen = true;
             var view = new NotesToolView { DataContext = viewModel };
 
             RunFocusSearch(view, view.FocusSearch, out var window);
@@ -59,6 +61,30 @@ public sealed class FocusSearchRuntimeTests
                     view, "NotesSearchTextBox");
                 Assert.Same(textBox, Keyboard.FocusedElement);
                 Assert.Equal("meeting", textBox.SelectedText);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+
+    // N17: on the note page, Ctrl+F finds in the note; the overview stays closed.
+    [Fact]
+    public void Notes_FocusSearch_OnTheNotePage_FocusesFindInNote()
+        => WpfTestApplication.Run(() =>
+        {
+            var viewModel = new NotesToolViewModel(
+                new RecordingNotesStore(new NotesStorageState { Notes = [] }),
+                TimeSpan.Zero);
+            viewModel.InitializeAsync().GetAwaiter().GetResult();
+            var view = new NotesToolView { DataContext = viewModel };
+
+            RunFocusSearch(view, view.FocusSearch, out var window);
+            try
+            {
+                Assert.False(viewModel.IsMenuOpen);
+                Assert.True(view.IsFindOpen);
+                Assert.Same(FindByName<System.Windows.Controls.TextBox>(view, "NoteFindTextBox"), Keyboard.FocusedElement);
             }
             finally
             {

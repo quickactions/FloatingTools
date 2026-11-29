@@ -23,6 +23,8 @@
              styles are the shared Notes-paper tokens (SharedUi/Styles/NotesPaper.xaml). -->
         <converters:NoteTitleDirectionConverter x:Key="NoteTitleDirectionConverter" />
         <converters:LocalImagePathConverter x:Key="LocalImagePathConverter" />
+        <converters:NoteImageSourceConverter x:Key="NoteImageSourceConverter" />
+        <converters:NoteImageDimensionConverter x:Key="NoteImageDimensionConverter" />
         <converters:NoteModifiedDateConverter x:Key="NoteModifiedDateConverter" />
         <converters:NoteTitleStartAlignmentConverter x:Key="NoteTitleStartAlignmentConverter" />
         <converters:ResponsiveImageDimensionConverter x:Key="ResponsiveImageDimensionConverter" />
@@ -31,9 +33,8 @@
                BasedOn="{StaticResource FloatingToolsSharedToolTipStyle}" />
 
         <Style x:Key="NotesImageResizeThumbStyle" TargetType="{x:Type Thumb}">
-            <Setter Property="Width" Value="10" />
-            <Setter Property="Height" Value="10" />
-            <Setter Property="Cursor" Value="SizeNWSE" />
+            <Setter Property="Width" Value="8" />
+            <Setter Property="Height" Value="8" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="{x:Type Thumb}">
@@ -98,9 +99,65 @@
             <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
             <!-- The title fills the header; where it starts is set on the header itself (N7C). -->
             <Setter Property="TitleHorizontalAlignment" Value="Stretch" />
-            <Setter Property="TitleMargin" Value="0,0,20,0" />
+            <!-- Room at the end for the previous/next chevrons and the header's own chevron. -->
+            <Setter Property="TitleMargin" Value="0,0,72,0" />
             <Setter Property="ChevronBrush" Value="{DynamicResource FloatingToolsBrushForegroundMuted}" />
             <Setter Property="CornerRadius" Value="0" />
+        </Style>
+
+        <!-- The find-in-note bar's buttons (as the PDF reader's search bar). -->
+        <Style x:Key="NotesFindIconButtonStyle"
+               TargetType="{x:Type Button}"
+               BasedOn="{StaticResource FloatingToolsSharedIconButtonStyle}">
+            <Setter Property="Width" Value="26" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Padding" Value="0" />
+            <Style.Resources>
+                <Style TargetType="{x:Type Path}">
+                    <Setter Property="Stroke" Value="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
+                    <Setter Property="StrokeThickness" Value="1.3" />
+                    <Setter Property="StrokeStartLineCap" Value="Round" />
+                    <Setter Property="StrokeEndLineCap" Value="Round" />
+                    <Setter Property="StrokeLineJoin" Value="Round" />
+                    <Setter Property="Width" Value="12" />
+                    <Setter Property="Height" Value="12" />
+                    <Setter Property="HorizontalAlignment" Value="Center" />
+                    <Setter Property="VerticalAlignment" Value="Center" />
+                </Style>
+            </Style.Resources>
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.4" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- The header's previous/next note chevrons: small, quiet, mirrored with the interface direction. -->
+        <Style x:Key="NotesHeaderNavigationButtonStyle"
+               TargetType="{x:Type Button}"
+               BasedOn="{StaticResource FloatingToolsSharedIconButtonStyle}">
+            <Setter Property="Width" Value="22" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Style.Resources>
+                <Style TargetType="{x:Type Path}">
+                    <Setter Property="Stroke" Value="{DynamicResource FloatingToolsBrushForegroundMuted}" />
+                    <Setter Property="StrokeThickness" Value="1.3" />
+                    <Setter Property="StrokeStartLineCap" Value="Round" />
+                    <Setter Property="StrokeEndLineCap" Value="Round" />
+                    <Setter Property="StrokeLineJoin" Value="Round" />
+                    <Setter Property="Width" Value="6" />
+                    <Setter Property="Height" Value="10" />
+                    <Setter Property="HorizontalAlignment" Value="Center" />
+                    <Setter Property="VerticalAlignment" Value="Center" />
+                </Style>
+            </Style.Resources>
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.35" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <!-- Selectable, not navigation. No Margin: the row Border already insets it. -->
@@ -910,33 +967,111 @@
                         BorderBrush="Transparent"
                         BorderThickness="1"
                         Background="Transparent">
-                    <Image Source="{Binding AssetPath, Converter={StaticResource LocalImagePathConverter}}"
+                    <Grid>
+                    <!-- N15: decoded for the size it is shown at (the file keeps its full quality),
+                         scaled with high quality. -->
+                    <Image x:Name="NoteImage"
                            Stretch="Uniform"
-                           SnapsToDevicePixels="True">
-                        <Image.Width>
-                            <MultiBinding Converter="{StaticResource ResponsiveImageDimensionConverter}"
-                                          ConverterParameter="Width">
-                                <Binding Path="LayoutWidth" />
+                           SnapsToDevicePixels="True"
+                           RenderOptions.BitmapScalingMode="HighQuality">
+                        <Image.Source>
+                            <MultiBinding Converter="{StaticResource NoteImageSourceConverter}">
+                                <Binding Path="AssetPath" />
+                                <Binding />
                                 <Binding Path="ActualWidth" ElementName="NoteBlocksItemsControl" />
-                                <Binding Path="AspectRatio" />
+                                <Binding RelativeSource="{RelativeSource Self}" />
+                                <Binding Path="DisplayWidth" />
+                                <Binding Path="HasValidWidthFraction" />
+                                <Binding Path="WidthFraction" />
+                            </MultiBinding>
+                        </Image.Source>
+                        <!-- N15: the size the user chose, relative to the page (it follows the panel's
+                             width); while a corner is dragged, the drag's preview. -->
+                        <Image.Width>
+                            <MultiBinding Converter="{StaticResource NoteImageDimensionConverter}"
+                                          ConverterParameter="Width">
+                                <Binding />
+                                <Binding Path="ActualWidth" ElementName="NoteBlocksItemsControl" />
+                                <Binding Path="LayoutWidth" />
+                                <Binding Path="HasValidWidthFraction" />
+                                <Binding Path="WidthFraction" />
                             </MultiBinding>
                         </Image.Width>
                         <Image.Height>
-                            <MultiBinding Converter="{StaticResource ResponsiveImageDimensionConverter}"
+                            <MultiBinding Converter="{StaticResource NoteImageDimensionConverter}"
                                           ConverterParameter="Height">
-                                <Binding Path="LayoutWidth" />
+                                <Binding />
                                 <Binding Path="ActualWidth" ElementName="NoteBlocksItemsControl" />
-                                <Binding Path="AspectRatio" />
+                                <Binding Path="LayoutWidth" />
+                                <Binding Path="LayoutHeight" />
+                                <Binding Path="HasValidWidthFraction" />
+                                <Binding Path="WidthFraction" />
                             </MultiBinding>
                         </Image.Height>
                     </Image>
+                    <!-- A missing or damaged picture: a quiet placeholder of the image's size. -->
+                    <Border x:Name="ImageUnavailable"
+                            Visibility="Collapsed"
+                            MinWidth="160"
+                            MinHeight="56"
+                            Width="{Binding Width, ElementName=NoteImage}"
+                            Height="{Binding Height, ElementName=NoteImage}"
+                            Background="{DynamicResource NotesPaperControlHover}"
+                            BorderBrush="{DynamicResource NotesPaperBorder}"
+                            BorderThickness="1"
+                            CornerRadius="{StaticResource FloatingToolsRadiusSmall}"
+                            AutomationProperties.Name="Image unavailable">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Orientation="Horizontal">
+                            <Path Width="16" Height="14" Margin="0,0,6,0" Stretch="Uniform"
+                                  Stroke="{DynamicResource NotesPaperMutedInk}" StrokeThickness="1.1"
+                                  Data="M 1,1 L 15,1 L 15,13 L 1,13 Z M 1,10 L 5,6 L 8,9 L 10,7 L 15,12 M 1,1 L 15,13" />
+                            <TextBlock Text="Image unavailable" FontSize="11.5" Foreground="{DynamicResource NotesPaperMutedInk}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                    </Grid>
                 </Border>
+                <!-- N15: four subtle corner handles; any corner resizes, keeping the aspect ratio. -->
                 <Thumb x:Name="ImageResizeThumb"
+                       Tag="BottomRight"
                        Style="{StaticResource NotesImageResizeThumbStyle}"
                        HorizontalAlignment="Right"
                        VerticalAlignment="Bottom"
                        Margin="0,0,-3,-3"
                        Visibility="Collapsed"
+                       Cursor="SizeNWSE"
+                       DragStarted="ImageResizeThumb_OnDragStarted"
+                       DragDelta="ImageResizeThumb_OnDragDelta"
+                       DragCompleted="ImageResizeThumb_OnDragCompleted" />
+                <Thumb x:Name="ImageResizeThumbTopLeft"
+                       Tag="TopLeft"
+                       Style="{StaticResource NotesImageResizeThumbStyle}"
+                       HorizontalAlignment="Left"
+                       VerticalAlignment="Top"
+                       Margin="-3,-3,0,0"
+                       Visibility="Collapsed"
+                       Cursor="SizeNWSE"
+                       DragStarted="ImageResizeThumb_OnDragStarted"
+                       DragDelta="ImageResizeThumb_OnDragDelta"
+                       DragCompleted="ImageResizeThumb_OnDragCompleted" />
+                <Thumb x:Name="ImageResizeThumbTopRight"
+                       Tag="TopRight"
+                       Style="{StaticResource NotesImageResizeThumbStyle}"
+                       HorizontalAlignment="Right"
+                       VerticalAlignment="Top"
+                       Margin="0,-3,-3,0"
+                       Visibility="Collapsed"
+                       Cursor="SizeNESW"
+                       DragStarted="ImageResizeThumb_OnDragStarted"
+                       DragDelta="ImageResizeThumb_OnDragDelta"
+                       DragCompleted="ImageResizeThumb_OnDragCompleted" />
+                <Thumb x:Name="ImageResizeThumbBottomLeft"
+                       Tag="BottomLeft"
+                       Style="{StaticResource NotesImageResizeThumbStyle}"
+                       HorizontalAlignment="Left"
+                       VerticalAlignment="Bottom"
+                       Margin="-3,0,0,-3"
+                       Visibility="Collapsed"
+                       Cursor="SizeNESW"
                        DragStarted="ImageResizeThumb_OnDragStarted"
                        DragDelta="ImageResizeThumb_OnDragDelta"
                        DragCompleted="ImageResizeThumb_OnDragCompleted" />
@@ -948,9 +1083,20 @@
                     <Setter TargetName="ImageSelectionSurface"
                             Property="BorderBrush"
                             Value="{DynamicResource FloatingToolsBrushSelection}" />
-                    <Setter TargetName="ImageResizeThumb"
-                            Property="Visibility"
-                            Value="Visible" />
+                </DataTrigger>
+                <!-- The handles: on a selected image of an editable note. -->
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding IsSelected}" Value="True" />
+                        <Condition Binding="{Binding DataContext.CanEdit, RelativeSource={RelativeSource AncestorType={x:Type views:NotesToolView}}}" Value="True" />
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="ImageResizeThumb" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="ImageResizeThumbTopLeft" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="ImageResizeThumbTopRight" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="ImageResizeThumbBottomLeft" Property="Visibility" Value="Visible" />
+                </MultiDataTrigger>
+                <DataTrigger Binding="{Binding Source, ElementName=NoteImage}" Value="{x:Null}">
+                    <Setter TargetName="ImageUnavailable" Property="Visibility" Value="Visible" />
                 </DataTrigger>
                 <DataTrigger Binding="{Binding IsRenamingTitle}" Value="True">
                     <Setter TargetName="ImageTitleEditor" Property="Visibility" Value="Visible" />
@@ -997,8 +1143,115 @@
             </sharedControls:ToolHeaderControl.TitleTextAlignment>
         </sharedControls:ToolHeaderControl>
 
+        <!-- Previous / next note in the list, just before the header's own chevron: the header keeps
+             its height and no toolbar is added. Hidden while the overview or Settings is open. -->
+        <StackPanel x:Name="NoteNavigation"
+                    Grid.Row="0"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Center"
+                    Margin="0,0,34,0"
+                    Panel.ZIndex="1">
+            <StackPanel.Style>
+                <Style TargetType="{x:Type StackPanel}">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsMenuOpen}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding IsSettingsPage}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </StackPanel.Style>
+            <Button x:Name="PreviousNoteButton"
+                    Style="{StaticResource NotesHeaderNavigationButtonStyle}"
+                    IsEnabled="{Binding CanGoToPreviousNote}"
+                    Click="PreviousNoteButton_OnClick"
+                    ToolTip="Previous note"
+                    AutomationProperties.Name="Previous note">
+                <Path Data="M 5,1 L 1,5 L 5,9" />
+            </Button>
+            <Button x:Name="NextNoteButton"
+                    Style="{StaticResource NotesHeaderNavigationButtonStyle}"
+                    IsEnabled="{Binding CanGoToNextNote}"
+                    Click="NextNoteButton_OnClick"
+                    ToolTip="Next note"
+                    AutomationProperties.Name="Next note">
+                <Path Data="M 1,1 L 5,5 L 1,9" />
+            </Button>
+        </StackPanel>
+
+        <DockPanel Grid.Row="1" LastChildFill="True">
+        <!-- N17 Find in note (Ctrl+F on the note page): query, result count, previous, next, all notes,
+             close. Matches are drawn over the text; nothing in the note changes while searching. -->
+        <Grid x:Name="NoteFindBar"
+              DockPanel.Dock="Top"
+              Margin="8,0,8,6"
+              Visibility="Collapsed"
+              FlowDirection="{Binding UiFlowDirection}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <controls:NoteDirectionalTextBox x:Name="NoteFindTextBox"
+                                             textHistory:GroupedTextHistory.IsEnabled="True"
+                                             Grid.Column="0"
+                                             Style="{StaticResource FloatingToolsSearchTextBoxStyle}"
+                                             controls:TextBoxWatermark.Text="Find in this note"
+                                             AutomationProperties.Name="Find in this note"
+                                             TextChanged="NoteFindTextBox_OnTextChanged"
+                                             PreviewKeyDown="NoteFindTextBox_OnPreviewKeyDown" />
+            <TextBlock x:Name="NoteFindStatus"
+                       Grid.Column="1"
+                       Margin="8,0,4,0"
+                       MinWidth="40"
+                       FontSize="11.5"
+                       Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                       VerticalAlignment="Center"
+                       AutomationProperties.LiveSetting="Polite" />
+            <Button x:Name="NoteFindPreviousButton"
+                    Grid.Column="2"
+                    Style="{StaticResource NotesFindIconButtonStyle}"
+                    Click="NoteFindPreviousButton_OnClick"
+                    IsEnabled="False"
+                    ToolTip="Previous match (Shift+Enter)"
+                    AutomationProperties.Name="Previous match">
+                <Path Data="M 1.5,8 L 6,3.5 L 10.5,8" />
+            </Button>
+            <Button x:Name="NoteFindNextButton"
+                    Grid.Column="3"
+                    Style="{StaticResource NotesFindIconButtonStyle}"
+                    Click="NoteFindNextButton_OnClick"
+                    IsEnabled="False"
+                    ToolTip="Next match (Enter)"
+                    AutomationProperties.Name="Next match">
+                <Path Data="M 1.5,4 L 6,8.5 L 10.5,4" />
+            </Button>
+            <Button x:Name="NoteFindAllNotesButton"
+                    Grid.Column="4"
+                    Style="{StaticResource NotesFindIconButtonStyle}"
+                    Width="Auto"
+                    Padding="6,0"
+                    Click="NoteFindAllNotesButton_OnClick"
+                    ToolTip="Search all notes for this"
+                    AutomationProperties.Name="Search all notes">
+                <TextBlock Text="All notes" FontSize="11.5" VerticalAlignment="Center" />
+            </Button>
+            <Button x:Name="NoteFindCloseButton"
+                    Grid.Column="5"
+                    Style="{StaticResource NotesFindIconButtonStyle}"
+                    Click="NoteFindCloseButton_OnClick"
+                    ToolTip="Close (Esc)"
+                    AutomationProperties.Name="Close find">
+                <Path Data="M 2.5,2.5 L 9.5,9.5 M 9.5,2.5 L 2.5,9.5" />
+            </Button>
+        </Grid>
         <Border x:Name="NotesContentSurface"
-                Grid.Row="1"
                 Margin="8,0"
                 Background="White"
                 CornerRadius="2"
@@ -1045,6 +1298,7 @@
                                       Panel.ZIndex="2" />
             </Grid>
         </Border>
+        </DockPanel>
 
         <Grid Grid.Row="2" Margin="6,4,6,5">
             <Grid.ColumnDefinitions>
@@ -1060,6 +1314,18 @@
                     ToolTip="New note (Ctrl+N)">
                 <TextBlock Text="+" FontSize="18" />
             </Button>
+            <!-- The note's creation date; created and last modified (with times) in the tooltip. -->
+            <TextBlock x:Name="NoteDateText"
+                       Grid.Column="1"
+                       Text="{Binding ActiveDateText}"
+                       ToolTip="{Binding ActiveDateDetails}"
+                       AutomationProperties.Name="{Binding ActiveDateDetails}"
+                       Margin="8,0"
+                       Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                       FontSize="11"
+                       TextTrimming="CharacterEllipsis"
+                       VerticalAlignment="Center"
+                       Visibility="{Binding ShowsActiveDate, Converter={StaticResource BooleanToVisibilityConverter}}" />
             <TextBlock Grid.Column="1"
                        Text="Temporary note"
                        Margin="8,0"
@@ -1455,8 +1721,8 @@
                                 Margin="10,0"
                                 Command="{Binding ImportMarkdownCommand}"
                                 IsEnabled="{Binding CanEdit}"
-                                AutomationProperties.Name="Import Markdown"
-                                ToolTip="Import a Markdown file (.md) as a new note">
+                                AutomationProperties.Name="Import Markdown or HTML"
+                                ToolTip="Import a Markdown (.md) or HTML (.html) file as a new note">
                             <Button.Style>
                                 <Style TargetType="{x:Type Button}"
                                        BasedOn="{StaticResource FloatingToolsSharedNavigationButtonStyle}">
@@ -1476,7 +1742,7 @@
                                       StrokeStartLineCap="Round"
                                       StrokeEndLineCap="Round"
                                       StrokeLineJoin="Round" />
-                                <TextBlock Text="Import Markdown…" VerticalAlignment="Center" />
+                                <TextBlock Text="Import Markdown or HTML…" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
                         <Button x:Name="NotesSettingsButton"

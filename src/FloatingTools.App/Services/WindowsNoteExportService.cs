@@ -46,7 +46,7 @@ public sealed class WindowsNoteExportService : INoteExportService
                 // Word and PDF draw unformatted text with the Notes defaults the user set (N7).
                 NoteExportFormat.Pdf => NotePdfExporter.Create(note, NotesTextDefaults.Shared.Value),
                 NoteExportFormat.Word => NoteWordExporter.Create(note, NotesTextDefaults.Shared.Value),
-                NoteExportFormat.Markdown => NoteMarkdownExporter.Create(note, stem),
+                NoteExportFormat.Markdown => NoteMarkdownExporter.Create(note, stem, NotesTextDefaults.Shared.Value.Points),
                 _ => throw new ArgumentOutOfRangeException(nameof(format), format, null)
             };
             await AtomicFile.WriteAllBytesAsync(dialog.FileName, result.Content, cancellationToken);

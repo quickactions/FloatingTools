@@ -101,8 +101,68 @@ public partial class NotesToolViewModel : ObservableObject
                 OnPropertyChanged(nameof(FilteredNotes));
             if (args.PropertyName is nameof(NoteCollectionViewModel.RenamingNote))
                 OnPropertyChanged(nameof(RenamingNote));
+            // The order Previous/Next follow is the list as the user last saw it: a new search,
+            // or the overview opening again, takes the list's order anew.
+            if (args.PropertyName is nameof(SearchQuery) || args.PropertyName is nameof(IsMenuOpen) && IsMenuOpen)
+                InvalidateNavigation();
         };
+        _collection.Notes.CollectionChanged += (_, _) => InvalidateNavigation();
     }
+
+    // ------------------------------------------------------------------ the note's dates
+
+    /// <summary>The note's creation date for the footer ("Created Nov 16, 2026"); its modification date when creation was never recorded.</summary>
+    public string ActiveDateText => ActiveNote is { } note ? NoteDates.Line(note, UiCulture) : string.Empty;
+
+    /// <summary>Created and last modified, with times (the date's tooltip).</summary>
+    public string ActiveDateDetails => ActiveNote is { } note ? NoteDates.Details(note, UiCulture, CultureInfo.CurrentCulture) : string.Empty;
+
+    /// <summary>The footer shows the date when it has nothing more important to say (temporary note, read-only, load failure).</summary>
+    public bool ShowsActiveDate => ActiveNote is { IsTemporary: false } && !IsReadOnly && !HasLoadFailure && ActiveDateText.Length > 0;
+
+    private void RefreshActiveDates()
+    {
+        OnPropertyChanged(nameof(ActiveDateText));
+        OnPropertyChanged(nameof(ActiveDateDetails));
+        OnPropertyChanged(nameof(ShowsActiveDate));
+    }
+
+    partial void OnUiCultureChanged(CultureInfo value) => RefreshActiveDates();
+
+    // ------------------------------------------------------------------ Previous / Next note
+
+    // The notes list (search applied, most recently modified first) as it was when the user came
+    // to this note. Editing a note moves it to the top of the list; Previous/Next keep the order
+    // the user was walking through, so the next note is still the one below in what they saw.
+    private List<NoteDocument>? _navigationOrder;
+
+    private void InvalidateNavigation()
+    {
+        _navigationOrder = [.. FilteredNotes];
+        OnPropertyChanged(nameof(CanGoToPreviousNote));
+        OnPropertyChanged(nameof(CanGoToNextNote));
+    }
+
+    private NoteDocument? Neighbour(int step)
+    {
+        if (ActiveNote is not { } active) return null;
+        var order = _navigationOrder ??= [.. FilteredNotes];
+        var index = order.IndexOf(active);
+        if (index < 0) return null; // a temporary or not yet kept note is not in the list
+        for (var position = index + step; position >= 0 && position < order.Count; position += step)
+            if (Notes.Contains(order[position])) return order[position]; // a note deleted since is skipped
+        return null;
+    }
+
+    public bool CanGoToPreviousNote => Neighbour(-1) is not null;
+
+    public bool CanGoToNextNote => Neighbour(+1) is not null;
+
+    /// <summary>The note above this one in the list; pending changes are saved first, as when a note is chosen in the list.</summary>
+    public Task GoToPreviousNoteAsync() => Neighbour(-1) is { } note ? SelectNoteAsync(note) : Task.CompletedTask;
+
+    /// <summary>The note below this one in the list.</summary>
+    public Task GoToNextNoteAsync() => Neighbour(+1) is { } note ? SelectNoteAsync(note) : Task.CompletedTask;
 
     /// <summary>
     /// Notes AI for selected text (the AI button of the formatting toolbar). Null: no AI in this
@@ -138,6 +198,13 @@ public partial class NotesToolViewModel : ObservableObject
     /// <summary>The language of the Notes interface's own words and dates (English today; see <see cref="UiFlowDirection"/>).</summary>
     [ObservableProperty]
     private CultureInfo _uiCulture = CultureInfo.GetCultureInfo("en-US");
+
+    /// <summary>
+    /// The app's interface language (Settings → language). Parts of Notes that already speak
+    /// both languages follow it: the formula shortcuts guide opens in it.
+    /// </summary>
+    [ObservableProperty]
+    private ApplicationDisplayLanguage _applicationLanguage = ApplicationDisplayLanguage.English;
 
     public ObservableCollection<NoteDocument> Notes => _collection.Notes;
     public string SearchQuery { get => _collection.SearchQuery; set => _collection.SearchQuery = value; }
@@ -326,6 +393,8 @@ public partial class NotesToolViewModel : ObservableObject
         await _collection.KeepTemporaryNoteAsync();
         OnPropertyChanged(nameof(IsTemporary));
         OnPropertyChanged(nameof(ActiveTitle));
+        RefreshActiveDates();
+        InvalidateNavigation();
     }
 
     [RelayCommand]
@@ -347,6 +416,7 @@ public partial class NotesToolViewModel : ObservableObject
         if (IsReadOnly) return; // a newer format: nothing here may change
         await _collection.SaveRenameAsync();
         OnPropertyChanged(nameof(ActiveTitle));
+        RefreshActiveDates();
     }
 
     [RelayCommand]
@@ -376,8 +446,13 @@ public partial class NotesToolViewModel : ObservableObject
     private async Task ImportMarkdownAsync()
     {
         if (IsReadOnly) return; // a newer format: nothing here may change
-        var path = await _importService.PickMarkdownFileAsync();
+        var path = await _importService.PickImportFileAsync();
         if (string.IsNullOrWhiteSpace(path)) return;
+        if (HtmlImport.IsHtmlFile(path))
+        {
+            await ImportHtmlAsync(path);
+            return;
+        }
 
         MarkdownImportResult result;
         try
@@ -392,6 +467,74 @@ public partial class NotesToolViewModel : ObservableObject
 
         ShowNotePage();
         await _collection.AddImportedNoteAsync(result.Blocks, MarkdownImport.FallbackTitle(path));
+    }
+
+    /// <summary>
+    /// N14: an HTML file as one new note. Pictures embedded in the page are decoded here and
+    /// saved through the Notes image store (a picture that does not decode is left out); the
+    /// page's &lt;title&gt; names the note.
+    /// </summary>
+    private async Task ImportHtmlAsync(string path)
+    {
+        HtmlImportResult result;
+        try
+        {
+            result = await HtmlImport.ReadAsync(path, new MarkdownImportOptions(NotesTextDefaults.Shared.Value.Points, FormulaValidator()));
+        }
+        catch (NoteImportException exception)
+        {
+            _importService.ShowImportFailed(System.IO.Path.GetFileName(path), exception.Message);
+            return;
+        }
+
+        var blocks = new List<NoteBlock>();
+        foreach (var block in result.Blocks)
+        {
+            if (block is ImageNoteBlock image && result.Images.TryGetValue(image, out var bytes))
+            {
+                if (await StoreImportedImageAsync(image, bytes)) blocks.Add(image);
+                continue;
+            }
+
+            blocks.Add(block);
+        }
+
+        ShowNotePage();
+        var note = await _collection.AddImportedNoteAsync(blocks, HtmlImport.TitleFor(result, path));
+        if (!string.IsNullOrWhiteSpace(result.Title) && blocks.Count > 0)
+        {
+            note.Title = result.Title;
+            note.HasManualTitle = true;
+            OnPropertyChanged(nameof(ActiveTitle));
+            await SaveNowAsync();
+        }
+    }
+
+    private async Task<bool> StoreImportedImageAsync(ImageNoteBlock image, byte[] bytes)
+    {
+        try
+        {
+            using var stream = new System.IO.MemoryStream(bytes);
+            var frame = System.Windows.Media.Imaging.BitmapDecoder.Create(stream,
+                System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad).Frames[0];
+            if (frame.PixelWidth > 16_384 || frame.PixelHeight > 16_384) return false;
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(frame));
+            using var png = new System.IO.MemoryStream();
+            encoder.Save(png);
+            var stored = await _imageStore.ImportPngAsync(png.ToArray());
+            image.AssetFileName = stored.AssetFileName;
+            image.AssetPath = stored.AbsolutePath;
+            image.NaturalWidth = stored.NaturalWidth;
+            image.NaturalHeight = stored.NaturalHeight;
+            image.DisplayWidth = stored.NaturalWidth;
+            return true;
+        }
+        catch (Exception exception) when (exception is NotSupportedException or System.IO.IOException or ArgumentException
+            or InvalidOperationException or System.IO.FileFormatException or UnauthorizedAccessException)
+        {
+            return false; // a damaged picture: the rest of the page is still imported
+        }
     }
 
     // An imported formula is one Notes can draw — checked by the editor's own renderer, on
@@ -1440,6 +1583,10 @@ public partial class NotesToolViewModel : ObservableObject
         OnPropertyChanged(nameof(FilteredNotes));
         OnPropertyChanged(nameof(CanUndoDocumentOperation));
         OnPropertyChanged(nameof(CanRedoDocumentOperation));
+        _navigationOrder ??= [.. FilteredNotes];
+        OnPropertyChanged(nameof(CanGoToPreviousNote));
+        OnPropertyChanged(nameof(CanGoToNextNote));
+        RefreshActiveDates();
 
         if (previous is not null
             && !ReferenceEquals(previous, note)
@@ -1484,6 +1631,7 @@ public partial class NotesToolViewModel : ObservableObject
     private void MarkNoteChanged(NoteDocument note, bool scheduleSave = true)
     {
         note.UpdatedAt = _now();
+        if (ReferenceEquals(note, ActiveNote)) RefreshActiveDates();
         UpdateAutomaticTitle(note);
         if (!note.IsTemporary && ShouldPersist(note))
         {

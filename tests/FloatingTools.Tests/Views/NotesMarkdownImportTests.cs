@@ -196,8 +196,8 @@ public sealed class NotesMarkdownImportTests(ITestOutputHelper output) : IDispos
         Assert.True(h.ImportButton.IsVisible);
         Assert.True(h.ActionsRegion.IsAncestorOf(h.ImportButton));
         Assert.False(h.List.IsAncestorOf(h.ImportButton));
-        Assert.Equal("Import Markdown", AutomationProperties.GetName(h.ImportButton));
-        Assert.Contains(NotesOverviewTests.Descendants(h.ImportButton).OfType<TextBlock>(), text => text.Text == "Import Markdown…");
+        Assert.Equal("Import Markdown or HTML", AutomationProperties.GetName(h.ImportButton)); // N14: one import for both
+        Assert.Contains(NotesOverviewTests.Descendants(h.ImportButton).OfType<TextBlock>(), text => text.Text == "Import Markdown or HTML…");
         var import = h.ImportButton.TransformToAncestor(h.View).TransformBounds(new Rect(h.ImportButton.RenderSize));
         var settings = h.SettingsButton.TransformToAncestor(h.View).TransformBounds(new Rect(h.SettingsButton.RenderSize));
         Assert.True(import.Bottom <= settings.Top + 0.5, $"{import} above {settings}");

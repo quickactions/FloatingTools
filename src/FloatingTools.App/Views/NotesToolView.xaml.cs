@@ -259,6 +259,19 @@ public partial class NotesToolView : UserControl
             return;
         }
 
+        // On the note page it finds in this note (N17); in the overview (and Settings) it is the
+        // search of all notes, as before. The find bar's "All notes" leads there too.
+        if (DataContext is NotesToolViewModel { IsMenuOpen: false, IsSettingsPage: false, ActiveNote: not null })
+        {
+            OpenFind();
+            return;
+        }
+
+        FocusNotesSearch();
+    }
+
+    private void FocusNotesSearch()
+    {
         if (DataContext is NotesToolViewModel viewModel)
         {
             viewModel.IsMenuOpen = true;
@@ -309,6 +322,11 @@ public partial class NotesToolView : UserControl
         // N11: while the reader shows, the note's shortcuts (undo, delete the selected card, new
         // note, etc.) must not act on the hidden note. The reader handles its own keys.
         if (viewModel.IsReaderPage) return;
+        if (HandleFindKey(e))
+        {
+            e.Handled = true;
+            return;
+        }
 
         var focusedTextBox = FindAncestor<TextBoxBase>(Keyboard.FocusedElement as DependencyObject);
         var isNoteEditor = focusedTextBox is { Name: "TextBlockEditor" } and INoteTextEditor;
@@ -506,12 +524,35 @@ public partial class NotesToolView : UserControl
     }
 
     // The guide opens and closes under its button; it stays as it was while Settings is open.
+    // It opens in the app's language; its own switch changes only the guide, while it stays open.
     private void FormulaGuideButton_OnClick(object sender, RoutedEventArgs e)
     {
         var open = FormulaGuide.Visibility != Visibility.Visible;
+        if (open && DataContext is NotesToolViewModel viewModel) FormulaGuide.GuideLanguage = viewModel.ApplicationLanguage;
         FormulaGuide.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         FormulaGuideButton.Content = open ? "Hide formula shortcuts" : "Formula shortcuts guide";
         if (open) FormulaGuide.BringIntoView();
+    }
+
+    private async void PreviousNoteButton_OnClick(object sender, RoutedEventArgs e) => await GoToNeighbourNoteAsync(previous: true);
+
+    private async void NextNoteButton_OnClick(object sender, RoutedEventArgs e) => await GoToNeighbourNoteAsync(previous: false);
+
+    /// <summary>
+    /// Previous/Next note: the note's pending changes are saved and the note switches as when it
+    /// is chosen in the list. From the keyboard, focus stays on the chevron for the next press
+    /// (on the other one at the end of the list); after a click it returns to the Notes view.
+    /// </summary>
+    internal async Task GoToNeighbourNoteAsync(bool previous)
+    {
+        if (DataContext is not NotesToolViewModel viewModel) return;
+        var pressed = previous ? PreviousNoteButton : NextNoteButton;
+        var other = previous ? NextNoteButton : PreviousNoteButton;
+        var fromKeyboard = pressed.IsKeyboardFocused && InputManager.Current.MostRecentInputDevice is KeyboardDevice;
+        await (previous ? viewModel.GoToPreviousNoteAsync() : viewModel.GoToNextNoteAsync());
+        if (!fromKeyboard) Focus();
+        else if (!pressed.IsEnabled && other.IsEnabled) other.Focus();
+        else if (!pressed.IsEnabled) Focus();
     }
 
     private void ReturnToTheNote()
@@ -1346,15 +1387,42 @@ public partial class NotesToolView : UserControl
             return;
         }
 
-        var stableMaximumWidth = GetAvailableImageWidth();
+        // Read-only notes show no handles; a drag that still arrives changes nothing.
+        if (DataContext is NotesToolViewModel { CanEdit: false }) return;
+        var available = GetAvailableImageWidth();
+        var corner = (sender as FrameworkElement)?.Tag as string ?? "BottomRight";
+        // The drag's snapshot: the width the image is shown at now, the page's room for it, and
+        // the pointer in screen coordinates. Every later size is computed from this alone — never
+        // from the image or the page as they are laid out during the drag, which move as it
+        // resizes (the page scrolls, reflows, and mirrors with a right-to-left interface).
         _imageResizeSession = new ImageResizeSession(
             image,
             new NotesImageResizeState(
-                image.DisplayWidth,
+                NoteImageLayout.Width(image, available),
                 NotesToolViewModel.MinimumImageWidth,
-                stableMaximumWidth),
-            Mouse.GetPosition(NoteBlocksItemsControl));
+                available),
+            ScreenPointer(this),
+            // N15: the image is centred and drawn left to right, so a left corner grows it when
+            // dragged left (on the screen), a top corner when dragged up.
+            corner.EndsWith("Left", StringComparison.Ordinal) ? -1 : 1,
+            corner.StartsWith("Top", StringComparison.Ordinal) ? -1 : 1,
+            available);
+        // The page keeps still while the picture changes size under the hand. WPF's scroll
+        // presenter remembers the offset last asked for, even past the page's end (End asks for
+        // infinity), and keeps the page there as the content grows: at the end of a note the page
+        // would follow the growing picture. Asking for the offset it shows now ends that.
+        NotePageScrollViewer.ScrollToVerticalOffset(NotePageScrollViewer.VerticalOffset);
     }
+
+    /// <summary>
+    /// The pointer in screen coordinates (DIPs): no scrolling, layout or flow direction moves it
+    /// (tests stand in for a moving mouse).
+    /// </summary>
+    internal static Func<Visual, Point> ScreenPointer { get; set; } = visual =>
+    {
+        var screen = visual is UIElement element ? element.PointToScreen(Mouse.GetPosition(element)) : default;
+        return PresentationSource.FromVisual(visual)?.CompositionTarget is { } target ? target.TransformFromDevice.Transform(screen) : screen;
+    };
 
     private void ImageResizeThumb_OnDragDelta(object sender, DragDeltaEventArgs e)
     {
@@ -1363,9 +1431,10 @@ public partial class NotesToolView : UserControl
             return;
         }
 
-        var pointer = Mouse.GetPosition(NoteBlocksItemsControl);
-        var horizontalChange = pointer.X - session.StartPointer.X;
-        var verticalChange = pointer.Y - session.StartPointer.Y;
+        // The pointer, not the thumb: the thumb moves with the corner it resizes.
+        var pointer = ScreenPointer(this);
+        var horizontalChange = (pointer.X - session.StartPointer.X) * session.HorizontalSign;
+        var verticalChange = (pointer.Y - session.StartPointer.Y) * session.VerticalSign;
         session.State.TryUpdate(
             horizontalChange,
             verticalChange,
@@ -1390,14 +1459,16 @@ public partial class NotesToolView : UserControl
 
         try
         {
+            // A press that never moved the corner changes nothing (no undo step, no new size).
             if (!e.Canceled
                 && DataContext is NotesToolViewModel viewModel
-                && session.State.TryComplete(out var finalWidth))
+                && session.State.TryComplete(out var finalWidth)
+                && Math.Abs(finalWidth - session.State.OriginalWidth) >= 0.5)
             {
                 await viewModel.CommitImageResizeAsync(
                     session.Image,
                     finalWidth,
-                    session.State.MaximumWidth);
+                    session.Available);
             }
         }
         finally
@@ -1835,5 +1906,8 @@ public partial class NotesToolView : UserControl
     private sealed record ImageResizeSession(
         ImageNoteBlock Image,
         NotesImageResizeState State,
-        Point StartPointer);
+        Point StartPointer,
+        int HorizontalSign,
+        int VerticalSign,
+        double Available);
 }

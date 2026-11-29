@@ -1,7 +1,7 @@
-using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 
 namespace FloatingTools.App.SharedUi.Text;
 
@@ -27,8 +27,13 @@ public static class GroupedTextHistory
         DependencyProperty.RegisterAttached("Controller", typeof(GroupedTextUndoController),
             typeof(GroupedTextHistory));
 
-    private static readonly DependencyPropertyDescriptor ReadOnlyDescriptor =
-        DependencyPropertyDescriptor.FromProperty(TextBoxBase.IsReadOnlyProperty, typeof(TextBox))!;
+    // The editor's IsReadOnly, mirrored by a binding the editor itself holds. (A
+    // DependencyPropertyDescriptor.AddValueChanged subscription is held by a static table until it
+    // is removed, so every TextBox of a discarded template stayed alive with its whole visual tree
+    // and data: an image block's title box or a formula block's source box on every note switch.)
+    private static readonly DependencyProperty ObservedReadOnlyProperty =
+        DependencyProperty.RegisterAttached("ObservedReadOnly", typeof(bool), typeof(GroupedTextHistory),
+            new PropertyMetadata(false, (target, _) => { if (target is TextBox editor) Reconcile(editor); }));
 
     public static bool GetIsEnabled(DependencyObject target) =>
         (bool)target.GetValue(IsEnabledProperty);
@@ -69,16 +74,12 @@ public static class GroupedTextHistory
             throw new InvalidOperationException("Grouped text history requires a TextBox.");
 
         if ((bool)change.NewValue)
-            ReadOnlyDescriptor.AddValueChanged(editor, OnReadOnlyChanged);
+            BindingOperations.SetBinding(editor, ObservedReadOnlyProperty,
+                new Binding { Path = new PropertyPath(TextBoxBase.IsReadOnlyProperty), Source = editor, Mode = BindingMode.OneWay });
         else
-            ReadOnlyDescriptor.RemoveValueChanged(editor, OnReadOnlyChanged);
+            BindingOperations.ClearBinding(editor, ObservedReadOnlyProperty);
 
         Reconcile(editor);
-    }
-
-    private static void OnReadOnlyChanged(object? sender, EventArgs e)
-    {
-        if (sender is TextBox editor) Reconcile(editor);
     }
 
     private static void Reconcile(TextBox editor)

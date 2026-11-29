@@ -156,6 +156,8 @@ public sealed class ActiveNoteEditor
             NaturalWidth = image.NaturalWidth,
             NaturalHeight = image.NaturalHeight,
             DisplayWidth = image.DisplayWidth,
+            WidthFraction = image.WidthFraction,
+            WidthFractionOf = image.WidthFractionOf,
             Title = image.Title,
             IsCollapsed = image.IsCollapsed,
             AssetPath = image.AssetPath,
@@ -689,7 +691,7 @@ public sealed class ActiveNoteEditor
                 return true;
             case (ImageNoteBlock image, ImageNoteBlock savedImage)
                 when string.Equals(image.AssetFileName, savedImage.AssetFileName, StringComparison.Ordinal):
-                image.DisplayWidth = savedImage.DisplayWidth;
+                image.SetSize(savedImage.DisplayWidth, savedImage.WidthFraction, savedImage.WidthFractionOf);
                 image.Title = savedImage.Title;
                 image.ExtensionData = NotesCompatibility.Copy(savedImage.ExtensionData);
                 return true;
@@ -735,8 +737,11 @@ public sealed class ActiveNoteEditor
         return assets;
     }
 
-    public void ResizeImage(ImageNoteBlock image, double requestedWidth, double availableWidth) =>
-        image.DisplayWidth = ClampImageWidth(requestedWidth, availableWidth);
+    public void ResizeImage(ImageNoteBlock image, double requestedWidth, double availableWidth)
+    {
+        var width = ClampImageWidth(requestedWidth, availableWidth);
+        image.SetChosenWidth(width, NoteImageLayout.FractionFor(width, availableWidth));
+    }
 
     public ImageResizeCommitResult? CommitImageResize(
         NoteDocument note,
@@ -748,10 +753,13 @@ public sealed class ActiveNoteEditor
         if (!TryGetOwner(image, out _)) return null;
 
         var finalWidth = ClampImageWidth(requestedWidth, availableWidth);
-        if (Math.Abs(finalWidth - image.DisplayWidth) < 0.01) return null;
+        var fraction = NoteImageLayout.FractionFor(finalWidth, availableWidth);
+        // Nothing to undo when the drag ends where it started (the same width, the same relative size).
+        if (Math.Abs(finalWidth - image.DisplayWidth) < 0.01 && image.HasValidWidthFraction
+            && Math.Abs(fraction - image.WidthFraction!.Value) < 0.0005) return null;
 
         var evictedAssets = PushUndoSnapshot(note, maximumUndoOperations);
-        image.DisplayWidth = finalWidth;
+        image.SetChosenWidth(finalWidth, fraction);
         return new ImageResizeCommitResult(evictedAssets);
     }
 

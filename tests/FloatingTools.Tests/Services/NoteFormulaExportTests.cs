@@ -39,10 +39,32 @@ public sealed class NoteFormulaExportTests
         Assert.DoesNotContain("$$", Encoding.UTF8.GetString(
             NoteMarkdownExporter.Create(Note(new FormulaNoteBlock()), "Empty").Content));
 
+    // Something Word's equations are not made from here (a colour), yet Notes draws.
+    private const string NotAnEquation = @"\color{red}{x^2}";
+
     [Fact]
-    public void Word_EmbedsAPrintResolutionPictureWithTheLatexAsAltText() => WpfTestApplication.Run(() =>
+    public void Word_AFormulaBlockIsAnEditableDisplayEquation() => WpfTestApplication.Run(() =>
     {
         var note = Note(new TextNoteBlock { Text = "Before" }, new FormulaNoteBlock { Source = Fraction });
+
+        var result = NoteWordExporter.Create(note);
+
+        using var document = WordprocessingDocument.Open(new MemoryStream(result.Content), false);
+        Assert.Empty(new OpenXmlValidator().Validate(document));
+        var mainPart = document.MainDocumentPart!;
+        var paragraph = mainPart.Document!.Body!.Elements<W.Paragraph>().Single(item => item.Descendants<DocumentFormat.OpenXml.Math.OfficeMath>().Any());
+        Assert.Equal(W.JustificationValues.Center, paragraph.ParagraphProperties!.Justification!.Val!.Value);
+        Assert.NotNull(paragraph.GetFirstChild<DocumentFormat.OpenXml.Math.Paragraph>()); // a display equation
+        Assert.Single(paragraph.Descendants<DocumentFormat.OpenXml.Math.Fraction>());
+        Assert.Single(paragraph.Descendants<DocumentFormat.OpenXml.Math.Radical>());
+        Assert.Empty(mainPart.ImageParts); // no picture
+    });
+
+    [Fact]
+    public void Word_AFormulaWordCannotRepresent_IsAPrintResolutionPictureWithTheLatexAsAltText() => WpfTestApplication.Run(() =>
+    {
+        var note = Note(new TextNoteBlock { Text = "Before" }, new FormulaNoteBlock { Source = NotAnEquation });
+        Assert.Null(FloatingTools.App.Services.NoteWord.LatexOfficeMath.Convert(NotAnEquation));
 
         var result = NoteWordExporter.Create(note);
 
@@ -55,7 +77,7 @@ public sealed class NoteFormulaExportTests
         Assert.Equal(W.JustificationValues.Center, paragraph.ParagraphProperties!.Justification!.Val!.Value);
         var properties = Assert.Single(paragraph.Descendants<DW.DocProperties>());
         Assert.Equal("Formula", properties.Name!.Value);
-        Assert.Equal(Fraction, properties.Description!.Value);
+        Assert.Equal(NotAnEquation, properties.Description!.Value);
 
         var image = Assert.Single(mainPart.ImageParts);
         Assert.Equal("image/png", image.ContentType);
