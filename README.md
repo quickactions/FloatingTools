@@ -1,202 +1,136 @@
 # FloatingTools
 
-A lightweight Windows desktop productivity toolbar for translation, notes, AI chat, and calendar — floating above whatever you are working in.
+A floating desktop workspace for Windows: small tools that open beside whatever you are working on, without switching windows.
 
-## Overview
+FloatingTools started as a compact always-on-top menu and grew into a modular WPF application with notes, mathematical notation, PDF reading, OCR, translation and AI-assisted editing. It is also an engineering sandbox: independent ideas are developed as separate modules and then integrated into one coherent application.
 
-FloatingTools is a Windows desktop application built with C# / .NET / WPF. It runs as a small, always-on-top floating toolbar that opens focused tool panels without requiring you to switch applications or windows. It bundles four tools:
+> **Status:** in active development. New public releases are on hold while the application changes substantially. Build from source to try it.
 
-- **Translation** — Hebrew ↔ English translation with history, saved/frequent words, and on-screen text capture
-- **Notes** — block-based notes with text, links, and images
-- **Quick Chat** — an OpenAI-backed chat panel with streaming responses and image attachments
-- **Calendar** — a Hebrew/English calendar with holidays, search, and a day view
+![Translation panel floating beside a web page (earlier build)](assets/screenshots/translation.png)
 
-The toolbar stays on top of whatever you are working in, and the **All tools** panel gives one-click access to all four tools:
+## The problem
 
-![All tools panel](assets/screenshots/all-tools.png)
+Everyday desktop work is full of small interruptions. You need to translate a sentence, keep a note with a formula in it, read a PDF, pull text from an image, or ask a quick question. Each one means another application, another window and a lost context.
 
-All application data is stored locally. AI features (Translation and Quick Chat) require your own OpenAI API key.
+Students and bilingual users have a harder version of this. Hebrew and English are mixed in the same line, and mathematics is hard to type quickly in either language.
 
-## Features
+## The approach
 
-### Translation
+FloatingTools keeps a small toolbar on screen. Each tool opens as a panel docked to the left, right or top of the screen, in a Standard or Large size, and closes again without taking over the desktop. Each tool owns its state, while shared infrastructure provides theming, layout, text direction, persistence and AI access. This lets the tools work together, for example sending OCR text to translation or handing a Notes selection to Quick Chat.
 
-Translate text without leaving the application you are reading. Type or paste
-into the panel — or capture text straight off the screen with OCR — and the
-translation appears in the feed, where each entry offers **Copy**, **Save**, and
-**Alternative** (a second phrasing of the same translation).
+| Tool | What it does today |
+|---|---|
+| **Notes** | Rich-text notes with inline mathematical formulas, images and attached PDFs. Markdown and HTML import; Word, Markdown and PDF export; find in note; contextual AI actions on the selected text. |
+| **PDF reader** | Reads PDFs attached to notes inside the app, with zoom, search and text selection. |
+| **Translation** | Hebrew ↔ English translation with history and saved words. Can take text captured from the screen. |
+| **Screen OCR** | Select a screen region; text is recognized locally using the bundled Latin-script models and placed in the Translation input. |
+| **Quick Chat** | A streaming AI chat panel with image attachments. |
+| **Calendar** | Month and week views in Hebrew or English, with Jewish holidays and events. |
 
-![Translation panel over a web page](assets/screenshots/translation.png)
+FloatingTools stores notes, settings and history locally under `%LocalAppData%\FloatingTools`. Translation, Quick Chat and Notes AI send the relevant request content to OpenAI using your API key. A key saved in Settings is encrypted with Windows DPAPI.
 
-- Hebrew ↔ English translation, powered by the OpenAI API
-- Translation history
-- Saved words and frequent words
-- Alternative translation suggestions
-- Extract Text from Screen (local OCR capture, see [Screen OCR](#screen-ocr))
-- RTL/LTR-aware text presentation
+## How it is built
 
-### Notes
+C# on .NET 10 and WPF, organized as MVVM with CommunityToolkit.Mvvm. Code-behind is used only where WPF input and layout require it.
 
-Keep notes beside your work. A note is built from blocks, so it can mix written
-text, pasted images, and saved links in one place.
+```mermaid
+flowchart TB
+    subgraph Shell["Windows shell"]
+        TB[ToolbarWindow] --- WC[WindowCoordinator<br/>docking, panel sizes, placement] --- PW[PanelWindow]
+        OS[Platform services<br/>global hotkeys, screen capture,<br/>clipboard, theme watcher]
+    end
 
-![Notes panel over a web page](assets/screenshots/notes.png)
+    subgraph UI["Presentation"]
+        V[Tool views<br/>Notes, Translation, Quick Chat, Calendar]
+        SU[Shared UI<br/>theme tokens, popups, scrolling,<br/>text direction, grouped undo]
+        VM[View models<br/>CommunityToolkit.Mvvm]
+    end
 
-- Block-based notes composed of text, links, and images
-- Local persistence
-- In-place editing, selection, and undo behavior
+    subgraph Core["Notes core"]
+        ED[ActiveNoteEditor<br/>document operations, undo/redo]
+        DM[Block document model<br/>text, image, formula, PDF]
+        MI[Math input<br/>shorthand grammar, LaTeX]
+        PS[Tolerant JSON persistence<br/>versioning, migration]
+    end
 
-### Quick Chat
+    subgraph Engines["Engines and integrations"]
+        PF[PDFium<br/>dedicated thread, render cache]
+        OCR[RapidOCR<br/>ONNX Runtime]
+        AI[OpenAI over HttpClient<br/>structured outputs]
+        EX[Exporters<br/>SkiaSharp PDF, Open XML Word, Markdown]
+    end
 
-A lightweight AI conversation in the panel, for quick questions that come up
-while you work — without switching to a browser or leaving your workspace.
+    PW --> V
+    V --- SU
+    V --> VM
+    VM --> ED --> DM
+    ED --> MI
+    DM --> PS
+    VM --> PF & OCR & AI & EX
+    OS --> VM
+```
 
-![Quick Chat panel over a web page](assets/screenshots/quick-chat.png)
+Engines that are expensive to load are created only when first needed. PDFium runs on a single dedicated thread that owns every native call, and the OCR engine loads its ONNX models on first use and is disposable. Long-running work (AI requests, PDF rendering, OCR, import and export) is asynchronous and accepts cancellation.
 
-- OpenAI-backed chat with streaming responses
-- Image attachments
-- Selectable message text
-- RTL/LTR-aware paragraph rendering
-- Local conversation persistence
+## Engineering challenges
 
-### Calendar
+**Formulas that behave like text.** Formulas are stored in a note's text as inline LaTeX spans and drawn with WpfMath, so they wrap, select, copy and undo together with the text around them. A shorthand grammar recognizes math typed in plain text or Hebrew words and converts it only when the reading is unambiguous; otherwise the text is left as typed. The original input is kept, so a conversion can be reverted.
 
-Month and Week views with Hebrew or English date presentation. Selecting a day
-opens the Day Panel underneath the grid, where that day's events can be viewed
-and added.
+**Exports that stay documents.** PDF export lays the note out with WPF and replays it into a vector PDF through SkiaSharp. Text stays selectable and searchable, and right-to-left runs keep their reading order and mirrored brackets. Word export writes formulas as native, editable Office Math (OMML), falling back to an image when a formula can be rendered but not converted, or to its source text when rendering also fails.
 
-![Calendar panel in Hebrew](assets/screenshots/calendar.png)
+**A PDF reader that renders pages on demand.** The reader draws only the pages near the viewport on a single surface, rendering them through a bounded cache. At high zoom it renders a sharper version of just the visible region. All PDFium access is serialized on one thread, because the library is not thread-safe.
 
-- Month and Week views
-- Events with search
-- Hebrew and English date presentation
-- Jewish holidays
-- Day Panel for a focused view of a single day
-- Local persistence
+**AI edits that cannot damage a note.** AI actions work on the selected text and use structured outputs. Every response is validated before anything is offered. Answers are shown but never applied automatically, and an accepted edit is one undo step.
 
-### Application
+**Right-to-left and mixed-direction text.** Hebrew and English share paragraphs, titles, formulas and exports. Direction is resolved per paragraph. Caret behaviour at the edges of mixed lines was corrected where WPF's own hit-testing picks the wrong logical position.
 
-- Floating toolbar and panel windows, always on top
-- Dark, Light, and System themes, following the Windows theme live
-- Local shortcuts:
-  - `Ctrl+1` – `Ctrl+4` — switch tools
-  - `Ctrl+F` — focus search in Translation, Notes, and Calendar (not currently supported in Quick Chat)
-- Global shortcuts, registered system-wide when available:
-  - `Ctrl+Alt+H` — Show/Hide
-  - `Ctrl+Alt+T` — Extract Text from Screen
+**Memory under long sessions.** Switching notes repeatedly retained whole editor trees. The cause was a property-change subscription stored in a static WPF table, which kept every text box alive. Replacing it reduced the managed heap after 60 note switches from 277 MiB to 69 MiB. Images are also decoded at their displayed size rather than full resolution: a note with twelve 1920×1080 pictures held 6.8 MiB of decoded image data compared with 94.9 MiB at full resolution.
 
-  Global shortcut registration can fail if another running application already
-  owns the same key combination; if that happens, the affected shortcut is
-  simply unavailable rather than causing an error.
-- Local-first storage — no custom server or cloud sync
-- API key stored locally via Windows DPAPI
-- No telemetry
+<sub>Memory figures come from the opt-in probe in `tests/FloatingTools.Tests/Diagnostics/NotesMemoryProbeTests.cs`, run locally on Windows 11 in the test host with a synthetic 30-note data set (November 2026). They show relative improvement, not absolute application memory.</sub>
 
-## Tech stack
+**Responsive images.** A picture's size is saved as a share of the page, so it keeps its proportion across dock positions and panel sizes. Panel changes never modify the note. Notes saved by older builds remain readable, and older builds can still read new notes.
 
-- C# / .NET 10 (`net10.0-windows`)
-- WPF
-- [CommunityToolkit.Mvvm](https://learn.microsoft.com/en-us/dotnet/communitytoolkit/mvvm/) 8.4.0
-- OpenAI API (accessed directly over HTTP, no third-party SDK)
-- [RapidOcrNet](https://www.nuget.org/packages/RapidOcrNet) 4.2.0 (local OCR)
-- [DocumentFormat.OpenXml](https://github.com/dotnet/Open-XML-SDK) 3.5.1
-- [PDFsharp-WPF](https://www.nuget.org/packages/PDFsharp-WPF) 6.2.4
-- [xUnit](https://xunit.net/) 2.9.3
+## Testing
 
-## Architecture highlights
+The xUnit suite covers services, view models, persistence and migrations, exports (checked by reading the generated PDF and Word files back), math parsing, and WPF behaviour in real windows.
 
-- **MVVM-oriented** architecture, using `CommunityToolkit.Mvvm` for observable state and commands, with focused WPF code-behind for window/input interactions (drag, panel sizing, search-command routing) where that's a better fit than forcing it into a view model
-- Two coordinated top-level windows — a fixed-size `ToolbarWindow` and a `PanelWindow` that supports compact Standard/Large panel sizes — synchronized by a single `WindowCoordinator`
-- A shared UI layer (`SharedUi`) of reusable styles and components used across all four tools
-- A semantic Dark/Light/System theme-token system used throughout most of the UI
-- Local-first persistence: application state is stored as JSON under `%LocalAppData%\FloatingTools`
-- API keys are encrypted at rest using Windows DPAPI, never stored in plain text
-- Service interfaces (`ILocalOcrService`, credential stores, persistence stores, etc.) are abstracted for testability
-- Windows global hotkeys via `RegisterHotKey`, independent of application focus
-- RTL/LTR-aware text and layout handling across Translation, Quick Chat, and Calendar
+- WPF tests share one UI dispatcher through a gate that keeps tests from interleaving, which removed a class of focus and timing failures.
+- An opt-in suite drives the **real OS mouse and keyboard** (`FLOATINGTOOLS_REAL_INPUT=1`) for behaviour that synthetic events cannot reproduce, such as drag-resizing near a scrolling edge or caret placement in right-to-left text. It sends input only while its own window is in the foreground.
 
-## Installation
-
-### Recommended: download a release
-
-1. Download the latest [GitHub Release](../../releases) asset, `FloatingTools-v1.0.0-win-x64.zip`.
-2. Extract the ZIP to any folder.
-3. Run `FloatingTools.App.exe`.
-
-Notes:
-
-- Windows x64 only.
-- The release is self-contained — it bundles its own .NET runtime, so no separate .NET installation is required.
-- The executable is unsigned, so Windows SmartScreen may show a warning on first run. Choose "More info" → "Run anyway" to proceed.
-
-### Build from source
-
-Requires the .NET 10 SDK.
+In the most recent local runs (November 2026), all 5,848 tests passed in both Debug and Release, and the opt-in real-input run passed 23 tests with 302 of 302 checks passing. There is no CI pipeline yet; these are local results.
 
 ```powershell
-dotnet restore
+dotnet test FloatingTools.sln -c Release
+```
+
+## Getting started
+
+Prerequisites: Windows 10 or 11 (x64) and the .NET 10 SDK (see `global.json`).
+
+```powershell
 dotnet build FloatingTools.sln -c Release
 dotnet run --project src/FloatingTools.App -c Release
 ```
 
-To run the test suite:
+Notes, Calendar, the PDF reader and OCR work without any configuration. Translation, Quick Chat and Notes AI actions need an OpenAI API key. Add one in **Settings**, where it is encrypted with DPAPI, or set the `OPENAI_API_KEY` environment variable.
 
-```powershell
-dotnet test FloatingTools.sln -c Release
-```
+## Roadmap
 
-## AI features and API key
+Planned, not yet implemented:
 
-Translation and Quick Chat call the OpenAI API and require your own OpenAI API key. Every other tool (Notes, Calendar, screen OCR) works fully without one.
+- Completing OCR and Translation, including shared language preferences across tools
+- Engine memory and lifecycle optimization across the whole application
+- AI platform and Quick Chat improvements
+- Calendar completion
+- Whole-app performance and UX hardening, and localization
+- Stable distribution and installation
 
-- Add your key from the application's Settings panel ("Add API Key"). It is encrypted locally using Windows DPAPI — never stored in plain text, never committed to source, and never bundled with the application.
-- Alternatively, when building and running from source, you can set the `OPENAI_API_KEY` environment variable (and optionally `FLOATINGTOOLS_OPENAI_MODEL` to override the default model) instead of using the Settings panel.
-- No API key ships with FloatingTools. You must supply your own.
+**Natural-language control (planned).** The long-term goal is a workspace you can drive with a compact interface and with natural language. FloatingTools will expose validated, permission-aware capabilities through a Controller boundary built on its existing commands, services and state, rather than simulating clicks. A separate project, *Adaptive AI Menu*, will interpret requests such as opening a tool, changing the dock or theme, translating text, running OCR or moving results between tools, and invoke those capabilities. This integration does not exist yet, and its communication design is still open.
 
-## Privacy
+## Development
 
-- Notes, Calendar, Quick Chat history, and application settings are stored **locally only**, under `%LocalAppData%\FloatingTools`.
-- There is no custom server or cloud sync — FloatingTools does not operate any backend of its own.
-- When you use Translation or Quick Chat, the relevant request content (the text you're translating, or your chat messages/images) is sent directly to the OpenAI API using your own key.
-- There is no telemetry or usage-tracking system in the application.
-
-## Screen OCR
-
-Extract Text from Screen is an action rather than a separate tool. Trigger it with
-`Ctrl+Alt+T` or the capture button in the Translation panel, select a region of the
-screen, and the recognized text is placed into the Translation input — ready to
-translate, edit, or copy from there.
-
-Recognition runs locally using [RapidOcrNet](https://github.com/BobLd/RapidOcrNet)
-with bundled PP-OCRv5 Latin models; no image or text is sent anywhere for OCR.
-Accuracy is best on English and other Latin-script text.
-
-## Testing
-
-The project is covered by an automated xUnit suite spanning:
-
-- core services and view models
-- local JSON persistence, including document migrations
-- WPF behaviors and view contracts, exercised against real windows
-- RTL/LTR text-direction and Dark/Light theme regressions
-- release-critical integration behavior, including build-configuration-specific code paths
-
-The suite runs in both the Debug and Release configurations:
-
-```powershell
-dotnet test FloatingTools.sln -c Release
-```
-
-## Limitations
-
-- Windows only.
-- Unsigned executable — Windows SmartScreen will warn on first run.
-- OCR is currently English-only.
-- AI features (Translation, Quick Chat) require your own OpenAI API key.
-- Translation currently focuses on Hebrew ↔ English.
+FloatingTools is developed by its author with AI coding assistants as part of the workflow. The author defines the product, requirements and architecture direction, and reviews and verifies the results.
 
 ## License
 
-FloatingTools is licensed under the [MIT License](LICENSE).
-
-Third-party notices and license texts for bundled dependencies are included in [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) and the [`licenses/`](licenses/) folder.
+MIT, see [LICENSE](LICENSE). Third-party notices, including PDFium and its components, ONNX Runtime and the PaddleOCR models, are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and [licenses/](licenses/).
