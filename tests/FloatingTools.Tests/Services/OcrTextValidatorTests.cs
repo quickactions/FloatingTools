@@ -11,9 +11,9 @@ public sealed class OcrTextValidatorTests
     [InlineData("* | 7")]
     [InlineData("z")]
     [InlineData("  \r\n  ")]
-    public void ContainsMeaningfulEnglishText_NoiseOnlyResultIsRejected(string text)
+    public void ContainsMeaningfulText_NoiseOnlyResultIsRejected(string text)
     {
-        Assert.False(OcrTextValidator.ContainsMeaningfulEnglishText(text));
+        Assert.False(OcrTextValidator.ContainsMeaningfulText(text));
     }
 
     [Theory]
@@ -24,9 +24,9 @@ public sealed class OcrTextValidatorTests
     [InlineData("Chapter 7")]
     [InlineData("HEADMISTRESS * PEARL")]
     [InlineData("I DON'T KNOW WHAT HE WANTS. z")]
-    public void ContainsMeaningfulEnglishText_RealTextIsAcceptedIntact(string text)
+    public void ContainsMeaningfulText_RealTextIsAcceptedIntact(string text)
     {
-        Assert.True(OcrTextValidator.ContainsMeaningfulEnglishText(text));
+        Assert.True(OcrTextValidator.ContainsMeaningfulText(text));
     }
 
     [Fact]
@@ -34,7 +34,7 @@ public sealed class OcrTextValidatorTests
     {
         const string text = "HEADMISTRESS * PEARL, I'VE TRIED MY BEST...";
 
-        var accepted = OcrTextValidator.ContainsMeaningfulEnglishText(text);
+        var accepted = OcrTextValidator.ContainsMeaningfulText(text);
 
         Assert.True(accepted);
         Assert.Equal("HEADMISTRESS * PEARL, I'VE TRIED MY BEST...", text);

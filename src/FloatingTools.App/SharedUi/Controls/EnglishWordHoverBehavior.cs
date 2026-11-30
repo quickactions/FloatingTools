@@ -26,6 +26,20 @@ public static class EnglishWordHoverBehavior
         DependencyProperty.RegisterAttached("IsSuppressed", typeof(bool),
             typeof(EnglishWordHoverBehavior), new PropertyMetadata(false, OnSuppressedChanged));
 
+    /// <summary>
+    /// Raised on the TextBox (bubbling) when the highlighted word changes or goes away: the hover
+    /// translation listens here, so it follows exactly the word the user sees highlighted.
+    /// </summary>
+    public static readonly RoutedEvent HoveredWordChangedEvent = EventManager.RegisterRoutedEvent(
+        "HoveredWordChanged", RoutingStrategy.Bubble, typeof(EventHandler<HoveredWordChangedEventArgs>),
+        typeof(EnglishWordHoverBehavior));
+
+    public static void AddHoveredWordChangedHandler(DependencyObject element, EventHandler<HoveredWordChangedEventArgs> handler) =>
+        (element as UIElement)?.AddHandler(HoveredWordChangedEvent, handler);
+
+    public static void RemoveHoveredWordChangedHandler(DependencyObject element, EventHandler<HoveredWordChangedEventArgs> handler) =>
+        (element as UIElement)?.RemoveHandler(HoveredWordChangedEvent, handler);
+
     private static readonly DependencyProperty StateProperty =
         DependencyProperty.RegisterAttached("State", typeof(HoverState),
             typeof(EnglishWordHoverBehavior));
@@ -271,6 +285,7 @@ public static class EnglishWordHoverBehavior
             Range = selection;
             GeometryBuildCount++;
             Active.Add(this);
+            TextBox.RaiseEvent(new HoveredWordChangedEventArgs(HoveredWordChangedEvent, TextBox, selection));
         }
 
         private bool SelectionOverlaps(EnglishWordSelection range) =>
@@ -280,10 +295,12 @@ public static class EnglishWordHoverBehavior
 
         internal void Clear()
         {
+            var hadWord = Range is not null;
             _layer?.Children.Clear();
             _path = null;
             Range = null;
             Active.Remove(this);
+            if (hadWord) TextBox.RaiseEvent(new HoveredWordChangedEventArgs(HoveredWordChangedEvent, TextBox, null));
         }
     }
 
@@ -331,4 +348,13 @@ public static class EnglishWordHoverBehavior
         internal double Top = top;
         internal double Height = height;
     }
+}
+
+/// <summary>The highlighted word of <see cref="TextBox"/> (null: none any more).</summary>
+public sealed class HoveredWordChangedEventArgs(RoutedEvent routedEvent, TextBox textBox, EnglishWordSelection? word)
+    : RoutedEventArgs(routedEvent, textBox)
+{
+    public TextBox TextBox { get; } = textBox;
+
+    public EnglishWordSelection? Word { get; } = word;
 }

@@ -190,10 +190,10 @@ public sealed class ScreenImageCaptureTests
     {
         public int Calls { get; private set; }
 
-        public Task<string> RecognizeEnglishAsync(CapturedScreenImage image, CancellationToken cancellationToken = default)
+        public Task<OcrRecognition> RecognizeAsync(CapturedScreenImage image, CancellationToken cancellationToken = default)
         {
             Calls++;
-            return Task.FromResult("text");
+            return Task.FromResult(OcrRecognition.FromText("text"));
         }
 
         public void Dispose() { }

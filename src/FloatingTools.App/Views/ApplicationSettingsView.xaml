@@ -101,6 +101,42 @@
                 </ComboBox.ItemTemplate>
             </ComboBox>
 
+            <TextBlock Text="My language"
+                       Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
+                       FontSize="13"
+                       Margin="0,8,0,0" />
+            <ComboBox Margin="0,3,0,4"
+                      Style="{StaticResource CompactFormComboBoxStyle}"
+                      ItemsSource="{Binding LanguageChoices}"
+                      SelectedValuePath="Value"
+                      SelectedValue="{Binding SelectedPrimaryLanguage, Mode=TwoWay}"
+                      ToolTip="Translations go into this language"
+                      AutomationProperties.Name="My language">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding DisplayName}" />
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+
+            <TextBlock Text="Second language"
+                       Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
+                       FontSize="13"
+                       Margin="0,8,0,0" />
+            <ComboBox Margin="0,3,0,4"
+                      Style="{StaticResource CompactFormComboBoxStyle}"
+                      ItemsSource="{Binding LanguageChoices}"
+                      SelectedValuePath="Value"
+                      SelectedValue="{Binding SelectedSecondaryLanguage, Mode=TwoWay}"
+                      ToolTip="Text already in my language is translated into this one"
+                      AutomationProperties.Name="Second language">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding DisplayName}" />
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+
             <TextBlock Text="Appearance"
                        Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
                        FontSize="13"

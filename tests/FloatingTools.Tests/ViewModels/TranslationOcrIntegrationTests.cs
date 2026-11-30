@@ -1,5 +1,6 @@
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
+using FloatingTools.App.Services.Operations;
 using FloatingTools.App.ViewModels;
 
 namespace FloatingTools.Tests.ViewModels;
@@ -235,8 +236,10 @@ public sealed class TranslationOcrIntegrationTests
     }
 
     [Fact]
-    public async Task CaptureOverThirtyWords_InsertsAllTextAndUsesExistingValidation()
+    public async Task CaptureOverThirtyWords_UsesTheCapturedTextLimitAndWaitsForSend()
     {
+        // Captured text is a paragraph, not a typed phrase: the typing limit (30 words) does not
+        // apply, and with automatic translation off nothing is sent until the user presses Send.
         var text = string.Join(' ', Enumerable.Range(1, 45).Select(index => $"word{index}"));
         var translation = new RecordingTranslationService();
         var context = await CreateContextAsync(
@@ -246,8 +249,32 @@ public sealed class TranslationOcrIntegrationTests
         await context.ViewModel.CaptureTextCommand.ExecuteAsync(null);
 
         Assert.Equal(text, context.ViewModel.InputText);
+        Assert.Null(context.ViewModel.InputValidationMessage);
+        Assert.True(context.ViewModel.SendCommand.CanExecute(null));
+        Assert.Equal(0, translation.CallCount);
+
+        // Clearing the composer and typing the same text makes it typed text, with the typing limit.
+        context.ViewModel.InputText = string.Empty;
+        context.ViewModel.InputText = text;
         Assert.Equal(TranslationInputLimits.MaximumWordCountMessage,
             context.ViewModel.InputValidationMessage);
+    }
+
+    [Fact]
+    public async Task CaptureOverTheCapturedTextLimit_IsKeptButNotSent()
+    {
+        var text = string.Join(' ', Enumerable.Range(1, TranslationOperations.CapturedTextMaximumWordCount + 5)
+            .Select(index => $"w{index}"));
+        var translation = new RecordingTranslationService();
+        var context = await CreateContextAsync(
+            translation,
+            new StubScreenTextCaptureService(ScreenTextCaptureResult.Success(text)));
+        context.ViewModel.Languages.TryUpdate(languages => languages with { TranslateCapturedText = true });
+
+        await context.ViewModel.CaptureTextCommand.ExecuteAsync(null);
+
+        Assert.Equal(text, context.ViewModel.InputText);
+        Assert.Equal(TranslationOperations.CapturedTextTooLongMessage, context.ViewModel.InputValidationMessage);
         Assert.False(context.ViewModel.SendCommand.CanExecute(null));
         Assert.Equal(0, translation.CallCount);
     }

@@ -749,18 +749,16 @@ public sealed class WindowCoordinator
             }
         }
 
-        if (!translate || IsStopping)
+        // Ctrl+Alt+T always translates; Ctrl+Alt+C only when the user turned on automatic
+        // translation of captured text (off by default: nothing is sent without it).
+        if (!(translate || _translationToolViewModel.TranslateCapturedText) || IsStopping)
         {
             return;
         }
 
         // Send snapshots InputText before its first await. Restore this invocation's
         // OCR text if an earlier translation or user edit changed the composer.
-        _translationToolViewModel.InputText = outcome.AppliedText;
-        if (_translationToolViewModel.SendCommand.CanExecute(null))
-        {
-            await _translationToolViewModel.SendCommand.ExecuteAsync(null);
-        }
+        await _translationToolViewModel.TranslateCapturedTextAsync(outcome.AppliedText);
     }
 
     private void ShowCaptureStatus(string message, bool afterHiddenRestore)

@@ -11,6 +11,8 @@ using FloatingTools.App.Models;
 using FloatingTools.App.Services.Ai;
 using FloatingTools.App.Services;
 using FloatingTools.App.Services.OpenAI;
+using FloatingTools.App.Services.Languages;
+using FloatingTools.App.Services.Operations;
 using FloatingTools.App.Services.Pdf.Pdfium;
 using FloatingTools.App.ViewModels;
 using FloatingTools.App.Views;
@@ -25,6 +27,12 @@ public partial class App : Application
     private PdfiumEngine? _pdfEngine;
     private JsonNotesReaderStateStore? _notesReaderState;
 
+    /// <summary>
+    /// The application operations the GUI uses, gathered in one place for a future controller
+    /// (nothing listens for one: there is no IPC). Null until startup has built the tools.
+    /// </summary>
+    internal ApplicationOperations? Operations { get; private set; }
+
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -32,7 +40,8 @@ public partial class App : Application
         _translationHttpClient = new HttpClient
         {
             BaseAddress = new Uri("https://api.openai.com/v1/"),
-            Timeout = TimeSpan.FromSeconds(30)
+            // Captured text may be a few paragraphs (400 words); as long as a Notes AI request.
+            Timeout = OpenAiNoteAiService.DefaultTimeout
         };
         _quickChatHttpClient = new HttpClient
         {
@@ -47,6 +56,8 @@ public partial class App : Application
         var settings = settingsService.Load();
         // N7: the Notes formatting defaults are live from the first frame (Notes views bind to them).
         FloatingTools.App.Notes.Formatting.NotesTextDefaults.Shared.Apply(settings.Notes.ToDefaults());
+        // The user's languages, shared by Translation, captured text, word hover and Notes AI.
+        var languagePreferences = new LanguagePreferencesService(settings, settingsService);
 
         var appAppearanceResolver = new AppAppearanceResolver(
             () => new WindowsThemeReader().ReadCurrentTheme());
@@ -148,7 +159,8 @@ public partial class App : Application
             new OpenAiNoteAiService(_quickChatHttpClient, quickChatConfigurationProvider),
             openInQuickChat: (question, selectedText, answer) =>
                 openInQuickChat?.Invoke(question, selectedText, answer) ?? Task.FromResult(false),
-            language: applicationLanguageResolver.Resolve(settings.ApplicationLanguage));
+            language: applicationLanguageResolver.Resolve(settings.ApplicationLanguage),
+            languages: () => languagePreferences.Current);
         var notesToolViewModel = new NotesToolViewModel(
             new JsonNotesStore(notesPath),
             imageStore: new LocalNotesImageStore(notesAssets),
@@ -195,6 +207,33 @@ public partial class App : Application
             new SynchronizationContextUiDispatcher(),
             quickChatSettingsViewModel,
             quickChatConfigurationProvider);
+        // Text from one tool to another: a new note, a Quick Chat draft, the Translation composer.
+        FloatingToolbarViewModel? toolbarForHandoff = null;
+        TranslationToolViewModel? translationForHandoff = null;
+        var toolHandoff = new ApplicationToolHandoff(
+            addToNotes: async (text, cancellationToken) =>
+            {
+                var added = await notesToolViewModel.AddTextNoteAsync(text, cancellationToken);
+                if (added.Succeeded) toolbarForHandoff?.SelectToolCommand.Execute(ToolId.Notes);
+                return added;
+            },
+            prepareQuickChatDraft: text =>
+            {
+                // A draft only: an unsent draft is kept and the text added below it; nothing is sent.
+                quickChatViewModel.DraftText = string.IsNullOrWhiteSpace(quickChatViewModel.DraftText)
+                    ? text
+                    : quickChatViewModel.DraftText.TrimEnd() + "\n\n" + text;
+                quickChatViewModel.BackToChatCommand.Execute(null);
+                toolbarForHandoff?.SelectToolCommand.Execute(ToolId.QuickChat);
+                return OperationResult<bool>.Success(true);
+            },
+            openInTranslation: text =>
+            {
+                var received = translationForHandoff?.ReceiveText(text)
+                    ?? OperationResult<bool>.Failure(OperationStatus.Unavailable, "Translation is not available.");
+                if (received.Succeeded) toolbarForHandoff?.SelectToolCommand.Execute(ToolId.Translation);
+                return received;
+            });
         var translationToolViewModel = new TranslationToolViewModel(
             translationService,
             translationHistoryStore,
@@ -210,7 +249,10 @@ public partial class App : Application
             screenTextCaptureService,
             translationCredentialStore,
             applicationOpenAiConfigurationProvider,
-            applicationConnectionTester);
+            applicationConnectionTester,
+            languagePreferences,
+            toolHandoff);
+        translationForHandoff = translationToolViewModel;
         await translationToolViewModel.LoadHistoryAsync();
 #if DEBUG
         DebugTranslationFeedSeeder.Seed(translationToolViewModel);
@@ -222,6 +264,7 @@ public partial class App : Application
                 ?? PanelZoomCalculator.DefaultPercentage,
             settings.LargePanelZoomPercentage
                 ?? PanelZoomCalculator.DefaultPercentage);
+        toolbarForHandoff = viewModel;
         var calendarToolViewModel = new CalendarToolViewModel(
             settings,
             settingsService,
@@ -279,6 +322,18 @@ public partial class App : Application
             screenTextCaptureService);
         translationToolViewModel.Settings.ApplicationLanguageChanged +=
             _ => coordinator.RefreshTopOpeningDirection();
+
+        Operations = new ApplicationOperations(
+            translationToolViewModel.Translation,
+            translationToolViewModel.ScreenText,
+            toolHandoff,
+            new ApplicationStateReader(
+                () => viewModel.ActiveTool,
+                () => panelWindow.IsVisible,
+                () => translationToolViewModel.IsCapturingText,
+                () => translationToolViewModel.IsTranslating,
+                languagePreferences,
+                _localOcrService as IOcrEngineLifetime));
 
         MainWindow = toolbarWindow;
         coordinator.ShowToolbar();

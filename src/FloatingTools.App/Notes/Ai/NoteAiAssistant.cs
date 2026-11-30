@@ -1,6 +1,7 @@
 using System.Text;
 using FloatingTools.App.Notes.MathInput;
 using FloatingTools.App.Services;
+using FloatingTools.App.Services.Languages;
 
 namespace FloatingTools.App.Notes.Ai;
 
@@ -40,6 +41,7 @@ public sealed class NoteAiAssistant
     private readonly Func<string, bool> _isRenderableLatex;
     private readonly Func<string, string, string, Task<bool>>? _openInQuickChat;
     private readonly Func<IMathInputInterpreter> _localInterpreter;
+    private readonly Func<LanguagePreferences> _languages;
     private readonly CancellationTokenSource _lifetime = new();
 
     /// <param name="isRenderableLatex">The Notes formula renderer's verdict on a LaTeX string.</param>
@@ -49,12 +51,14 @@ public sealed class NoteAiAssistant
         Func<string, bool>? isRenderableLatex = null,
         Func<string, string, string, Task<bool>>? openInQuickChat = null,
         ApplicationDisplayLanguage language = ApplicationDisplayLanguage.English,
-        Func<IMathInputInterpreter>? localInterpreter = null)
+        Func<IMathInputInterpreter>? localInterpreter = null,
+        Func<LanguagePreferences>? languages = null)
     {
         _service = service ?? throw new ArgumentNullException(nameof(service));
         _isRenderableLatex = isRenderableLatex ?? (latex => InlineFormulaRendering.Render(latex, 14).IsRendered);
         _openInQuickChat = openInQuickChat;
         _localInterpreter = localInterpreter ?? (() => MathAliasFile.Interpreter);
+        _languages = languages ?? (() => LanguagePreferences.Default);
         Language = language;
     }
 
@@ -83,29 +87,31 @@ public sealed class NoteAiAssistant
     /// English text to Hebrew (the app's language pair). Null when the text is too mixed to say
     /// (the user then chooses), so nothing is ever "translated" into its own language by a guess.
     /// </summary>
-    public static string? TranslationTarget(string text)
-    {
-        int hebrew = 0, latin = 0;
-        var inFormula = false;
-        foreach (var character in text)
-        {
-            if (character == '$') inFormula = !inFormula;
-            if (inFormula) continue; // formula letters say nothing about the prose
-            if (character is >= '֐' and <= '׿' or >= 'יִ' and <= 'ﭏ') hebrew++;
-            else if (char.IsAsciiLetter(character)) latin++;
-        }
+    public static string? TranslationTarget(string text) => LanguagePreferences.Default.ResolvePairTarget(text);
 
-        var letters = hebrew + latin;
-        if (letters == 0) return null;
-        if (hebrew * 4 >= letters * 3) return TranslationDirectionResolver.EnglishLanguageCode;
-        if (latin * 4 >= letters * 3) return TranslationDirectionResolver.HebrewLanguageCode;
-        return null;
+    /// <summary>
+    /// The language Translate turns <paramref name="text"/> into with the user's languages:
+    /// text in my language goes to my second language, anything else into my language. Null
+    /// when the text is too mixed to say (the user then picks one of the two buttons).
+    /// </summary>
+    public string? TranslationTargetFor(string text) => Languages.ResolvePairTarget(text);
+
+    /// <summary>The user's two languages, as Translate offers them (my language first).</summary>
+    public LanguagePreferences Languages => _languages();
+
+    /// <summary>A language's name in the controls' language (Hebrew and English are named in Hebrew in the Hebrew interface).</summary>
+    public string DisplayName(string code)
+    {
+        var strings = Strings;
+        return code switch
+        {
+            "he" => strings.Hebrew,
+            "en" => strings.English,
+            _ => SupportedLanguages.NativeName(code)
+        };
     }
 
-    private static string LanguageName(string? code) =>
-        string.Equals(code, TranslationDirectionResolver.HebrewLanguageCode, StringComparison.OrdinalIgnoreCase) ? "Hebrew"
-        : string.Equals(code, TranslationDirectionResolver.EnglishLanguageCode, StringComparison.OrdinalIgnoreCase) ? "English"
-        : code ?? "English";
+    private static string LanguageName(string? code) => SupportedLanguages.EnglishName(code ?? "en");
 
     /// <summary>Runs one action on the selection. Never throws except for cancellation.</summary>
     /// <param name="targetLanguage">For Translate: "he" or "en".</param>
@@ -131,7 +137,7 @@ public sealed class NoteAiAssistant
             action,
             text,
             action == NoteAiAction.Custom ? instruction!.Trim() : null,
-            action == NoteAiAction.Translate ? LanguageName(targetLanguage ?? TranslationTarget(text)) : null,
+            action == NoteAiAction.Translate ? LanguageName(targetLanguage ?? TranslationTargetFor(text)) : null,
             strings.AnswerLanguage);
 
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);

@@ -63,6 +63,33 @@ public sealed class NoteAiAssistantTests
         Assert.Equal(expected, service.Requests[0].TargetLanguage);
     }
 
+    [Theory]
+    [InlineData("Привет всем", "English")] // my language goes to my second language
+    [InlineData("hello everyone", "Russian")]
+    [InlineData("שלום לכולם", "Russian")]  // anything else into my language
+    public void Translate_UsesTheUsersLanguagePair(string text, string expected)
+    {
+        var service = new FakeNoteAiService().Replies(NoteAiResponseKind.Replacement, "x");
+        var assistant = new NoteAiAssistant(service, languages: () => new FloatingTools.App.Services.Languages.LanguagePreferences("ru", "en"));
+
+        Run(assistant, NoteAiAction.Translate, [new InlineTextSpan(text)]);
+
+        Assert.Equal(expected, service.Requests[0].TargetLanguage);
+    }
+
+    [Fact]
+    public void LanguageButtons_NameTheUsersLanguages()
+    {
+        var russianEnglish = new NoteAiAssistant(new FakeNoteAiService(),
+            languages: () => new FloatingTools.App.Services.Languages.LanguagePreferences("ru", "en"));
+        var hebrewInterface = Assistant(new FakeNoteAiService(), ApplicationDisplayLanguage.Hebrew);
+
+        Assert.Equal("Русский", russianEnglish.DisplayName(russianEnglish.Languages.Primary));
+        Assert.Equal(NoteAiStrings.EnglishStrings.English, russianEnglish.DisplayName(russianEnglish.Languages.Secondary));
+        Assert.Equal(("he", "en"), (hebrewInterface.Languages.Primary, hebrewInterface.Languages.Secondary)); // default pair
+        Assert.Equal("en", russianEnglish.TranslationTargetFor("Привет всем"));
+    }
+
     [Fact]
     public void AnswersAreAskedForInTheInterfaceLanguage()
     {

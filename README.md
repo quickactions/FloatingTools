@@ -22,12 +22,12 @@ FloatingTools keeps a small toolbar on screen. Each tool opens as a panel docked
 |---|---|
 | **Notes** | Rich-text notes with inline mathematical formulas, images and attached PDFs. Markdown and HTML import; Word, Markdown and PDF export; find in note; contextual AI actions on the selected text. |
 | **PDF reader** | Reads PDFs attached to notes inside the app, with zoom, search and text selection. |
-| **Translation** | Hebrew ↔ English translation with history and saved words. Can take text captured from the screen. |
-| **Screen OCR** | Select a screen region; text is recognized locally using the bundled Latin-script models and placed in the Translation input. |
+| **Translation** | Translation between your two chosen languages (19 supported), or into a fixed target, with history and saved words. Word meanings on hover. Results can go to Notes or Quick Chat. |
+| **Screen OCR** | Select a screen region; text is recognized locally using the bundled Latin-script models and placed in the Translation input, keeping symbols, paths, formulas and paragraphs. Optional automatic translation (off by default). |
 | **Quick Chat** | A streaming AI chat panel with image attachments. |
 | **Calendar** | Month and week views in Hebrew or English, with Jewish holidays and events. |
 
-FloatingTools stores notes, settings and history locally under `%LocalAppData%\FloatingTools`. Translation, Quick Chat and Notes AI send the relevant request content to OpenAI using your API key. A key saved in Settings is encrypted with Windows DPAPI.
+FloatingTools stores notes, settings and history locally under `%LocalAppData%\FloatingTools`. Translation, Quick Chat and Notes AI send the relevant request content to OpenAI using your API key. Screen captures never leave the machine; only recognized text is sent, and only when you translate it or turn on automatic translation of captured text. A key saved in Settings is encrypted with Windows DPAPI.
 
 ## How it is built
 
@@ -70,7 +70,7 @@ flowchart TB
     OS --> VM
 ```
 
-Engines that are expensive to load are created only when first needed. PDFium runs on a single dedicated thread that owns every native call, and the OCR engine loads its ONNX models on first use and is disposable. Long-running work (AI requests, PDF rendering, OCR, import and export) is asynchronous and accepts cancellation.
+Engines that are expensive to load are created only when first needed and released after a quiet period (OCR after 2 minutes, PDFium after 1 minute), never while in use. PDFium runs on a single dedicated thread that owns every native call. Translation, screen-text capture and handoffs between tools are application operations with validated input and structured results, shared by the GUI and any future controller. See [docs/ocr-and-translation.md](docs/ocr-and-translation.md). Long-running work (AI requests, PDF rendering, OCR, import and export) is asynchronous and accepts cancellation.
 
 ## Engineering challenges
 
@@ -97,7 +97,7 @@ The xUnit suite covers services, view models, persistence and migrations, export
 - WPF tests share one UI dispatcher through a gate that keeps tests from interleaving, which removed a class of focus and timing failures.
 - An opt-in suite drives the **real OS mouse and keyboard** (`FLOATINGTOOLS_REAL_INPUT=1`) for behaviour that synthetic events cannot reproduce, such as drag-resizing near a scrolling edge or caret placement in right-to-left text. It sends input only while its own window is in the foreground.
 
-In the most recent local runs (November 2026), all 5,848 tests passed in both Debug and Release, and the opt-in real-input run passed 23 tests with 302 of 302 checks passing. There is no CI pipeline yet; these are local results.
+In the most recent local runs (November 2026), all 6,064 tests passed in both Debug and Release, and the opt-in real-input run passed 23 tests with 302 of 302 checks passing. A separate opt-in probe (`FLOATINGTOOLS_ENGINE_PROBE=1`) measures the OCR and PDFium engines; see [docs/ocr-and-translation.md](docs/ocr-and-translation.md#measurements). There is no CI pipeline yet; these are local results.
 
 ```powershell
 dotnet test FloatingTools.sln -c Release
@@ -118,14 +118,13 @@ Notes, Calendar, the PDF reader and OCR work without any configuration. Translat
 
 Planned, not yet implemented:
 
-- Completing OCR and Translation, including shared language preferences across tools
-- Engine memory and lifecycle optimization across the whole application
+- Engine memory and lifecycle optimization beyond OCR and PDFium
 - AI platform and Quick Chat improvements
 - Calendar completion
 - Whole-app performance and UX hardening, and localization
 - Stable distribution and installation
 
-**Natural-language control (planned).** The long-term goal is a workspace you can drive with a compact interface and with natural language. FloatingTools will expose validated, permission-aware capabilities through a Controller boundary built on its existing commands, services and state, rather than simulating clicks. A separate project, *Adaptive AI Menu*, will interpret requests such as opening a tool, changing the dock or theme, translating text, running OCR or moving results between tools, and invoke those capabilities. This integration does not exist yet, and its communication design is still open.
+**Natural-language control (planned).** The long-term goal is a workspace you can drive with a compact interface and with natural language. FloatingTools will expose validated, permission-aware capabilities through a Controller boundary built on its existing commands, services and state, rather than simulating clicks. A separate project, *Adaptive AI Menu*, will interpret requests such as opening a tool, changing the dock or theme, translating text, running OCR or moving results between tools, and invoke those capabilities. The operations it would call exist (translation, screen text, tool handoffs, read-only state); the Controller itself, its permissions and its communication design do not exist yet.
 
 ## Development
 

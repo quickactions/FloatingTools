@@ -25,7 +25,7 @@ public sealed class CompactSettingsFormRuntimeTests
                 window.Show();
                 window.UpdateLayout();
                 var combos = Descendants(view).OfType<ComboBox>().ToArray();
-                Assert.Equal(3, combos.Length); // Language, Appearance, Default Model
+                Assert.Equal(5, combos.Length); // Language, My language, Second language, Appearance, Default Model
                 foreach (var combo in combos)
                 {
                     // Application Settings currently has an English shell. Exercise the

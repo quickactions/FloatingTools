@@ -88,13 +88,13 @@ public sealed class ScreenTextCaptureService : IScreenTextCaptureService, IScree
     {
         using (image)
         {
-            var text = await _ocrService.RecognizeEnglishAsync(
+            var recognition = await _ocrService.RecognizeAsync(
                 image,
                 cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            return !OcrTextValidator.ContainsMeaningfulEnglishText(text)
+            return !OcrTextValidator.ContainsMeaningfulText(recognition.Text)
                 ? ScreenTextCaptureResult.NoText()
-                : ScreenTextCaptureResult.Success(text);
+                : ScreenTextCaptureResult.Success(recognition);
         }
     }
 

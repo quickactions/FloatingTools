@@ -1152,8 +1152,11 @@ public sealed class TranslationToolViewModelTests
     }
 
     [Theory]
-    [InlineData(TranslationLanguageMode.HebrewToEnglish, "English", "he", "en")]
-    [InlineData(TranslationLanguageMode.EnglishToHebrew, "עברית", "en", "he")]
+    [InlineData(TranslationLanguageMode.HebrewToEnglish, "עברית", "he", "en")]
+    [InlineData(TranslationLanguageMode.EnglishToHebrew, "English", "en", "he")]
+    // Text already in the fixed target goes to the other language: never into its own language.
+    [InlineData(TranslationLanguageMode.HebrewToEnglish, "English", "en", "he")]
+    [InlineData(TranslationLanguageMode.EnglishToHebrew, "עברית", "he", "en")]
     public async Task FixedLanguageMode_AffectsFutureTranslationRequests(
         TranslationLanguageMode mode,
         string input,

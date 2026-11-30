@@ -36,8 +36,12 @@ public sealed class AppSettings
     /// <summary>N7: the Notes formatting defaults (font, size, alignment of unformatted text).</summary>
     public NotesSettings Notes { get; set; } = new();
 
+    /// <summary>Kept in step with <see cref="Languages"/> so an older build keeps the he/en direction.</summary>
     public TranslationLanguageMode LanguageMode { get; set; } =
         TranslationLanguageMode.Automatic;
+
+    /// <summary>The user's languages (null in files written before they existed: migrated from <see cref="LanguageMode"/>).</summary>
+    public LanguageSettings? Languages { get; set; }
 
     public int HistoryLimit { get; set; } = HistoryLimitOptions.Default;
 }

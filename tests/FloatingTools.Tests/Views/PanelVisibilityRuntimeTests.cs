@@ -10,6 +10,7 @@ using FloatingTools.App.Models;
 using FloatingTools.App.Notes;
 using FloatingTools.App.Services;
 using FloatingTools.App.Services.OpenAI;
+using FloatingTools.App.Services.Operations;
 using FloatingTools.App.ViewModels;
 using FloatingTools.App.Views;
 
@@ -1122,15 +1123,29 @@ public sealed partial class PanelVisibilityRuntimeTests
     public void CaptureAndTranslateOverLimit_LeavesTextForManualEditing()
         => WpfTestApplication.Run(() =>
         {
-            var text = string.Join(' ', Enumerable.Repeat("word", 31));
+            // Captured text may be a few paragraphs (not the 30-word typing limit); beyond that it waits.
+            var text = string.Join(' ', Enumerable.Repeat("word", TranslationOperations.CapturedTextMaximumWordCount + 1));
             using var harness = ShortcutHarness.Create(ToolId.Calendar, text);
 
             harness.RunCapture(translate: true);
 
             Assert.Equal(text, harness.Translation.InputText);
             Assert.Equal(0, harness.Translator.CallCount);
-            Assert.Equal(TranslationInputLimits.MaximumWordCountMessage,
+            Assert.Equal(TranslationOperations.CapturedTextTooLongMessage,
                 harness.Translation.InputValidationMessage);
+        });
+
+    [Fact]
+    public void CaptureAndTranslateParagraph_IsSentOnce()
+        => WpfTestApplication.Run(() =>
+        {
+            var text = string.Join(' ', Enumerable.Repeat("word", 45));
+            using var harness = ShortcutHarness.Create(ToolId.Calendar, text);
+
+            harness.RunCapture(translate: true);
+
+            Assert.Equal(1, harness.Translator.CallCount);
+            Assert.Equal(text, Assert.Single(harness.Translation.Items).SourceText);
         });
 
     [Theory]
@@ -1503,17 +1518,17 @@ public sealed partial class PanelVisibilityRuntimeTests
 
     private sealed class FakeOcr(string text = "Hello world") : ILocalOcrService
     {
-        public Task<string> RecognizeEnglishAsync(CapturedScreenImage image, CancellationToken cancellationToken = default)
-            => Task.FromResult(text);
+        public Task<OcrRecognition> RecognizeAsync(CapturedScreenImage image, CancellationToken cancellationToken = default)
+            => Task.FromResult(OcrRecognition.FromText(text));
         public void Dispose() { }
     }
 
     private sealed class ThrowingOcr : ILocalOcrService
     {
-        public Task<string> RecognizeEnglishAsync(
+        public Task<OcrRecognition> RecognizeAsync(
             CapturedScreenImage image,
             CancellationToken cancellationToken = default) =>
-            Task.FromException<string>(new InvalidOperationException("OCR failed"));
+            Task.FromException<OcrRecognition>(new InvalidOperationException("OCR failed"));
 
         public void Dispose() { }
     }
@@ -1526,12 +1541,12 @@ public sealed partial class PanelVisibilityRuntimeTests
         public TaskCompletionSource<string> Completion { get; } = new(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public async Task<string> RecognizeEnglishAsync(
+        public async Task<OcrRecognition> RecognizeAsync(
             CapturedScreenImage image,
             CancellationToken cancellationToken = default)
         {
             Started.TrySetResult(true);
-            return await Completion.Task.WaitAsync(cancellationToken);
+            return OcrRecognition.FromText(await Completion.Task.WaitAsync(cancellationToken));
         }
 
         public void Dispose() { }

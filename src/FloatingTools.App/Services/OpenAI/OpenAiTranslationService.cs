@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using FloatingTools.App.Diagnostics;
 using FloatingTools.App.Models;
+using FloatingTools.App.Services.Languages;
 
 namespace FloatingTools.App.Services.OpenAI;
 
@@ -17,15 +18,27 @@ public sealed class OpenAiTranslationService : ITranslationService
     public const string ProviderName = "OpenAI";
     public const int AlternativeMaxOutputTokens = 96;
 
+    /// <summary>Distinct translations kept in memory (oldest used dropped first).</summary>
+    public const int TranslationCacheCapacity = 256;
+
+    /// <summary>Distinct alternative requests kept in memory.</summary>
+    public const int AlternativeCacheCapacity = 128;
+
+    /// <summary>The output limit for short text; longer text (captured paragraphs) scales up to <see cref="MaximumOutputTokens"/>.</summary>
+    public const int MinimumOutputTokens = 240;
+
+    public const int MaximumOutputTokens = 4000;
+
     private static readonly JsonSerializerOptions SerializerOptions =
         new(JsonSerializerDefaults.Web);
 
     private readonly HttpClient _httpClient;
     private readonly IOpenAiConfigurationProvider _configurationProvider;
-    private readonly ConcurrentDictionary<TranslationCacheKey, TranslationResult>
-        _translationCache = new();
-    private readonly ConcurrentDictionary<AlternativeCacheKey, AlternativeCacheValue>
-        _alternativeCache = new();
+    private readonly BoundedLruCache<TranslationCacheKey, TranslationResult> _translationCache =
+        new(TranslationCacheCapacity);
+    private readonly BoundedLruCache<AlternativeCacheKey, AlternativeCacheValue> _alternativeCache =
+        new(AlternativeCacheCapacity);
+    private readonly InFlightRequests<TranslationCacheKey, TranslationResult> _inFlight = new();
 
     public OpenAiTranslationService(
         HttpClient httpClient,
@@ -36,7 +49,11 @@ public sealed class OpenAiTranslationService : ITranslationService
             ?? throw new ArgumentNullException(nameof(configurationProvider));
     }
 
-    public async Task<TranslationResult> TranslateAsync(
+    internal int CachedTranslationCount => _translationCache.Count;
+
+    internal int InFlightCount => _inFlight.Count;
+
+    public Task<TranslationResult> TranslateAsync(
         string text,
         string? sourceLanguage,
         string targetLanguage,
@@ -44,69 +61,87 @@ public sealed class OpenAiTranslationService : ITranslationService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         ArgumentException.ThrowIfNullOrWhiteSpace(targetLanguage);
-
-        using var timing = DebugAiRequestTiming.Start("translation", "request");
-        var configuration = _configurationProvider.GetConfiguration()
-            ?? throw new TranslationProviderNotConfiguredException();
-        timing.SetModel(configuration.Model);
-        timing.Mark("configuration_resolved");
-        var detectedLanguage = NormalizeSourceLanguage(sourceLanguage, text);
-        var cacheKey = new TranslationCacheKey(
-            NormalizeCacheText(text),
-            detectedLanguage.ToLowerInvariant(),
-            targetLanguage.ToLowerInvariant(),
-            configuration.Model);
-        if (_translationCache.TryGetValue(cacheKey, out var cachedResult))
-        {
-            Debug.WriteLine(
-                $"FloatingTools translation cache hit: model={configuration.Model}; "
-                + $"direction={detectedLanguage}->{targetLanguage}");
-            timing.Mark("cache_hit");
-            timing.Complete("cache_hit");
-            return cachedResult;
-        }
-
-        var requestBody = CreateRequestBody(
-            configuration.Model,
-            text,
-            detectedLanguage,
-            targetLanguage);
-        var result = await SendTranslationRequestAsync(
-            text,
-            detectedLanguage,
-            targetLanguage,
-            configuration.ApiKey,
-            requestBody,
-            timing,
+        return TranslateAsync(
+            new TranslationRequest(text, NormalizeSourceLanguage(sourceLanguage, text), targetLanguage),
             cancellationToken);
-        _translationCache.TryAdd(cacheKey, result);
-        timing.Mark("result_ready");
-        timing.Complete("success");
-        return result;
     }
 
-    public async Task<TranslationResult> TranslateEnglishWordInContextAsync(
+    public Task<TranslationResult> TranslateEnglishWordInContextAsync(
         string word,
         string context,
         CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(word);
         ArgumentException.ThrowIfNullOrWhiteSpace(context);
+        return TranslateAsync(
+            new TranslationRequest(
+                word,
+                TranslationDirectionResolver.EnglishLanguageCode,
+                TranslationDirectionResolver.HebrewLanguageCode,
+                Context: context),
+            cancellationToken);
+    }
 
-        using var timing = DebugAiRequestTiming.Start("translation", "contextual_word_request");
+    /// <summary>
+    /// Any supported pair; a word with its context; a fallback target for text that is already
+    /// in the target language. Identical requests share one provider call while it runs and
+    /// are answered from a bounded cache afterwards.
+    /// </summary>
+    public async Task<TranslationResult> TranslateAsync(
+        TranslationRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.Text);
+        var target = SupportedLanguages.Normalize(request.TargetLanguage)
+            ?? throw new ArgumentException("The target language is not supported.", nameof(request));
+        var source = SupportedLanguages.Normalize(request.SourceLanguage);
+        var fallback = SupportedLanguages.Normalize(request.FallbackTargetLanguage);
+        if (fallback == target) fallback = null;
+        if (source == target && fallback is not null)
+        {
+            target = fallback;
+            fallback = null;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var context = string.IsNullOrWhiteSpace(request.Context) ? null : request.Context.Trim();
+        using var timing = DebugAiRequestTiming.Start(
+            "translation",
+            context is null ? "request" : "contextual_word_request");
         var configuration = _configurationProvider.GetConfiguration()
             ?? throw new TranslationProviderNotConfiguredException();
         timing.SetModel(configuration.Model);
         timing.Mark("configuration_resolved");
-        var requestBody = CreateContextualWordRequestBody(configuration.Model, word, context);
-        var result = await SendTranslationRequestAsync(
-            word,
-            TranslationDirectionResolver.EnglishLanguageCode,
-            TranslationDirectionResolver.HebrewLanguageCode,
-            configuration.ApiKey,
-            requestBody,
-            timing,
-            cancellationToken);
+        var cacheKey = new TranslationCacheKey(
+            NormalizeCacheText(request.Text),
+            source ?? "auto",
+            target,
+            fallback ?? string.Empty,
+            context is null ? string.Empty : NormalizeCacheText(context),
+            configuration.Model);
+        if (_translationCache.TryGetValue(cacheKey, out var cachedResult))
+        {
+            Debug.WriteLine(
+                $"FloatingTools translation cache hit: model={configuration.Model}; "
+                + $"direction={source ?? "auto"}->{target}");
+            timing.Mark("cache_hit");
+            timing.Complete("cache_hit");
+            return cachedResult;
+        }
+
+        var result = await _inFlight.RunAsync(
+            cacheKey,
+            token => SendTranslationRequestAsync(
+                request.Text,
+                source ?? target,
+                target,
+                configuration.ApiKey,
+                CreateRequestBody(configuration.Model, request.Text, source, target, fallback, context),
+                timing,
+                token),
+            cancellationToken).ConfigureAwait(false);
+        _translationCache.Set(cacheKey, result);
         timing.Mark("result_ready");
         timing.Complete("success");
         return result;
@@ -338,7 +373,7 @@ public sealed class OpenAiTranslationService : ITranslationService
                 DeserializeAlternativePayload(outputText).AlternativeTranslation,
                 primaryTranslation,
                 existingAlternatives);
-            _alternativeCache.TryAdd(
+            _alternativeCache.Set(
                 cacheKey,
                 new AlternativeCacheValue(alternative));
             timing.Mark("result_ready");
@@ -347,49 +382,34 @@ public sealed class OpenAiTranslationService : ITranslationService
         }
     }
 
+    /// <summary>The output budget: the JSON carries the translation and possibly a corrected copy of the source.</summary>
+    internal static int OutputTokensFor(string text, string? context = null)
+    {
+        if (context is not null) return MinimumOutputTokens;
+        // About one token per two characters for non-Latin output, twice (translation and
+        // correction), plus the JSON around them.
+        var estimate = 120 + text.Length * 2;
+        return Math.Clamp(estimate, MinimumOutputTokens, MaximumOutputTokens);
+    }
+
     private static object CreateRequestBody(
         string model,
         string text,
-        string sourceLanguage,
+        string? sourceLanguage,
         string targetLanguage,
+        string? fallbackTargetLanguage = null,
         string? contextualText = null) =>
         new
         {
             model,
             instructions = contextualText is not null
-                ? "Translate only the selected English word into Hebrew according to its supplied context. "
-                    + "Return only the contextual Hebrew meaning of that word or short phrase, never the full sentence. "
-                    + "The selected word and context are separate labeled fields. Use the context only to disambiguate meaning. "
-                    + "Keep detectedSourceLanguage as en and targetLanguage as he. Use the normal correction and ambiguity conventions."
-                : $"Primary task: translate {LanguageName(sourceLanguage)} to "
-                + $"{LanguageName(targetLanguage)}. Translation takes priority over spelling "
-                + "classification. Decide in order: (1) understandable valid input => none and "
-                + "translate; (2) one overwhelmingly likely spelling or typing correction => "
-                + "confident, return the minimal correction, and translate it; (3) genuinely "
-                + "unclear overall intent => ambiguous with both text fields null. For input with "
-                + "two or more words, if the overall text is understandable, you MUST translate "
-                + "it and correctionStatus MUST be none or confident. Never use ambiguous merely "
-                + "because input is multiline, long, technical, contains uncommon words, or has "
-                + "one unfamiliar word. Reserve ambiguous primarily for very short input whose "
-                + "intended word genuinely cannot be determined. "
-                + "Do not require absolute certainty for an obvious typo. Preserve uncertain names, "
-                + "brands, abbreviations, usernames, identifiers, technical terms, and uncommon "
-                + "valid words. Never rewrite style, grammar, tone, or meaning. Examples: helo => "
-                + "confident/hello; realy => confident/really; recieve => confident/receive; "
-                + "really => none; repository => none; dotnet => none; aello => ambiguous. "
-                + "An understandable sentence with one clear typo is confident, not ambiguous: "
-                + "I realy need to submit the project tomorrow => confident/I really need to "
-                + "submit the project tomorrow, then translate. Valid multi-word example: Only "
-                + "return ambiguous if the meaning of the overall input genuinely cannot be "
-                + "determined. => none and translate. Valid multiline example: Inputs containing "
-                + "line breaks / should still be treated as one translation request. => none and "
-                + "translate, preserving line order and meaning. Treat all lines as one complete "
-                + "request; line breaks alone can never make it ambiguous.",
+                ? CreateContextualWordInstructions(sourceLanguage, targetLanguage, fallbackTargetLanguage)
+                : CreateTextInstructions(sourceLanguage, targetLanguage, fallbackTargetLanguage),
             input = contextualText is null
                 ? text
-                : $"Selected English word:\n{text}\n\nContext:\n{contextualText}",
+                : $"Selected {WordLabel(sourceLanguage)}:\n{text}\n\nContext:\n{contextualText}",
             reasoning = new { effort = "none" },
-            max_output_tokens = 240,
+            max_output_tokens = OutputTokensFor(text, contextualText),
             store = false,
             text = new
             {
@@ -419,12 +439,12 @@ public sealed class OpenAiTranslationService : ITranslationService
                             detectedSourceLanguage = new
                             {
                                 type = "string",
-                                @enum = new[] { "he", "en" }
+                                @enum = SupportedLanguages.Codes
                             },
                             targetLanguage = new
                             {
                                 type = "string",
-                                @enum = new[] { "he", "en" }
+                                @enum = TargetCodes(targetLanguage, fallbackTargetLanguage)
                             }
                         },
                         required = new[]
@@ -441,16 +461,70 @@ public sealed class OpenAiTranslationService : ITranslationService
             }
         };
 
-    private static object CreateContextualWordRequestBody(
-        string model,
-        string word,
-        string context) =>
-        CreateRequestBody(
-            model,
-            word,
-            TranslationDirectionResolver.EnglishLanguageCode,
-            TranslationDirectionResolver.HebrewLanguageCode,
-            context);
+    private static string[] TargetCodes(string target, string? fallback) =>
+        fallback is null ? [target] : [target, fallback];
+
+    private static string SourceClause(string? sourceLanguage) =>
+        sourceLanguage is null
+            ? "the source text (detect its language)"
+            : LanguageName(sourceLanguage);
+
+    // "English word" for a known source (the wording the English lookup was tuned with).
+    private static string WordLabel(string? sourceLanguage) =>
+        sourceLanguage is null ? "word" : $"{LanguageName(sourceLanguage)} word";
+
+    private static string FallbackClause(string targetLanguage, string? fallbackTargetLanguage) =>
+        fallbackTargetLanguage is null
+            ? string.Empty
+            : $"If the source is already written in {LanguageName(targetLanguage)}, translate it into "
+                + $"{LanguageName(fallbackTargetLanguage)} instead and set targetLanguage to "
+                + $"{fallbackTargetLanguage}; never return text in its own language. ";
+
+    private static string CreateContextualWordInstructions(
+        string? sourceLanguage,
+        string targetLanguage,
+        string? fallbackTargetLanguage) =>
+        $"Translate only the selected {WordLabel(sourceLanguage)}{(sourceLanguage is null ? " (detect its language)" : string.Empty)} into "
+        + $"{LanguageName(targetLanguage)} according to its supplied context. "
+        + FallbackClause(targetLanguage, fallbackTargetLanguage)
+        + "Return only the contextual meaning of that word or short phrase, never the full sentence. "
+        + "The selected word and context are separate labeled fields. Use the context only to disambiguate meaning. "
+        + "Set detectedSourceLanguage to the language of the word and targetLanguage to the language you translated into. "
+        + "Use the normal correction and ambiguity conventions.";
+
+    private static string CreateTextInstructions(
+        string? sourceLanguage,
+        string targetLanguage,
+        string? fallbackTargetLanguage) =>
+        $"Primary task: translate {SourceClause(sourceLanguage)} to "
+        + $"{LanguageName(targetLanguage)}. "
+        + FallbackClause(targetLanguage, fallbackTargetLanguage)
+        + "Set detectedSourceLanguage to the language of the source and targetLanguage to the language "
+        + "you translated into. Translation takes priority over spelling "
+        + "classification. Decide in order: (1) understandable valid input => none and "
+        + "translate; (2) one overwhelmingly likely spelling or typing correction => "
+        + "confident, return the minimal correction, and translate it; (3) genuinely "
+        + "unclear overall intent => ambiguous with both text fields null. For input with "
+        + "two or more words, if the overall text is understandable, you MUST translate "
+        + "it and correctionStatus MUST be none or confident. Never use ambiguous merely "
+        + "because input is multiline, long, technical, contains uncommon words, or has "
+        + "one unfamiliar word. Reserve ambiguous primarily for very short input whose "
+        + "intended word genuinely cannot be determined. "
+        + "Do not require absolute certainty for an obvious typo. Preserve uncertain names, "
+        + "brands, abbreviations, usernames, identifiers, technical terms, and uncommon "
+        + "valid words. Keep file paths, code, formulas, numbers and units exactly as written. "
+        + "Never rewrite style, grammar, tone, or meaning. Examples: helo => "
+        + "confident/hello; realy => confident/really; recieve => confident/receive; "
+        + "really => none; repository => none; dotnet => none; aello => ambiguous. "
+        + "An understandable sentence with one clear typo is confident, not ambiguous: "
+        + "I realy need to submit the project tomorrow => confident/I really need to "
+        + "submit the project tomorrow, then translate. Valid multi-word example: Only "
+        + "return ambiguous if the meaning of the overall input genuinely cannot be "
+        + "determined. => none and translate. Valid multiline example: Inputs containing "
+        + "line breaks / should still be treated as one translation request. => none and "
+        + "translate, preserving line order, paragraph breaks and meaning. Treat all lines as one "
+        + "complete request; line breaks alone can never make it ambiguous.";
+
     private static object CreateAlternativeRequestBody(
         string model,
         string sourceText,
@@ -538,11 +612,7 @@ public sealed class OpenAiTranslationService : ITranslationService
         text.Trim().Normalize(NormalizationForm.FormC);
 
     private static string LanguageName(string languageCode) =>
-        languageCode.Equals(
-            TranslationDirectionResolver.HebrewLanguageCode,
-            StringComparison.OrdinalIgnoreCase)
-            ? "Hebrew"
-            : "English";
+        SupportedLanguages.EnglishName(languageCode);
 
     private static TranslationPayload DeserializeTranslationPayload(
         string? outputText)
@@ -775,6 +845,8 @@ public sealed class OpenAiTranslationService : ITranslationService
         string SourceText,
         string SourceLanguage,
         string TargetLanguage,
+        string FallbackTargetLanguage,
+        string Context,
         string Model);
 
     private sealed record AlternativeCacheKey(

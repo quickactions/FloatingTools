@@ -257,8 +257,10 @@ public sealed partial class NoteFormattingToolbar
         AiSendIcon.RenderTransform = strings.IsRightToLeft ? new ScaleTransform(-1, 1) : Transform.Identity;
         AiBusyLabel.Text = strings.Working;
         AiLanguageLabel.Text = strings.TranslateTo;
-        Label(AiHebrewButton, strings.Hebrew, null);
-        Label(AiEnglishButton, strings.English, null);
+        // The two buttons are my language and my second language (Hebrew and English by default).
+        var languages = Assistant?.Languages ?? Services.Languages.LanguagePreferences.Default;
+        Label(AiHebrewButton, Assistant?.DisplayName(languages.Primary) ?? strings.Hebrew, null);
+        Label(AiEnglishButton, Assistant?.DisplayName(languages.Secondary) ?? strings.English, null);
         Label(AiReplaceButton, strings.Replace, strings.ReplaceToolTip);
         Label(AiInsertButton, strings.InsertBelow, strings.InsertBelowToolTip);
         Label(AiCopyButton, strings.Copy, null);
@@ -387,7 +389,7 @@ public sealed partial class NoteFormattingToolbar
                 SetMode(ToolbarMode.AiCustom);
                 FocusAi(AiInstruction);
                 break;
-            case NoteAiAction.Translate when NoteAiAssistant.TranslationTarget(session.Portable) is null:
+            case NoteAiAction.Translate when TranslationTargetFor(session.Portable) is null:
             {
                 // Too mixed to say which way: the user chooses, nothing is guessed.
                 var hadKeyboard = IsKeyboardFocusWithin;
@@ -398,7 +400,7 @@ public sealed partial class NoteFormattingToolbar
                 break;
             }
             case NoteAiAction.Translate:
-                StartAiRequest(action, null, NoteAiAssistant.TranslationTarget(session.Portable));
+                StartAiRequest(action, null, TranslationTargetFor(session.Portable));
                 break;
             default:
                 StartAiRequest(action, null, null);
@@ -407,7 +409,13 @@ public sealed partial class NoteFormattingToolbar
     }
 
     private void AiLanguage_OnClick(object sender, RoutedEventArgs e) =>
-        ChooseTranslationTarget(ReferenceEquals(sender, AiHebrewButton) ? "he" : "en");
+        ChooseTranslationTarget(ReferenceEquals(sender, AiHebrewButton) ? PairLanguages.Primary : PairLanguages.Secondary);
+
+    private Services.Languages.LanguagePreferences PairLanguages =>
+        Assistant?.Languages ?? Services.Languages.LanguagePreferences.Default;
+
+    private string? TranslationTargetFor(string text) =>
+        Assistant?.TranslationTargetFor(text) ?? NoteAiAssistant.TranslationTarget(text);
 
     internal void ChooseTranslationTarget(string language)
     {

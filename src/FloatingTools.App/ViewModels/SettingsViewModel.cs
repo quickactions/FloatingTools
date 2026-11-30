@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
 using FloatingTools.App.Services.OpenAI;
+using FloatingTools.App.Services.Languages;
 
 namespace FloatingTools.App.ViewModels;
 
@@ -67,9 +68,12 @@ public sealed partial class SettingsViewModel : ObservableObject
         Action<int> historyLimitChanged,
         ISecureApiKeyStore? translationCredentialStore = null,
         IOpenAiConfigurationProvider? applicationConfigurationProvider = null,
-        IOpenAiConnectionTester? applicationConnectionTester = null)
+        IOpenAiConnectionTester? applicationConnectionTester = null,
+        LanguagePreferencesService? languagePreferences = null)
     {
         _settings = settings;
+        Languages = languagePreferences ?? new LanguagePreferencesService(settings, settingsStore);
+        Languages.Changed += (_, _) => RaiseLanguagePropertiesChanged();
         _settingsStore = settingsStore;
         _applicationCredentialStore = secureApiKeyStore;
         _translationCredentialStore = translationCredentialStore
@@ -412,10 +416,15 @@ public sealed partial class SettingsViewModel : ObservableObject
                 : TranslationLanguageMode.Automatic;
             if (SetProperty(ref _selectedLanguageMode, normalized))
             {
-                PersistSetting(
-                    () => _settings.LanguageMode,
-                    previous => _settings.LanguageMode = previous,
-                    () => _settings.LanguageMode = normalized);
+                // The old he/en mode is a translation target on the shared languages.
+                var target = normalized switch
+                {
+                    TranslationLanguageMode.HebrewToEnglish => "en",
+                    TranslationLanguageMode.EnglishToHebrew => "he",
+                    _ => null
+                };
+                if (!Languages.TryUpdate(current => current with { TranslationTarget = target }))
+                    ErrorMessage = "Could not save settings.";
             }
         }
     }

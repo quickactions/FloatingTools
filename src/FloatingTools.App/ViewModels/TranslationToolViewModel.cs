@@ -6,6 +6,8 @@ using FloatingTools.App.Diagnostics;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
 using FloatingTools.App.Services.OpenAI;
+using FloatingTools.App.Services.Languages;
+using FloatingTools.App.Services.Operations;
 using FloatingTools.App.SharedUi.Direction;
 
 namespace FloatingTools.App.ViewModels;
@@ -26,6 +28,8 @@ public partial class TranslationToolViewModel : ObservableObject
     private readonly IFrequentWordsService _frequentWordsService;
     private readonly IScreenTextCaptureService _screenTextCaptureService;
     private readonly AppSettings _appSettings;
+    private readonly IToolHandoff _toolHandoff;
+    private TranslationInputOrigin _composerOrigin = TranslationInputOrigin.Typed;
     private bool _historyLoaded;
     private CancellationTokenSource? _translationCancellation;
     private long _latestTranslationRequestId;
@@ -115,7 +119,9 @@ public partial class TranslationToolViewModel : ObservableObject
         IScreenTextCaptureService? screenTextCaptureService = null,
         ISecureApiKeyStore? translationCredentialStore = null,
         IOpenAiConfigurationProvider? applicationConfigurationProvider = null,
-        IOpenAiConnectionTester? applicationConnectionTester = null)
+        IOpenAiConnectionTester? applicationConnectionTester = null,
+        LanguagePreferencesService? languagePreferences = null,
+        IToolHandoff? toolHandoff = null)
     {
         _translationService = translationService
             ?? throw new ArgumentNullException(nameof(translationService));
@@ -131,6 +137,18 @@ public partial class TranslationToolViewModel : ObservableObject
             ?? new UnavailableScreenTextCaptureService();
         _appSettings = appSettings ?? new AppSettings();
         settingsStore ??= new InMemoryAppSettingsStore(_appSettings);
+        Languages = languagePreferences ?? new LanguagePreferencesService(_appSettings, settingsStore);
+        Translation = new TranslationOperations(_translationService, Languages);
+        ScreenText = new ScreenTextOperations(_screenTextCaptureService);
+        HoverTranslation = new WordHoverTranslationService(Translation);
+        _toolHandoff = toolHandoff ?? UnavailableToolHandoff.Instance;
+        Languages.Changed += (_, preferences) =>
+        {
+            OnPropertyChanged(nameof(TranslateCapturedText));
+            OnPropertyChanged(nameof(IsWordHoverTranslationEnabled));
+            OnPropertyChanged(nameof(WordLookupScript));
+            OnPropertyChanged(nameof(ComposerPlaceholder));
+        };
         secureApiKeyStore ??= new InMemorySecureApiKeyStore();
         ArgumentNullException.ThrowIfNull(configurationProvider);
         connectionTester ??= new NullOpenAiConnectionTester();
@@ -160,7 +178,8 @@ public partial class TranslationToolViewModel : ObservableObject
             ApplyHistoryLimit,
             translationCredentialStore,
             applicationConfigurationProvider,
-            applicationConnectionTester);
+            applicationConnectionTester,
+            Languages);
         Items.CollectionChanged += (_, _) =>
             ClearHistoryCommand.NotifyCanExecuteChanged();
     }
@@ -201,8 +220,54 @@ public partial class TranslationToolViewModel : ObservableObject
 
     public bool LastCaptureProducedText { get; private set; }
 
-    private async Task CaptureTextAsync() =>
-        await CaptureTextForShortcutAsync();
+    /// <summary>The shared language preferences (also read by Notes AI and the settings pages).</summary>
+    public LanguagePreferencesService Languages { get; }
+
+    /// <summary>Translation as application operations (the same ones a controller would call).</summary>
+    public TranslationOperations Translation { get; }
+
+    /// <summary>Screen text capture as an application operation.</summary>
+    public ScreenTextOperations ScreenText { get; }
+
+    /// <summary>Word meanings for the hover popup (cached, deduplicated).</summary>
+    public WordHoverTranslationService HoverTranslation { get; }
+
+    /// <summary>Captured text is translated right away (the user turned it on in Translation settings).</summary>
+    public bool TranslateCapturedText => Languages.Current.TranslateCapturedText;
+
+    public bool IsWordHoverTranslationEnabled => Languages.Current.TranslateWordsOnHover;
+
+    /// <summary>The words hover and double-click offer: those of my second language (English for a Hebrew speaker).</summary>
+    public WritingScript WordLookupScript => Languages.Current.LookupScript;
+
+    /// <summary>Where the composer's text came from: captured text may be a few paragraphs long.</summary>
+    internal TranslationInputOrigin ComposerOrigin => _composerOrigin;
+
+    private async Task CaptureTextAsync()
+    {
+        var outcome = await CaptureTextForShortcutAsync();
+        if (outcome.AppliedText is { } text && TranslateCapturedText)
+            await TranslateCapturedTextAsync(text);
+    }
+
+    /// <summary>
+    /// Sends captured text for translation (Ctrl+Alt+T, or any capture with automatic
+    /// translation on). The text is in the composer first, so a failure leaves it there.
+    /// </summary>
+    internal async Task TranslateCapturedTextAsync(string capturedText)
+    {
+        if (!string.Equals(InputText, capturedText, StringComparison.Ordinal))
+        {
+            InputText = capturedText;
+        }
+
+        _composerOrigin = TranslationInputOrigin.Captured;
+        RefreshComposerValidation();
+        if (SendCommand.CanExecute(null))
+        {
+            await SendCommand.ExecuteAsync(null);
+        }
+    }
 
     internal async Task<CaptureTextOutcome> CaptureTextForShortcutAsync()
     {
@@ -218,32 +283,42 @@ public partial class TranslationToolViewModel : ObservableObject
         LastCaptureStatus = null;
         try
         {
-            var result = await _screenTextCaptureService.CaptureTextAsync();
+            var capture = await ScreenText.CaptureTextAsync();
             CaptureMessage = null;
-            LastCaptureStatus = result.Status;
-            string? appliedText = null;
-            switch (result.Status)
+            var status = capture.Status switch
             {
-                case ScreenTextCaptureStatus.Success
-                    when !string.IsNullOrWhiteSpace(result.Text):
+                OperationStatus.Succeeded => ScreenTextCaptureStatus.Success,
+                OperationStatus.NothingFound => ScreenTextCaptureStatus.NoText,
+                OperationStatus.Cancelled => ScreenTextCaptureStatus.Cancelled,
+                _ => ScreenTextCaptureStatus.Failed
+            };
+            LastCaptureStatus = status;
+            string? appliedText = null;
+            switch (capture.Status)
+            {
+                case OperationStatus.Succeeded:
                     UndoableComposerChangeRequested?.Invoke(this, EventArgs.Empty);
-                    InputText = result.Text;
-                    appliedText = result.Text;
+                    InputText = capture.Value!.Text;
+                    _composerOrigin = TranslationInputOrigin.Captured;
+                    RefreshComposerValidation();
+                    appliedText = capture.Value.Text;
                     LastCaptureProducedText = true;
                     ComposerFocusRequested?.Invoke(this, EventArgs.Empty);
                     break;
-                case ScreenTextCaptureStatus.NoText:
-                    CaptureMessage = "No text detected.";
+                case OperationStatus.NothingFound:
+                    CaptureMessage = capture.Message;
                     break;
-                case ScreenTextCaptureStatus.Failed:
-                    ErrorMessage = "Could not read text from the selected area.";
+                case OperationStatus.Cancelled:
+                    break;
+                default:
+                    ErrorMessage = capture.Message;
                     break;
             }
 
             return new CaptureTextOutcome(
                 Started: true,
-                result.SelectionCompleted,
-                result.Status,
+                capture.Value?.SelectionCompleted ?? false,
+                status,
                 appliedText);
         }
         catch
@@ -251,7 +326,7 @@ public partial class TranslationToolViewModel : ObservableObject
             LastCaptureProducedText = false;
             CaptureMessage = null;
             LastCaptureStatus = ScreenTextCaptureStatus.Failed;
-            ErrorMessage = "Could not read text from the selected area.";
+            ErrorMessage = ScreenTextOperations.FailedMessage;
             return new CaptureTextOutcome(true, false, ScreenTextCaptureStatus.Failed, null);
         }
         finally
@@ -286,6 +361,9 @@ public partial class TranslationToolViewModel : ObservableObject
         _historyLoaded = true;
     }
 
+    /// <summary>A capture of the same text a moment after the previous one adds no second entry.</summary>
+    internal static readonly TimeSpan DuplicateCaptureWindow = TimeSpan.FromSeconds(15);
+
     public async Task RequestTranslationAsync()
     {
         if (!CanSend())
@@ -294,20 +372,31 @@ public partial class TranslationToolViewModel : ObservableObject
         }
 
         var sourceText = InputText;
-        var direction = TranslationDirectionResolver.Resolve(
-            sourceText,
-            _appSettings.LanguageMode);
+        var origin = _composerOrigin;
+        if (origin == TranslationInputOrigin.Captured && IsRepeatOfLatestEntry(sourceText))
+        {
+            // The same region read twice (a double shortcut press): the entry is already there.
+            InputText = string.Empty;
+            UserResultAdded?.Invoke(this, EventArgs.Empty);
+            ComposerFocusRequested?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
         await ExecuteTranslationAsync(
             sourceText,
-            direction,
             clearComposerOnSuccess: true,
-            "ui_pipeline",
-            cancellationToken => _translationService.TranslateAsync(
+            origin == TranslationInputOrigin.Captured ? "captured_ui_pipeline" : "ui_pipeline",
+            cancellationToken => Translation.TranslateTextAsync(
                 sourceText,
-                direction.SourceLanguage,
-                direction.TargetLanguage,
-                cancellationToken));
+                origin,
+                cancellationToken: cancellationToken));
     }
+
+    private bool IsRepeatOfLatestEntry(string sourceText) =>
+        Items.Count > 0
+        && Items[^1] is { } latest
+        && string.Equals(latest.SourceText.Trim(), sourceText.Trim(), StringComparison.Ordinal)
+        && DateTimeOffset.UtcNow - latest.Entry.CreatedAt < DuplicateCaptureWindow;
 
     [RelayCommand(
         CanExecute = nameof(CanTranslateEnglishWordInContext),
@@ -320,15 +409,11 @@ public partial class TranslationToolViewModel : ObservableObject
             return;
         }
 
-        var direction = new TranslationDirection(
-            TranslationDirectionResolver.EnglishLanguageCode,
-            TranslationDirectionResolver.HebrewLanguageCode);
         await ExecuteTranslationAsync(
             request!.Word,
-            direction,
             clearComposerOnSuccess: false,
             "contextual_word_ui_pipeline",
-            cancellationToken => _translationService.TranslateEnglishWordInContextAsync(
+            cancellationToken => Translation.TranslateWordAsync(
                 request.Word,
                 request.Context,
                 cancellationToken));
@@ -340,10 +425,9 @@ public partial class TranslationToolViewModel : ObservableObject
 
     private async Task ExecuteTranslationAsync(
         string sourceText,
-        TranslationDirection direction,
         bool clearComposerOnSuccess,
         string timingOperation,
-        Func<CancellationToken, Task<TranslationResult>> translateAsync)
+        Func<CancellationToken, Task<OperationResult<TextTranslation>>> translateAsync)
     {
         using var timing = DebugAiRequestTiming.Start("translation", timingOperation);
         var requestId = Interlocked.Increment(ref _latestTranslationRequestId);
@@ -360,13 +444,26 @@ public partial class TranslationToolViewModel : ObservableObject
         try
         {
             timing.Mark("service_request_started");
-            var result = await translateAsync(requestCancellation.Token);
+            var operation = await translateAsync(requestCancellation.Token);
             timing.Mark("service_result_available");
             if (requestId != Volatile.Read(ref _latestTranslationRequestId))
             {
                 timing.Complete("superseded");
                 return;
             }
+
+            if (!operation.Succeeded)
+            {
+                // A stale or cancelled request never shows its failure; the current one does.
+                if (operation.Status != OperationStatus.Cancelled)
+                    ErrorMessage = operation.Message;
+                timing.Complete(operation.Status.ToString());
+                return;
+            }
+
+            var translation = operation.Value!;
+            var result = translation.Result;
+            var direction = translation.Route.ToDirection();
 
             var now = DateTimeOffset.UtcNow;
             var entry = new TranslationEntry
@@ -515,8 +612,7 @@ public partial class TranslationToolViewModel : ObservableObject
     private void CloseAppMenu() => IsAppMenuOpen = false;
 
     private bool CanSend() =>
-        !string.IsNullOrWhiteSpace(InputText)
-        && TranslationInputLimits.IsWithinWordLimit(InputText);
+        TranslationOperations.Validate(InputText, _composerOrigin) is null;
 
     private bool CanClearInput() =>
         !string.IsNullOrEmpty(InputText) || !string.IsNullOrEmpty(ErrorMessage);
@@ -588,7 +684,8 @@ public partial class TranslationToolViewModel : ObservableObject
             errorMessage => ErrorMessage = errorMessage,
             ToggleEntryActions,
             _translationService,
-            _savedWordsService);
+            _savedWordsService,
+            _toolHandoff);
 
     private void ToggleEntryActions(TranslationEntryViewModel entry)
     {
@@ -625,9 +722,17 @@ public partial class TranslationToolViewModel : ObservableObject
     partial void OnInputTextChanged(string value)
     {
         CaptureMessage = null;
-        InputValidationMessage = TranslationInputLimits.IsWithinWordLimit(value)
+        // An emptied composer starts over as typed text (the typed-text limit applies again).
+        if (string.IsNullOrWhiteSpace(value)) _composerOrigin = TranslationInputOrigin.Typed;
+        RefreshComposerValidation();
+        OnPropertyChanged(nameof(CanHandOffComposer));
+    }
+
+    private void RefreshComposerValidation()
+    {
+        InputValidationMessage = string.IsNullOrWhiteSpace(InputText)
             ? null
-            : TranslationInputLimits.MaximumWordCountMessage;
+            : TranslationOperations.Validate(InputText, _composerOrigin);
         SendCommand.NotifyCanExecuteChanged();
     }
 

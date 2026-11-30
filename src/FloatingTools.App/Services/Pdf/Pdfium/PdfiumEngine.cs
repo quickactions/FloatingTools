@@ -6,17 +6,40 @@ namespace FloatingTools.App.Services.Pdf.Pdfium;
 
 /// <summary>
 /// <see cref="INotePdfEngine"/> on PDFium (N10). Nothing native happens until the first
-/// <see cref="OpenAsync"/>: then the PDFium thread starts and initializes the library once.
+/// <see cref="OpenAsync"/>: then the PDFium thread starts and initializes the library.
 /// Every call for every document runs on that one thread (PDFium is not thread-safe).
+/// When the last document closes and none opens for <see cref="DefaultIdleRelease"/>, the
+/// library is destroyed on that thread (its font and page caches go with it); the next open
+/// initializes it again. An open document is never affected: the release runs on the PDF
+/// thread after everything queued before it and re-checks that no document is loaded.
 /// <see cref="Dispose"/> (app exit) closes the open documents, then destroys the library.
 /// </summary>
 public sealed class PdfiumEngine : INotePdfEngine, IDisposable
 {
+    /// <summary>
+    /// How long the library stays initialized with no document open. Re-initializing costs a
+    /// few milliseconds, so the delay only avoids churn while the user flips between PDFs.
+    /// </summary>
+    public static readonly TimeSpan DefaultIdleRelease = TimeSpan.FromMinutes(1);
+
     private readonly object _gate = new();
     private readonly HashSet<PdfiumDocumentSession> _sessions = [];
+    private readonly IdleReleaseTimer _idleRelease;
     private PdfiumThread? _thread;
-    private bool _libraryInitialized;
+    private volatile bool _libraryInitialized;
+    private int _libraryLoadCount;
+    private int _loadedDocuments; // PDF thread only: documents whose native handle is open
     private bool _disposed;
+
+    public PdfiumEngine()
+        : this(DefaultIdleRelease)
+    {
+    }
+
+    internal PdfiumEngine(TimeSpan idleRelease, TimeProvider? time = null)
+    {
+        _idleRelease = new IdleReleaseTimer(idleRelease, RequestIdleRelease, time);
+    }
 
     /// <summary>True once the PDFium thread exists (the first open). Nothing starts at app startup.</summary>
     public bool IsStarted
@@ -29,6 +52,12 @@ public sealed class PdfiumEngine : INotePdfEngine, IDisposable
         get { lock (_gate) return _sessions.Count; }
     }
 
+    internal bool IsLibraryInitialized => _libraryInitialized;
+
+    internal int LibraryLoadCount => Volatile.Read(ref _libraryLoadCount);
+
+    internal bool IsIdleReleaseScheduled => _idleRelease.IsScheduled;
+
     internal int ThreadId => _thread?.ManagedThreadId ?? -1;
 
     public Task<IPdfDocumentSession> OpenAsync(string assetPath, CancellationToken cancellationToken = default)
@@ -37,8 +66,65 @@ public sealed class PdfiumEngine : INotePdfEngine, IDisposable
         if (!Path.IsPathFullyQualified(assetPath))
             throw new PdfOpenException(PdfOpenError.Missing, "The document copy could not be found.");
         var thread = EnsureThread();
-        return thread.InvokeAsync<IPdfDocumentSession>(() => OpenOnPdfThread(thread, assetPath, cancellationToken),
+        _idleRelease.Cancel();
+        var open = thread.InvokeAsync<IPdfDocumentSession>(() => OpenOnPdfThread(thread, assetPath, cancellationToken),
             PdfWorkPriority.Interactive, cancellationToken);
+        // A failed or cancelled open leaves the library idle again.
+        open.ContinueWith(static (task, state) => ((PdfiumEngine)state!).ScheduleIdleReleaseIfUnused(),
+            this, CancellationToken.None, TaskContinuationOptions.NotOnRanToCompletion, TaskScheduler.Default);
+        return open;
+    }
+
+    private void ScheduleIdleReleaseIfUnused()
+    {
+        lock (_gate)
+        {
+            if (_disposed || _thread is null || _sessions.Count > 0) return;
+        }
+
+        _idleRelease.Restart();
+    }
+
+    private void RequestIdleRelease()
+    {
+        PdfiumThread? thread;
+        lock (_gate)
+        {
+            if (_disposed || _sessions.Count > 0) return;
+            thread = _thread;
+        }
+
+        try
+        {
+            // Lowest priority: everything already queued (a close's native cleanup, an open) runs first.
+            _ = thread?.InvokeAsync(ReleaseLibraryIfIdleOnPdfThread, PdfWorkPriority.Background);
+        }
+        catch (ObjectDisposedException)
+        {
+            // Shutting down: Dispose destroys the library.
+        }
+    }
+
+    /// <summary>Destroys the library now if nothing is open (tests and measurements).</summary>
+    internal Task<bool> TryReleaseIdleLibraryAsync()
+    {
+        PdfiumThread? thread;
+        lock (_gate) thread = _disposed ? null : _thread;
+        return thread is null
+            ? Task.FromResult(false)
+            : thread.InvokeAsync(ReleaseLibraryIfIdleOnPdfThread, PdfWorkPriority.Background);
+    }
+
+    private bool ReleaseLibraryIfIdleOnPdfThread()
+    {
+        lock (_gate)
+        {
+            if (_disposed || _sessions.Count > 0) return false;
+        }
+
+        if (_loadedDocuments > 0 || !_libraryInitialized) return false;
+        DestroyLibraryOnPdfThread();
+        return true;
     }
 
     private PdfiumThread EnsureThread()
@@ -57,6 +143,7 @@ public sealed class PdfiumEngine : INotePdfEngine, IDisposable
         {
             PdfiumNative.InitLibrary();
             _libraryInitialized = true;
+            Interlocked.Increment(ref _libraryLoadCount);
         }
         catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
@@ -108,7 +195,17 @@ public sealed class PdfiumEngine : INotePdfEngine, IDisposable
 
     internal void Forget(PdfiumDocumentSession session)
     {
-        lock (_gate) _sessions.Remove(session);
+        bool idle;
+        lock (_gate) idle = _sessions.Remove(session) && _sessions.Count == 0 && !_disposed;
+        if (idle) _idleRelease.Restart();
+    }
+
+    /// <summary>Called on the PDF thread when a session's native document has been closed.</summary>
+    internal void DocumentOpenedOnPdfThread() => _loadedDocuments++;
+
+    internal void DocumentClosedOnPdfThread()
+    {
+        if (_loadedDocuments > 0) _loadedDocuments--;
     }
 
     /// <summary>Closes every open document, destroys the library and stops the PDFium thread.</summary>
@@ -124,6 +221,7 @@ public sealed class PdfiumEngine : INotePdfEngine, IDisposable
             sessions = [.. _sessions];
         }
 
+        _idleRelease.Dispose();
         foreach (var session in sessions) session.Dispose();
         thread?.Dispose();
     }
@@ -160,6 +258,7 @@ internal sealed unsafe class PdfiumDocumentSession : IPdfDocumentSession
     private PdfiumNative.FileAccess* _access;
     private nint _document;
     private Task? _closing;
+    private bool _counted;
     private int _disposed;
 
     private PdfiumDocumentSession(PdfiumEngine engine, PdfiumThread thread, PdfiumFileSource source)
@@ -183,6 +282,8 @@ internal sealed unsafe class PdfiumDocumentSession : IPdfDocumentSession
         try
         {
             session.Load();
+            session._counted = true;
+            engine.DocumentOpenedOnPdfThread();
             return session;
         }
         catch
@@ -515,6 +616,7 @@ internal sealed unsafe class PdfiumDocumentSession : IPdfDocumentSession
         {
             PdfiumNative.CloseDocument(_document);
             _document = 0;
+            if (_counted) _engine.DocumentClosedOnPdfThread();
         }
 
         if (_access is not null)

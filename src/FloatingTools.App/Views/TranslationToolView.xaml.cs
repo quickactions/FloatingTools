@@ -75,6 +75,8 @@ public partial class TranslationToolView : UserControl
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         IsVisibleChanged += OnIsVisibleChanged;
+        InitializeWordMeaning();
+        InitializeCompactEntryActions();
         UpdateReturnButton();
     }
 
@@ -179,6 +181,15 @@ public partial class TranslationToolView : UserControl
     {
         if (!_dockTransitionCaptured && IsVisible)
             _scrollAnchor.RestoreAfterLayoutChange();
+    }
+
+    private void MoreActionsButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { ContextMenu: { } menu } button) return;
+        menu.PlacementTarget = button;
+        menu.Placement = PlacementMode.Bottom;
+        menu.DataContext = button.DataContext;
+        menu.IsOpen = true;
     }
 
     private void EntryTextBox_OnPreviewMouseDoubleClick(

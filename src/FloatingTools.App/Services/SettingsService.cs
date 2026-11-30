@@ -81,6 +81,9 @@ public sealed class SettingsService : IAppSettingsStore
         settings.LanguageMode = Enum.IsDefined(settings.LanguageMode)
             ? settings.LanguageMode
             : TranslationLanguageMode.Automatic;
+        // Files from before shared languages get the pair and direction the old mode meant.
+        settings.Languages ??= LanguageSettings.FromLegacy(settings.LanguageMode);
+        Languages.LanguagePreferences.From(settings.Languages).WriteTo(settings.Languages);
         settings.HistoryLimit = HistoryLimitOptions.Normalize(settings.HistoryLimit);
         settings.ApplicationLanguage = Enum.IsDefined(settings.ApplicationLanguage)
             ? settings.ApplicationLanguage

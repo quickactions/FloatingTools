@@ -169,7 +169,7 @@ public sealed class TranslationToolViewStyleTests
                 == "{Binding Settings.TranslationModelOptions}");
         var languageSelector = document.Descendants(presentation + "ComboBox")
             .Single(element => (string?)element.Attribute("ItemsSource")
-                == "{Binding Settings.LanguageModes}");
+                == "{Binding Settings.TranslationTargetChoices}");
 
         AssertChoiceDisplayTemplate(modelSelector, presentation);
         var itemContainerStyle = modelSelector
@@ -301,8 +301,10 @@ public sealed class TranslationToolViewStyleTests
         var actionRow = composerGrid.Elements(presentation + "StackPanel")
             .Single(element =>
                 (string?)element.Attribute("Grid.Row") == "1");
+        // The "More composer actions" menu button opens a context menu (Click, no Command).
         var commands = actionRow.Elements(presentation + "Button")
             .Select(button => (string?)button.Attribute("Command"))
+            .Where(command => command is not null)
             .ToArray();
 
         Assert.Equal("0", (string?)editorHost.Attribute("Grid.Row"));

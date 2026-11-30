@@ -25,7 +25,7 @@ public sealed class RapidOcrLocalOcrServiceTests(
         using var image = new CapturedScreenImage([1, 2, 3]);
 
         var exception = await Assert.ThrowsAsync<FileNotFoundException>(
-            () => service.RecognizeEnglishAsync(image));
+            () => service.RecognizeAsync(image));
 
         var expectedPath = Path.Combine(
             missingDirectory,
@@ -50,7 +50,7 @@ public sealed class RapidOcrLocalOcrServiceTests(
 
         var blankImageBytes = await RenderBmpAsync(null);
         using var blankImage = new CapturedScreenImage(blankImageBytes);
-        var blankResult = await fixture.Service.RecognizeEnglishAsync(blankImage);
+        var blankResult = (await fixture.Service.RecognizeAsync(blankImage)).Text;
         Assert.Empty(blankResult);
     }
 
@@ -58,7 +58,7 @@ public sealed class RapidOcrLocalOcrServiceTests(
     {
         using var image = new CapturedScreenImage(bytes.ToArray());
         var stopwatch = Stopwatch.StartNew();
-        var text = await fixture.Service.RecognizeEnglishAsync(image);
+        var text = (await fixture.Service.RecognizeAsync(image)).Text;
         stopwatch.Stop();
         return (text, stopwatch.Elapsed);
     }
@@ -77,7 +77,7 @@ public sealed class RapidOcrLocalOcrServiceTests(
         Assert.Contains(decoded.Pixels, pixel => pixel.Red > 200 && pixel.Green > 200 && pixel.Blue > 200);
         Assert.Contains(decoded.Pixels, pixel => pixel.Red < 50 && pixel.Green < 50 && pixel.Blue < 50);
         using var image = new CapturedScreenImage(bytes);
-        var result = await fixture.Service.RecognizeEnglishAsync(image);
+        var result = (await fixture.Service.RecognizeAsync(image)).Text;
         Assert.Contains("HELLO", result, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("WORLD", result, StringComparison.OrdinalIgnoreCase);
     }
@@ -89,7 +89,7 @@ public sealed class RapidOcrLocalOcrServiceTests(
     {
         using var image = new CapturedScreenImage(await RenderBmpAsync(
             token, fontFamily: "Segoe UI", fontSize: 24, width: 120, height: 90));
-        var result = await fixture.Service.RecognizeEnglishAsync(image);
+        var result = (await fixture.Service.RecognizeAsync(image)).Text;
         output.WriteLine($"Token: {token}; recognized: {result}");
         Assert.Contains(token, result, StringComparison.Ordinal);
     }
@@ -105,11 +105,11 @@ public sealed class RapidOcrLocalOcrServiceTests(
         cancellation.Cancel();
 
         var exception = await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => service.RecognizeEnglishAsync(image, cancellation.Token));
+            () => service.RecognizeAsync(image, cancellation.Token));
         Assert.Equal(cancellation.Token, exception.CancellationToken);
     }
 
-    private static Task<byte[]> RenderBmpAsync(
+    internal static Task<byte[]> RenderBmpAsync(
         string? text, bool zeroAlpha = false, string fontFamily = "Arial",
         double fontSize = 52, int width = 520, int height = 150)
     {

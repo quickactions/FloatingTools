@@ -78,7 +78,7 @@ public sealed class WindowCoordinatorGlobalShortcutContractTests
         Assert.Contains("CaptureFromHotkeyAsync(translate: true)", captureAndTranslate);
         Assert.Contains("_translationToolViewModel.CaptureTextForShortcutAsync()", shared);
         Assert.Contains("_viewModel.SelectToolCommand.Execute(ToolId.Translation)", shared);
-        Assert.Contains("_translationToolViewModel.SendCommand.ExecuteAsync(null)", shared);
+        Assert.Contains("_translationToolViewModel.TranslateCapturedTextAsync(outcome.AppliedText)", shared);
         Assert.DoesNotContain("IScreenTextCaptureService", shared);
         Assert.DoesNotContain("ScreenCaptureOverlayWindow", shared);
         Assert.DoesNotContain("ILocalOcrService", shared);
@@ -103,9 +103,10 @@ public sealed class WindowCoordinatorGlobalShortcutContractTests
         Assert.Contains("_capturePanelWasVisible = true;", body);
         Assert.Contains("if (!_restoreCapturePanelOnNormal)", body);
         Assert.Contains("ShowPanel();", body);
-        Assert.Contains("if (!translate || IsStopping)", body);
-        Assert.Contains("_translationToolViewModel.InputText = outcome.AppliedText;", body);
-        Assert.Contains("_translationToolViewModel.SendCommand.CanExecute(null)", body);
+        // Ctrl+Alt+T always translates; Ctrl+Alt+C only with automatic translation turned on.
+        Assert.Contains(
+            "if (!(translate || _translationToolViewModel.TranslateCapturedText) || IsStopping)", body);
+        Assert.Contains("_translationToolViewModel.TranslateCapturedTextAsync(outcome.AppliedText)", body);
     }
 
     [Fact]

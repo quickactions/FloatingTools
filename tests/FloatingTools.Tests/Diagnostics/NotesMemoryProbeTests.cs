@@ -142,15 +142,15 @@ public sealed class NotesMemoryProbeTests(ITestOutputHelper output)
             }
             Snap("10 Quick Chat view opened/closed x10");
 
-            // OCR: the models load on first use and stay.
+            // OCR: the models load on first use (released after RapidOcrEngineOptions.IdleRelease).
             var models = Path.Combine(AppContext.BaseDirectory, "models", "v5");
             if (Directory.Exists(models))
             {
                 using var ocr = new RapidOcrLocalOcrService(models);
                 var image = new CapturedScreenImage(TextImage());
-                Wait(ocr.RecognizeEnglishAsync(image));
+                Wait(ocr.RecognizeAsync(image));
                 Snap("11 OCR initialised + 1 recognition");
-                for (var run = 0; run < 5; run++) Wait(ocr.RecognizeEnglishAsync(image));
+                for (var run = 0; run < 5; run++) Wait(ocr.RecognizeAsync(image));
                 Snap("12 OCR x6");
             }
             else

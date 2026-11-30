@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
+using FloatingTools.App.Services.Operations;
 using FloatingTools.App.SharedUi.Direction;
 
 namespace FloatingTools.App.ViewModels;
@@ -17,6 +18,7 @@ public partial class TranslationEntryViewModel : ObservableObject
     private readonly ISavedWordsService? _savedWordsService;
     private readonly Action<string?> _setErrorMessage;
     private readonly Action<TranslationEntryViewModel>? _toggleActions;
+    private readonly IToolHandoff _toolHandoff;
     private bool _detached;
 
     [ObservableProperty]
@@ -60,7 +62,8 @@ public partial class TranslationEntryViewModel : ObservableObject
         Action<string?>? setErrorMessage = null,
         Action<TranslationEntryViewModel>? toggleActions = null,
         ITranslationService? translationService = null,
-        ISavedWordsService? savedWordsService = null)
+        ISavedWordsService? savedWordsService = null,
+        IToolHandoff? toolHandoff = null)
     {
         Entry = entry ?? throw new ArgumentNullException(nameof(entry));
         _clipboardService = clipboardService
@@ -70,6 +73,7 @@ public partial class TranslationEntryViewModel : ObservableObject
         _toggleActions = toggleActions;
         _translationService = translationService;
         _savedWordsService = savedWordsService;
+        _toolHandoff = toolHandoff ?? UnavailableToolHandoff.Instance;
         _isFavorite = savedWordsService?.Contains(SourceText, MainTranslation)
             ?? entry.IsFavorite;
         Entry.IsFavorite = _isFavorite;
