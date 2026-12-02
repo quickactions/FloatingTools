@@ -680,18 +680,38 @@
             </StackPanel>
         </Border>
 
-        <!-- Saved conversations: open one, or delete it (after a confirmation). -->
+        <!-- Saved conversations: open one, delete it (X; Ctrl+Z restores it), or select several
+             (Select, Ctrl+Click, Shift+Click) and delete them as one action. -->
         <Border x:Name="ConversationListPanel" Grid.Row="1" Panel.ZIndex="25"
                 Background="{DynamicResource FloatingToolsBrushSurfaceBase}"
                 Visibility="{Binding IsConversationListOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
-            <DockPanel Margin="8,6,6,6">
+            <DockPanel Margin="8,6,6,6" sharedControls:ItemSelectionBehavior.List="{Binding ConversationSelection}">
                 <DockPanel DockPanel.Dock="Top" Margin="2,0,0,6" LastChildFill="False">
                     <TextBlock Text="Chats" DockPanel.Dock="Left" VerticalAlignment="Center"
                                FontWeight="SemiBold" Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
                     <Button DockPanel.Dock="Right" Style="{StaticResource QuickChatMessageActionButtonStyle}"
                             Content="Close" Command="{Binding ToggleConversationListCommand}"
                             AutomationProperties.Name="Close chats" />
+                    <Button x:Name="SelectChatsButton" DockPanel.Dock="Right"
+                            Content="Select" Command="{Binding ConversationSelection.EnterSelectionModeCommand}"
+                            ToolTip="Select chats to delete several at once (or Ctrl+Click, Shift+Click a chat)"
+                            AutomationProperties.Name="Select chats">
+                        <Button.Style>
+                            <Style TargetType="{x:Type Button}" BasedOn="{StaticResource QuickChatMessageActionButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasConversations}" Value="False">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding ConversationSelection.IsSelectionMode}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
                 </DockPanel>
+                <controls:ItemSelectionBar x:Name="ChatsSelectionBar" DockPanel.Dock="Top" Margin="-8,0,-6,6"
+                                           DataContext="{Binding ConversationSelection}" />
                 <TextBlock DockPanel.Dock="Top" Text="No saved chats yet." Margin="2,4,0,0" FontSize="12"
                            Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}">
                     <TextBlock.Style>
@@ -712,7 +732,30 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
                                 <Grid x:Name="ConversationRow" Margin="0,0,0,2">
-                                    <Button HorizontalContentAlignment="Stretch" Padding="8,4,30,4"
+                                    <Grid.Style>
+                                        <Style TargetType="{x:Type Grid}">
+                                            <Setter Property="Background" Value="Transparent" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSelection}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Grid.Style>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <CheckBox x:Name="ConversationSelectionCheck" Padding="4,0,6,0"
+                                              VerticalAlignment="Stretch"
+                                              Style="{StaticResource FloatingToolsSharedSelectionCheckStyle}"
+                                              sharedControls:ItemSelectionBehavior.Check="{Binding DataContext.ConversationSelection, ElementName=QuickChatRoot}"
+                                              AutomationProperties.Name="Select"
+                                              IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                              Visibility="{Binding DataContext.ConversationSelection.IsSelectionMode, ElementName=QuickChatRoot, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    <Button x:Name="ConversationRowButton" Grid.Column="1"
+                                            sharedControls:ItemSelectionBehavior.Row="{Binding DataContext.ConversationSelection, ElementName=QuickChatRoot}"
+                                            HorizontalContentAlignment="Stretch" Padding="8,4,30,4"
                                             Style="{StaticResource QuickChatMenuItemButtonStyle}" Margin="0" Height="Auto"
                                             sharedControls:InteractionState.IsNavigationActive="{Binding IsCurrent}"
                                             Command="{Binding DataContext.SwitchConversationCommand, ElementName=QuickChatRoot}"
@@ -726,9 +769,9 @@
                                                        Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}" />
                                         </StackPanel>
                                     </Button>
-                                    <Button Margin="0,0,2,0"
+                                    <Button Margin="0,0,2,0" Grid.Column="1" x:Name="DeleteChatButton"
                                             Style="{StaticResource FloatingToolsSharedRemoveItemButtonStyle}"
-                                            ToolTip="Delete this chat…" AutomationProperties.Name="{Binding Title, StringFormat=Delete chat {0}}"
+                                            ToolTip="Delete this chat (Ctrl+Z restores it)" AutomationProperties.Name="{Binding Title, StringFormat=Delete chat {0}}"
                                             Command="{Binding DataContext.RequestDeleteConversationCommand, ElementName=QuickChatRoot}"
                                             CommandParameter="{Binding}" />
                                 </Grid>

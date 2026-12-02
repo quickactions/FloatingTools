@@ -202,6 +202,68 @@
         </Setter>
     </Style>
 
+    <!-- The same X for rows whose actions stay quiet until the row is pointed at (a feed, a
+         day's events): invisible but in place (no layout shift) and still reachable by Tab; it
+         shows on hover of the row (its item container) or while it has keyboard focus. -->
+    <Style x:Key="FloatingToolsSharedRevealRemoveItemButtonStyle"
+           TargetType="{x:Type Button}"
+           BasedOn="{StaticResource FloatingToolsSharedRemoveItemButtonStyle}">
+        <Setter Property="Opacity" Value="0" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType={x:Type ContentPresenter}}}" Value="True">
+                <Setter Property="Opacity" Value="1" />
+            </DataTrigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter Property="Opacity" Value="1" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- A row's selected state while a list is selecting: a small square that fills with the
+         accent and a check. A click on it selects or deselects the row's item through
+         ItemSelectionBehavior.Check (the box never toggles itself); it is never a tab stop, the
+         keyboard selects through the row. Padding widens the click area around the 14-pixel box
+         without moving it. -->
+    <Style x:Key="FloatingToolsSharedSelectionCheckStyle" TargetType="{x:Type CheckBox}">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type CheckBox}">
+                    <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Box"
+                                Width="14" Height="14"
+                                VerticalAlignment="Center"
+                                Background="Transparent"
+                                BorderBrush="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                                BorderThickness="1.2"
+                                CornerRadius="3">
+                            <Path x:Name="Check"
+                                  Margin="2.5"
+                                  Stretch="Uniform"
+                                  Data="M 0,5 L 3.5,8.5 L 10,1"
+                                  Stroke="White"
+                                  StrokeThickness="1.6"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  Visibility="Collapsed" />
+                        </Border>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource FloatingToolsBrushAccent}" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushAccent}" />
+                            <Setter TargetName="Check" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="FloatingToolsSharedActionButtonStyle"
            TargetType="{x:Type Button}"
            BasedOn="{StaticResource FloatingToolsSharedButtonBaseStyle}">

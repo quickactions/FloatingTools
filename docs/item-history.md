@@ -1,48 +1,111 @@
-# Item history: audit and integration points
+# Item history: deletion, Undo and Redo
 
-Groundwork for reversible deletion and a shared Undo/Redo for item management (notes, Quick Chat conversations, Translation history entries, Calendar events, tool order). It records how deletion and undo work today and where a shared history should connect. Nothing here is implemented yet. The implementation belongs to the Navigation, Shortcuts & Unified Item Management batch, together with multi-selection and bulk deletion.
+How FloatingTools deletes items so that Ctrl+Z can bring them back. It covers notes, Quick Chat conversations, Translation history entries, Calendar events and the tool order. It explains how Ctrl+Z chooses between the text you are typing and the tool's items, how long deleted items stay restorable, and what is cleaned up and when.
 
-## What exists today
+The code is in `Services/History` (`ApplicationHistory`, `ReversibleAction`, `UndoNoticeModel`), each tool's deletion path (`NotesToolViewModel.Deletion.cs`, `TranslationToolViewModel.Deletion.cs`, `QuickChatViewModel`, `CalendarToolViewModel`) and the panel's key routing (`Views/PanelWindow.Navigation.cs`).
 
-### Undo that already exists
+## Guarantees
 
-| History | Scope | Where | Notes |
-|---|---|---|---|
-| Text editing | One text input | `SharedUi/Text/GroupedTextHistory` (TextBoxes), the Notes rich editor's own history | Ctrl+Z/Ctrl+Y while the input has focus. Must keep priority. |
-| Notes document | One note's blocks | `Notes/ActiveNoteEditor` (`PushUndoSnapshot`, `TryUndoDocumentOperation`, 30 steps per note) | Structural edits: images, PDFs, formulas, links, tables (inserting, deleting, adding or removing rows and columns), appended content. A step is valid only while the note's text revision matches, so it never fights text undo. Kept in memory per note id and dropped when a note is deleted (`DiscardUndoHistory`). |
-| Notes shortcut routing | Notes view | `Notes/NotesHistoryShortcutRouter` | A focused text input owns Ctrl+Z. Otherwise document history is used, but only if it can act. This is the model for context-aware routing. |
-| Translation composer | Composer text | `UndoableComposerChangeRequested` | Text placed by another tool can be undone in the composer. |
+- **A deletion is one action.** Deleting one item, a selection of items, or clearing the Translation history is recorded as one action, and a single Undo restores all of it.
+- **Undo restores the item itself.** The same identity, content, formatting, metadata and position come back:
+  - **Notes:** blocks, images, PDFs, formulas, tables, title, dates, extension data and the note's own document-undo history. A note that was open opens again.
+  - **Quick Chat:** messages, images, draft, title, dates and the conversation's place in the list.
+  - **Translation:** each entry at its place in the date order.
+  - **Calendar:** the event with its date, text and order within the day.
+- **Files are kept while Undo is possible.** Images, PDFs and Quick Chat conversation files stay on disk until the deletion becomes final.
+- **No silent overwrite.** If an item with the same identity exists again, Undo refuses and reports a conflict instead of replacing it. A Translation restore that would push the history past its limit is also refused, because it would silently drop the oldest entries.
+- **Honest results.**
+  - A restore is reported only after it has been saved.
+  - If saving fails, the item is not shown as restored, the step stays in history and the notice says the Undo failed.
+  - If a deletion's own save fails, nothing is deleted and nothing is recorded.
+- **Deleted items stay deleted.**
+  - Notes saves the in-memory list, which no longer holds a deleted note, so a later save does not bring it back.
+  - Notes AI requests are cancelled when the note leaves the editor, and AI results are never applied without a click.
+  - Deleting the Quick Chat conversation that is streaming stops the reply first and saves the partial answer into the set-aside file. Undo then restores it as it was, and no late chunk can recreate the conversation.
+  - A late Translation result adds a new entry; it never restores a deleted one.
+- **Undo never reaches another tool.** Each tool has its own history.
 
-### How items are deleted
+## Architecture
 
-| Item | Path | Confirmation | What is removed, and when |
-|---|---|---|---|
-| Note | `NoteCollectionViewModel.DeleteNoteAsync` | Overview action | Removed from the list and saved. Its assets (images, PDFs) go to `DeleteUnreferencedAssetsAsync` immediately, which keeps any file still referenced by another note or an undo snapshot. The note's undo history is discarded. |
-| Quick Chat conversation | `ActiveQuickChatConversation.DeleteConversationAsync` → `JsonQuickChatLibrary.DeleteConversationAsync` | Dialog ("Delete this chat?") | Removed from `index.json`. `{id}.json` and its image assets are deleted at once. |
-| Translation entry | `TranslationToolViewModel.DeleteEntry` / `ClearHistory` | None | Removed from the history store immediately. |
-| Calendar event | `CalendarToolViewModel.DeleteEventAsync` | None | A new entry list is persisted without it. Nothing changes if saving fails. |
+`ApplicationHistory` keeps one bounded undo/redo stack per `HistoryContext`: Notes, Quick Chat, Translation, Calendar and Tool order. Each entry is an `IReversibleAction` with four parts:
 
-None of these deletions can be undone today. In every case the data and its files are removed as part of the delete.
+- **Description:** "Note deleted", "3 chats deleted", "Translation history cleared".
+- **Undo and Redo:** each returns a `HistoryResult`: Succeeded, NothingToDo, Failed or Conflict, with a message.
+- **Release:** called exactly once, when the action leaves history for good.
 
-## Integration points for the shared history
+When the action is still in effect at that point, Release makes the deletion final:
 
-1. **One application action history, per context.** A bounded history (for example 50 actions) whose entries carry a *context*: Notes overview, Quick Chat chats, Translation history, Calendar or toolbar. Ctrl+Z/Ctrl+Y act on the entries of the context that has focus. Routing follows the Notes router's rule: a focused text input or the note editor first, then the item context, then nothing. An action in another tool is never undone from here.
-2. **Deletion becomes "remove, keep restorable".** Each tool's delete path is split into:
-   - remove the item from what is shown and saved;
-   - hand back an *undo record*: the item's full saved form (same identity, content, metadata, formatting, drafts) and the names of its files.
+- Notes deletes asset files that no other note or undo snapshot uses.
+- Quick Chat deletes the `{id}.deleted` file and the images only that conversation used.
 
-   Files are **not** deleted at that point. They are released only when the record leaves the history (evicted or on exit), through each tool's existing conservative cleanup. For Notes that is `DeleteUnreferencedAssetsAsync`, which already honours other references.
-   - Notes: the record is the `NoteDocument` (blocks, images, PDFs, manual title, extension data) plus its document-undo snapshots if they are to survive.
-   - Quick Chat: the conversation file content, its index summary (title, draft, times) and its image assets. `JsonQuickChatLibrary.DeleteConversationAsync` would move the file to a pending area instead of deleting it.
-   - Translation: the `TranslationEntry` and its position.
-   - Calendar: the cloned entry. Restoring persists the list with it again through `TryPersistEntriesAsync`.
-3. **Restore must report honestly.** Undo restores the record and persists it. If persisting fails, the item is not shown as restored and the Undo is reported as failed, never as done.
-4. **Multi-item deletion is one record** holding several items, restored together.
-5. **Notification.** After a deletion, a small transient notice ("Note deleted — Undo") outside the panel's layout flow, dismissed automatically. Ctrl+Z keeps working after it disappears, for as long as the record is in the history.
-6. **Tool reordering** and similar setting-level changes are records holding the previous value.
+When the action had been undone, Release has nothing left to do.
 
-## Compatibility of current work
+Other rules:
 
-- The Quick Chat delete button now uses the shared `FloatingToolsSharedRemoveItemButtonStyle`. It only *asks*: the command opens the existing confirmation, and the tool decides what deletion means. When deletion becomes undoable, the same button and style stay; only the tool's delete path and the confirmation policy change.
-- "Add to Notes" appends to the end of a note as one Notes document-undo step (`ActiveNoteEditor.AppendBlocks`). That is per-note history and needs no application-level record.
-- No temporary or tool-specific deletion history was added in this batch.
+- Only one Undo or Redo step runs at a time. A key press during a step's save is ignored rather than queued.
+- An exception from a step becomes a Failed result; it never crashes the app.
+- A new action clears that context's redo steps, and those steps are released.
+
+The tools record their deletions:
+
+| Item | What deletion does now | What Undo does |
+|---|---|---|
+| Note | Removed from the list and saved. The note object stays in memory, and its asset files count as in use. | Inserted at its old index, saved, and opened again if it was open. |
+| Quick Chat conversation | Removed from `index.json`. `{id}.json` is renamed to `{id}.deleted`, and images stay. | The file is renamed back, the summary is put back at its index, and the list is saved. |
+| Translation entry | Removed from the history store. | Restored to the store and reinserted in date order. |
+| Calendar event | Saved without it. | Saved with it again. |
+| Tool order | The new order is saved. | The previous order is saved. |
+
+## How Ctrl+Z is routed
+
+`PanelWindow` sees Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z before the tool views do (`PreviewKeyDown`). It decides in this order:
+
+1. **The shortcut recorder.** While Settings records a shortcut, every key belongs to the recorder.
+2. **A focused text box** with something to undo (or redo) handles the key itself. This covers native and grouped text history, the Notes editor and every input. Text undo always comes first.
+3. **A shown note** gives the key to the Notes document history (images, formulas, tables, PDFs) when it can act, exactly as before.
+4. **The active tool's item history.** On the Settings page this is the tool-order history.
+5. Otherwise the key is not handled.
+
+Redo follows the same order, so Ctrl+Y first re-types text before it redoes an item action. Ctrl+Z on a closed panel does nothing.
+
+## Lifetime and cleanup
+
+- **This session only.** History lives in memory, with at most 20 actions per context (`MaximumEntriesPerContext`).
+  - When a 21st action is recorded, the oldest one is released and its deletion becomes final.
+  - **Nothing is restorable after a restart.**
+- **At exit**, the exit workflow runs "Item history cleanup" (`ReleaseAllAsync`) while every store is still open. All deletions become final, and the history accepts no new actions.
+- **After a crash**, the exit cleanup did not run:
+  - Quick Chat deletes leftover `*.deleted` files at the next start, before the library is used, and then removes images no conversation uses (its existing startup sweep).
+  - The asset files of a deleted note can remain in the Notes assets folder, unreferenced. They take only disk space. Notes has no startup sweep, on purpose: it removes an asset only when a specific deletion becomes final and nothing else uses it. A file that a newer build's data may mention is never deleted.
+  - A crash never brings a deleted item back, because the saved lists no longer hold it.
+- **Memory:**
+  - A retained note is the same object that was shown. A retained Quick Chat conversation is a summary only, since its messages are in the set-aside file.
+  - Translation and Calendar keep the plain entries.
+  - The bound of 20 actions per context caps what is held. See [navigation-and-shortcuts.md](navigation-and-shortcuts.md#performance) for measurements.
+
+## The undo notice
+
+After a deletion, the panel header shows a compact notice in place of the tool title, for example "Note deleted — Undo" or "3 notes deleted — Undo".
+
+- **Layout:** it never moves or covers tool content, and the header keeps its size.
+- **Duration:**
+  - About 7 seconds after an action.
+  - About 4 seconds after a successful Undo or Redo (no button).
+  - About 9 seconds for a failure.
+  - It stays while the pointer is on it or it has keyboard focus.
+- **Undo button:** reachable with Tab, and it undoes the action the notice names, in that notice's context.
+- **One at a time:** a new notice replaces the current one instead of stacking.
+- **Ctrl+Z** keeps working after the notice disappears, for as long as the action is in history.
+- **Switching tools** dismisses the notice, but the history is unchanged.
+
+## Multi-selection and the safeguard
+
+Notes, Quick Chat and the Translation history can select several items (see [navigation-and-shortcuts.md](navigation-and-shortcuts.md#selecting-and-deleting-items)). Deleting a selection is one action, and the undo notice with Ctrl+Z is the safeguard, so there is no confirmation dialog.
+
+Selection covers only the visible items: a search that hides an item deselects it, so Delete never removes something the person cannot see. Calendar has an X per event but no multi-selection, because a day holds at most five events.
+
+## Operations for a future controller
+
+`ItemOperations` (in `Services/Operations/NavigationOperations.cs`) deletes items identified by id, previews a deletion, and reads the history counts (no titles or content). It also runs Undo and Redo for a context.
+
+A deletion runs only after an `IItemDeletionApprover`, the person, approves the preview. No approver is configured today, so every operation deletion is refused with `approval-unavailable`. Nothing generated by a model can delete on its own. The Controller itself is not implemented.

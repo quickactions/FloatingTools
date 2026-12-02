@@ -50,6 +50,22 @@ public interface IQuickChatLibrary
 
     /// <summary>Removes a conversation's file (its images are the caller's to delete).</summary>
     Task DeleteConversationAsync(Guid conversationId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Sets a deleted conversation's file aside while its deletion can be undone: it is no
+    /// longer a conversation file (an index rebuilt from the files never lists it).
+    /// </summary>
+    Task RetainConversationAsync(Guid conversationId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    /// <summary>Puts a set-aside file back. Throws <see cref="IOException"/> rather than overwrite a conversation file that exists.</summary>
+    Task RestoreRetainedConversationAsync(Guid conversationId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+    /// <summary>Deletes a set-aside file for good.</summary>
+    Task DeleteRetainedConversationAsync(Guid conversationId, CancellationToken cancellationToken = default) =>
+        DeleteConversationAsync(conversationId, cancellationToken);
+
+    /// <summary>Deletes set-aside files left by a session that ended without finishing them (start-up).</summary>
+    Task DeleteAllRetainedConversationsAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 }
 
 /// <summary>
@@ -145,9 +161,56 @@ public sealed class JsonQuickChatLibrary : IQuickChatLibrary
     public Task DeleteConversationAsync(Guid conversationId, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        TryDelete(Path.Combine(RootDirectory, conversationId.ToString("N") + ".json"));
+        TryDelete(ConversationPath(conversationId));
         return Task.CompletedTask;
     }
+
+    /// <summary>The extension of a deleted conversation's file kept for Undo ({id}.deleted).</summary>
+    public const string RetainedExtension = ".deleted";
+
+    public Task RetainConversationAsync(Guid conversationId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var path = ConversationPath(conversationId);
+        if (File.Exists(path)) File.Move(path, RetainedPath(conversationId), overwrite: true);
+        return Task.CompletedTask;
+    }
+
+    public Task RestoreRetainedConversationAsync(Guid conversationId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var retained = RetainedPath(conversationId);
+        if (!File.Exists(retained)) return Task.CompletedTask;
+        var path = ConversationPath(conversationId);
+        if (File.Exists(path)) throw new IOException("A conversation file with the same identity exists.");
+        File.Move(retained, path);
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteRetainedConversationAsync(Guid conversationId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        TryDelete(RetainedPath(conversationId));
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteAllRetainedConversationsAsync(CancellationToken cancellationToken = default)
+    {
+        if (!Directory.Exists(RootDirectory)) return Task.CompletedTask;
+        foreach (var path in Directory.EnumerateFiles(RootDirectory, "*" + RetainedExtension))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Guid.TryParseExact(Path.GetFileNameWithoutExtension(path), "N", out _)) TryDelete(path);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    internal string ConversationPath(Guid conversationId) =>
+        Path.Combine(RootDirectory, conversationId.ToString("N") + ".json");
+
+    internal string RetainedPath(Guid conversationId) =>
+        Path.Combine(RootDirectory, conversationId.ToString("N") + RetainedExtension);
 
     private async Task<QuickChatLibraryState> MigrateLegacyAsync(CancellationToken cancellationToken)
     {

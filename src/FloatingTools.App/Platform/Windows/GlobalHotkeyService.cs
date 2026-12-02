@@ -62,6 +62,13 @@ public sealed class GlobalHotkeyService : IDisposable
         return true;
     }
 
+    /// <summary>Releases one hotkey this service registered (nothing happens for an unknown id).</summary>
+    public void Unregister(int id)
+    {
+        if (_disposed || !_callbacksById.Remove(id)) return;
+        _nativeApi.UnregisterHotKey(_windowHandle, id);
+    }
+
     /// <summary>
     /// Exposed for tests: dispatches a synthesized WM_HOTKEY message the same
     /// way the real window message pump would, without needing a real HWND.

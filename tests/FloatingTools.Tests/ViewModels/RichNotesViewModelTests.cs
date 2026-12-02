@@ -600,6 +600,36 @@ public sealed class RichNotesViewModelTests
     }
 
     [Fact]
+    public async Task DeleteNote_WithHistory_KeepsItsAssetsUntilTheDeletionIsFinal_AndUndoBringsTheImageBack()
+    {
+        var images = new FakeImageStore();
+        var (viewModel, _, _) = await CreateAsync(images);
+        var history = new FloatingTools.App.Services.History.ApplicationHistory();
+        viewModel.History = history;
+        await viewModel.InsertClipboardImageAsync(
+            Assert.IsType<TextNoteBlock>(viewModel.ActiveBlocks[0]), 0, 0, [1], 300);
+        var note = viewModel.ActiveNote!;
+        var asset = viewModel.ActiveBlocks.OfType<ImageNoteBlock>().Single().AssetFileName;
+
+        await viewModel.DeleteNoteCommand.ExecuteAsync(note);
+        Assert.DoesNotContain(note, viewModel.Notes);
+        Assert.DoesNotContain(asset, images.Deleted); // kept for Undo
+
+        var undone = await history.UndoAsync(FloatingTools.App.Services.History.HistoryContext.Notes);
+        Assert.True(undone.Succeeded, undone.Message);
+        Assert.Contains(note, viewModel.Notes);
+        Assert.Equal(asset, note.Blocks.OfType<ImageNoteBlock>().Single().AssetFileName);
+        Assert.DoesNotContain(asset, images.Deleted);
+
+        var redone = await history.RedoAsync(FloatingTools.App.Services.History.HistoryContext.Notes);
+        Assert.True(redone.Succeeded, redone.Message);
+        Assert.DoesNotContain(asset, images.Deleted);
+
+        await history.ReleaseAllAsync(); // the session ends: the deletion is final
+        Assert.Contains(asset, images.Deleted);
+    }
+
+    [Fact]
     public async Task AutomaticTitle_IsTheFirstVisibleLine_AnImageInTheTextEndsIt()
     {
         var (viewModel, _, _) = await CreateAsync();

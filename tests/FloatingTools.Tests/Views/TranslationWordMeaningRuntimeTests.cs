@@ -147,10 +147,14 @@ public sealed class TranslationWordMeaningRuntimeTests
                 window.UpdateLayout();
 
                 Assert.Equal(compact, view.UsesCompactEntryActions);
-                var delete = Descendants(view).OfType<Button>().Single(button => button.IsVisible && (button.ToolTip as string) == "Delete this translation");
-                var row = (Panel)delete.Parent;
+                var more = Descendants(view).OfType<Button>().Single(button => button.IsVisible && (button.ToolTip as string) == "More actions");
+                var row = (Panel)more.Parent;
                 var buttons = row.Children.OfType<Button>().Where(button => button.IsVisible).ToArray();
-                Assert.Equal(5, buttons.Length); // Copy, Save, Alternative, More actions, Delete
+                Assert.Equal(4, buttons.Length); // Copy, Save, Alternative, More actions (delete is the entry's X)
+                var delete = Descendants(view).OfType<Button>().Single(button => button.Name == "DeleteTranslationButton");
+                var entry = (FrameworkElement)delete.Parent;
+                var x = delete.TransformToAncestor(entry).TransformBounds(new Rect(delete.RenderSize));
+                Assert.True(x.Right <= entry.ActualWidth + 0.5, $"the X ends at {x.Right:0.0} of {entry.ActualWidth:0.0}");
                 foreach (var button in buttons)
                 {
                     var bounds = button.TransformToAncestor(row).TransformBounds(new Rect(button.RenderSize));

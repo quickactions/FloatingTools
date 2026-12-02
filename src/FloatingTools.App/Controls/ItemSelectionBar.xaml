@@ -1,0 +1,87 @@
+<UserControl x:Class="FloatingTools.App.Controls.ItemSelectionBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Name="SelectionBarRoot"
+             Focusable="False">
+    <!-- A list's selection while it is selecting: how many, Select all, Clear, Delete, Done.
+         DataContext is the list's IItemSelection. It sits in its own row above the list, shown
+         only while selecting (entering selection mode is an explicit action). -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="SelectionBarVisibility" />
+        <Style x:Key="SelectionBarButtonStyle"
+               TargetType="{x:Type Button}"
+               BasedOn="{StaticResource FloatingToolsSharedActionButtonStyle}">
+            <Setter Property="MinHeight" Value="26" />
+            <Setter Property="Padding" Value="7,3" />
+            <Setter Property="Margin" Value="2,0,0,0" />
+            <Setter Property="FontSize" Value="12" />
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="{StaticResource FloatingToolsOpacityDisabled}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+    <UserControl.Style>
+        <Style TargetType="{x:Type UserControl}">
+            <Setter Property="Visibility" Value="Collapsed" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsSelectionMode}" Value="True">
+                    <Setter Property="Visibility" Value="Visible" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Style>
+    <Border x:Name="SelectionBarSurface"
+            MinHeight="32"
+            Padding="8,2,4,2"
+            Background="{DynamicResource FloatingToolsBrushSurfaceHeader}"
+            BorderBrush="{DynamicResource FloatingToolsBrushBorderDivider}"
+            BorderThickness="0,0,0,1">
+        <DockPanel LastChildFill="True">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="SelectAllButton"
+                        Style="{StaticResource SelectionBarButtonStyle}"
+                        Content="All"
+                        Command="{Binding SelectAllCommand}"
+                        ToolTip="Select every shown item (Ctrl+A)"
+                        AutomationProperties.Name="Select all shown" />
+                <Button x:Name="ClearSelectionButton"
+                        Style="{StaticResource SelectionBarButtonStyle}"
+                        Content="Clear"
+                        Command="{Binding ClearCommand}"
+                        IsEnabled="{Binding HasSelection}"
+                        ToolTip="Deselect everything"
+                        AutomationProperties.Name="Clear selection" />
+                <Button x:Name="DeleteSelectedButton"
+                        Content="{Binding DeleteText}"
+                        Command="{Binding DeleteSelectedCommand}"
+                        ToolTip="Delete the selected items (Delete). Ctrl+Z restores them."
+                        AutomationProperties.Name="{Binding DeleteText}">
+                    <Button.Style>
+                        <Style TargetType="{x:Type Button}" BasedOn="{StaticResource SelectionBarButtonStyle}">
+                            <Style.Triggers>
+                                <Trigger Property="IsEnabled" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushStatusError}" />
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+                <Button x:Name="ExitSelectionButton"
+                        Style="{StaticResource SelectionBarButtonStyle}"
+                        Content="Done"
+                        Command="{Binding ExitCommand}"
+                        ToolTip="Stop selecting (Esc)"
+                        AutomationProperties.Name="Stop selecting" />
+            </StackPanel>
+            <TextBlock x:Name="SelectionCountText"
+                       Text="{Binding CountText}"
+                       VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis"
+                       FontSize="12"
+                       Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
+                       AutomationProperties.LiveSetting="Polite" />
+        </DockPanel>
+    </Border>
+</UserControl>

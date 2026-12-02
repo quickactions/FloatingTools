@@ -36,6 +36,9 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
     private IQuickChatStore _store;
     private QuickChatLibraryState? _libraryState;
     private Guid _currentConversationId;
+
+    // Deleted conversations kept for Undo: their images still count as in use.
+    private readonly List<QuickChatConversationSummary> _retainedConversations = [];
     private CancellationTokenSource? _generationCancellation;
     private Task? _generationTask;
     private bool _initialized;
@@ -125,6 +128,8 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
             if (_library is not null)
             {
                 _libraryState = await _library.LoadAsync(cancellationToken);
+                // Files set aside for an Undo that a previous session never finished.
+                await _library.DeleteAllRetainedConversationsAsync(cancellationToken);
                 var id = _libraryState.ActiveConversationId
                     ?? _libraryState.Conversations.FirstOrDefault()?.Id
                     ?? Guid.NewGuid();
@@ -571,6 +576,205 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
         }
     }
 
+    /// <summary>
+    /// Takes conversations out of the list as one step, keeping each one restorable: its file is
+    /// set aside (not deleted) and its images stay. A reply streaming in the open conversation is
+    /// stopped when that conversation is among them (its partial text is saved first, so Undo
+    /// brings it back as it was); a reply elsewhere is not touched. When saving the list fails,
+    /// everything is put back and the exception is rethrown.
+    /// </summary>
+    public async Task<QuickChatRemoval> RemoveConversationsAsync(
+        IReadOnlyCollection<Guid> conversationIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (_library is null) throw new NotSupportedException();
+        var includesCurrent = conversationIds.Contains(_currentConversationId);
+        var generation = await BeginExclusiveOperationAsync(cancellationToken, stopGeneration: includesCurrent);
+        try
+        {
+            await AwaitExpectedGenerationEndAsync(includesCurrent ? generation : null, cancellationToken);
+            await _stateGate.WaitAsync(cancellationToken);
+            try
+            {
+                if (includesCurrent && CurrentState.Messages.Count > 0)
+                {
+                    // The open conversation's file holds what Undo restores (its list entry,
+                    // with its date and place, is kept as it is).
+                    await _store.SaveAsync(CurrentState, cancellationToken);
+                }
+
+                var removed = _libraryState!.Conversations
+                    .Select((summary, index) => new RemovedConversation(summary, index))
+                    .Where(item => conversationIds.Contains(item.Summary.Id))
+                    .ToList();
+                if (removed.Count == 0) return new QuickChatRemoval([], null);
+                var wasCurrent = removed.Any(item => item.Summary.Id == _currentConversationId) ? _currentConversationId : (Guid?)null;
+                var retainedFiles = new List<Guid>();
+                try
+                {
+                    foreach (var item in removed)
+                    {
+                        await _library.RetainConversationAsync(item.Summary.Id, cancellationToken);
+                        retainedFiles.Add(item.Summary.Id);
+                    }
+
+                    _libraryState.Conversations.RemoveAll(summary => conversationIds.Contains(summary.Id));
+                    if (wasCurrent is not null)
+                    {
+                        var next = _libraryState.Conversations.FirstOrDefault()?.Id ?? Guid.NewGuid();
+                        await OpenConversationLockedAsync(next, cancellationToken, saveCurrent: false);
+                    }
+
+                    await _library.SaveAsync(_libraryState, cancellationToken);
+                }
+                catch
+                {
+                    foreach (var id in retainedFiles) await TryRestoreRetainedAsync(id);
+                    InsertSummaries(removed);
+                    if (wasCurrent is { } current && _currentConversationId != current)
+                        await OpenConversationLockedAsync(current, CancellationToken.None, saveCurrent: false);
+                    if (wasCurrent is not null) RaiseChanged(QuickChatConversationChangeKind.Reset);
+                    RaiseChanged(QuickChatConversationChangeKind.ConversationsChanged);
+                    throw;
+                }
+
+                _retainedConversations.AddRange(removed.Select(item => item.Summary));
+                if (wasCurrent is not null) RaiseChanged(QuickChatConversationChangeKind.Reset);
+                RaiseChanged(QuickChatConversationChangeKind.ConversationsChanged);
+                return new QuickChatRemoval(removed, wasCurrent);
+            }
+            finally
+            {
+                _stateGate.Release();
+            }
+        }
+        finally
+        {
+            await EndExclusiveOperationAsync();
+        }
+    }
+
+    /// <summary>
+    /// Puts removed conversations back where they were in the list, with their messages,
+    /// drafts and images, and saves the list. The conversation that was open opens again
+    /// when the chat open now is the empty one the deletion left. Throws
+    /// <see cref="QuickChatRestoreConflictException"/> rather than overwrite a conversation that
+    /// exists; any failure leaves everything as it was before the call.
+    /// </summary>
+    public async Task RestoreConversationsAsync(QuickChatRemoval removal, CancellationToken cancellationToken = default)
+    {
+        if (_library is null) throw new NotSupportedException();
+        if (removal.Removed.Count == 0) return;
+        await BeginExclusiveOperationAsync(cancellationToken, stopGeneration: false);
+        try
+        {
+            await _stateGate.WaitAsync(cancellationToken);
+            try
+            {
+                var ids = removal.Removed.Select(item => item.Summary.Id).ToHashSet();
+                if (_libraryState!.Conversations.Any(summary => ids.Contains(summary.Id)) || ids.Contains(_currentConversationId))
+                    throw new QuickChatRestoreConflictException();
+                var restoredFiles = new List<Guid>();
+                try
+                {
+                    foreach (var id in ids)
+                    {
+                        await _library.RestoreRetainedConversationAsync(id, cancellationToken);
+                        restoredFiles.Add(id);
+                    }
+
+                    InsertSummaries(removal.Removed);
+                    await _library.SaveAsync(_libraryState, cancellationToken);
+                }
+                catch (System.IO.IOException exception) when (restoredFiles.Count < ids.Count)
+                {
+                    foreach (var id in restoredFiles) await TryRetainAsync(id);
+                    _libraryState.Conversations.RemoveAll(summary => ids.Contains(summary.Id));
+                    throw new QuickChatRestoreConflictException(exception);
+                }
+                catch
+                {
+                    foreach (var id in restoredFiles) await TryRetainAsync(id);
+                    _libraryState.Conversations.RemoveAll(summary => ids.Contains(summary.Id));
+                    throw;
+                }
+
+                _retainedConversations.RemoveAll(summary => ids.Contains(summary.Id));
+                // It opens again only in place of the empty chat the deletion left (nothing typed,
+                // nothing streaming): a chat in use is never closed by an Undo.
+                if (removal.WasCurrent is { } current && !IsGenerating
+                    && CurrentState.Messages.Count == 0 && string.IsNullOrEmpty(CurrentDraft))
+                {
+                    try
+                    {
+                        await OpenConversationLockedAsync(current, cancellationToken);
+                    }
+                    catch (Exception exception) when (exception is System.IO.IOException or System.Text.Json.JsonException)
+                    {
+                        // Restored and saved; it simply stays closed. It opens from the list.
+                        System.Diagnostics.Trace.TraceWarning($"FloatingTools: reopening a restored chat failed: {exception}");
+                    }
+
+                    RaiseChanged(QuickChatConversationChangeKind.Reset);
+                }
+
+                RaiseChanged(QuickChatConversationChangeKind.ConversationsChanged);
+            }
+            finally
+            {
+                _stateGate.Release();
+            }
+        }
+        finally
+        {
+            await EndExclusiveOperationAsync();
+        }
+    }
+
+    /// <summary>Makes a removal final: the set-aside files and the images no other conversation uses are deleted.</summary>
+    public async Task FinishRemovedConversationsAsync(QuickChatRemoval removal, CancellationToken cancellationToken = default)
+    {
+        if (_library is null || removal.Removed.Count == 0) return;
+        await _stateGate.WaitAsync(cancellationToken);
+        try
+        {
+            var ids = removal.Removed.Select(item => item.Summary.Id)
+                .Where(id => _libraryState?.Conversations.Any(summary => summary.Id == id) != true && id != _currentConversationId)
+                .ToHashSet();
+            if (ids.Count == 0) return;
+            _retainedConversations.RemoveAll(summary => ids.Contains(summary.Id));
+            foreach (var id in ids) await _library.DeleteRetainedConversationAsync(id, cancellationToken);
+            await DeleteAssetsAsync(
+                removal.Removed.Where(item => ids.Contains(item.Summary.Id)).SelectMany(item => item.Summary.Assets),
+                cancellationToken);
+        }
+        finally
+        {
+            _stateGate.Release();
+        }
+    }
+
+    private void InsertSummaries(IEnumerable<RemovedConversation> removed)
+    {
+        foreach (var item in removed.OrderBy(item => item.Index))
+        {
+            if (_libraryState!.Conversations.Any(summary => summary.Id == item.Summary.Id)) continue;
+            _libraryState.Conversations.Insert(Math.Clamp(item.Index, 0, _libraryState.Conversations.Count), item.Summary);
+        }
+    }
+
+    private async Task TryRestoreRetainedAsync(Guid id)
+    {
+        try { await _library!.RestoreRetainedConversationAsync(id); }
+        catch (Exception exception) when (exception is System.IO.IOException or UnauthorizedAccessException) { }
+    }
+
+    private async Task TryRetainAsync(Guid id)
+    {
+        try { await _library!.RetainConversationAsync(id); }
+        catch (Exception exception) when (exception is System.IO.IOException or UnauthorizedAccessException) { }
+    }
+
     public async Task PrepareForExitAsync(CancellationToken cancellationToken = default)
     {
         var generation = await BeginExclusiveOperationAsync(cancellationToken);
@@ -942,6 +1146,8 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
             }
         }
 
+        foreach (var summary in _retainedConversations) names.UnionWith(summary.Assets);
+
         return names;
     }
 
@@ -1027,3 +1233,13 @@ public sealed class QuickChatConversationChangedEventArgs(
 
     public QuickChatMessage? Message { get; } = message;
 }
+
+/// <summary>A conversation taken out of the list, with its place there.</summary>
+public sealed record RemovedConversation(QuickChatConversationSummary Summary, int Index);
+
+/// <summary>Conversations removed as one step, and the one that was open (if it was among them).</summary>
+public sealed record QuickChatRemoval(IReadOnlyList<RemovedConversation> Removed, Guid? WasCurrent);
+
+/// <summary>A restore would overwrite a conversation that exists; nothing was changed.</summary>
+public sealed class QuickChatRestoreConflictException(Exception? inner = null)
+    : InvalidOperationException("A chat with the same identity exists. Nothing was restored.", inner);

@@ -782,7 +782,7 @@ public partial class ToolbarWindow : Window
         MainTileButton.Effect = topDocked ? _toolbarShadow : null;
         var layout = ToolStripLayoutCalculator.Calculate(dockSide,
             _settings.WindowPlacement?.TopOpeningDirection ?? TopOpeningDirection.Right,
-            _isToolStripExpanded, 4);
+            _isToolStripExpanded, 4, CurrentToolOrder);
         Width = ShellRoot.Width = ToolbarBlock.Width = layout.Width;
         Height = ShellRoot.Height = ToolbarBlock.Height = layout.Height;
         PlaceStripElement(CubeShadowClip, layout.MainCell);
@@ -805,7 +805,10 @@ public partial class ToolbarWindow : Window
             button.Visibility = _isToolStripExpanded ? Visibility.Visible : Visibility.Collapsed;
             if (_isToolStripExpanded)
             {
-                PlaceStripElement(button, layout.ToolCells[IndexOfTool(layout, (ToolId)button.Tag)].Cell);
+                var cellIndex = IndexOfTool(layout, (ToolId)button.Tag);
+                PlaceStripElement(button, layout.ToolCells[cellIndex].Cell);
+                // Tab follows the order on screen (Canvas children keep their XAML order).
+                KeyboardNavigation.SetTabIndex(button, cellIndex + 1);
             }
         }
         ApplyCorners();
@@ -863,6 +866,28 @@ public partial class ToolbarWindow : Window
         }
         SetButtonCornerRadius(MainTileButton, corners.Main);
         SetButtonCornerRadius(ToolsMenuButton, corners.Chevron);
+    }
+
+    // The user's tool order (the view model owns it); the default order before a view model is set.
+    private IReadOnlyList<ToolId> CurrentToolOrder =>
+        (DataContext as ViewModels.FloatingToolbarViewModel)?.OrderedTools ?? Services.Navigation.ToolOrder.Default;
+
+    /// <summary>Places the strip's tiles in the current tool order (after a change in Settings).</summary>
+    internal void RefreshToolOrder()
+    {
+        if (_layout is null) return;
+        ApplyDockVisuals(_layoutDock);
+    }
+
+    /// <summary>Application shortcuts (next/previous tool, Ctrl+1…9, F1…) while the toolbar has the keyboard.</summary>
+    internal Services.Shortcuts.ApplicationShortcutRouter? ShortcutRouter { get; set; }
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        base.OnPreviewKeyDown(e);
+        if (ShortcutRouter is null && DataContext is ViewModels.FloatingToolbarViewModel toolbar)
+            ShortcutRouter = new Services.Shortcuts.ApplicationShortcutRouter(new Services.Shortcuts.ShortcutRegistry(), toolbar);
+        ShortcutRouter?.TryHandle(e);
     }
 
     private static int IndexOfTool(ToolStripLayout layout, ToolId tool)

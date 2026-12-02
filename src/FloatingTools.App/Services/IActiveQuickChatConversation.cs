@@ -86,6 +86,18 @@ public interface IActiveQuickChatConversation
     Task DeleteConversationAsync(Guid conversationId, CancellationToken cancellationToken = default) =>
         Task.FromException(new NotSupportedException());
 
+    /// <summary>Removes conversations as one undoable step (files set aside, images kept).</summary>
+    Task<QuickChatRemoval> RemoveConversationsAsync(IReadOnlyCollection<Guid> conversationIds, CancellationToken cancellationToken = default) =>
+        Task.FromException<QuickChatRemoval>(new NotSupportedException());
+
+    /// <summary>Puts removed conversations back; never overwrites one that exists.</summary>
+    Task RestoreConversationsAsync(QuickChatRemoval removal, CancellationToken cancellationToken = default) =>
+        Task.FromException(new NotSupportedException());
+
+    /// <summary>Makes a removal final (files and unused images deleted).</summary>
+    Task FinishRemovedConversationsAsync(QuickChatRemoval removal, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
+
     /// <summary>Remembers the open conversation's unsent composer text.</summary>
     Task SaveDraftAsync(string? draft, CancellationToken cancellationToken = default) =>
         Task.CompletedTask;

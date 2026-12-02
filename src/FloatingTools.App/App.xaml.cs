@@ -12,6 +12,9 @@ using FloatingTools.App.Services.Ai;
 using FloatingTools.App.Services;
 using FloatingTools.App.Services.Languages;
 using FloatingTools.App.Services.Operations;
+using FloatingTools.App.Services.History;
+using FloatingTools.App.Services.Navigation;
+using FloatingTools.App.Services.Shortcuts;
 using FloatingTools.App.Services.Pdf.Pdfium;
 using FloatingTools.App.ViewModels;
 using FloatingTools.App.Views;
@@ -242,7 +245,8 @@ public partial class App : Application
             settings.StandardPanelZoomPercentage
                 ?? PanelZoomCalculator.DefaultPercentage,
             settings.LargePanelZoomPercentage
-                ?? PanelZoomCalculator.DefaultPercentage);
+                ?? PanelZoomCalculator.DefaultPercentage,
+            ToolOrder.Normalize(settings.ToolOrder));
         toolbarForHandoff = viewModel;
         var calendarToolViewModel = new CalendarToolViewModel(
             settings,
@@ -302,6 +306,36 @@ public partial class App : Application
         translationToolViewModel.Settings.ApplicationLanguageChanged +=
             _ => coordinator.RefreshTopOpeningDirection();
 
+        // Navigation, shortcuts and the shared item history (see docs/item-history.md).
+        var history = new ApplicationHistory();
+        notesToolViewModel.History = history;
+        quickChatViewModel.History = history;
+        translationToolViewModel.History = history;
+        calendarToolViewModel.History = history;
+        var shortcutRegistry = new ShortcutRegistry(settings.Shortcuts);
+        var toolOrderService = new ToolOrderService(viewModel, settings, coordinator.RequestSettingsSave) { History = history };
+        coordinator.History = history;
+        coordinator.Shortcuts = shortcutRegistry;
+        var shortcutRouter = new ApplicationShortcutRouter(shortcutRegistry, viewModel) { ShowGuide = panelWindow.ShowShortcutGuide };
+        toolbarWindow.ShortcutRouter = shortcutRouter;
+        panelWindow.AttachNavigation(history, new UndoNoticeModel(history), shortcutRouter);
+        translationToolViewModel.Settings.ToolOrder = new ToolOrderSettingsViewModel(toolOrderService);
+        translationToolViewModel.Settings.Shortcuts = new ShortcutSettingsViewModel(shortcutRegistry) { ShowGuide = panelWindow.ShowShortcutGuide };
+        void ApplyNavigationGestures()
+        {
+            viewModel.NextToolGesture = shortcutRegistry.DisplayText(ShortcutIds.NextTool);
+            viewModel.PreviousToolGesture = shortcutRegistry.DisplayText(ShortcutIds.PreviousTool);
+        }
+
+        ApplyNavigationGestures();
+        shortcutRegistry.Changed += (_, id) =>
+        {
+            settings.Shortcuts = shortcutRegistry.ToSettings();
+            coordinator.RequestSettingsSave();
+            ApplyNavigationGestures();
+            if (id.Length == 0 || ShortcutCatalog.Find(id)?.Scope == ShortcutScope.Global) coordinator.RefreshGlobalHotkeys();
+        };
+
         Operations = new ApplicationOperations(
             translationToolViewModel.Translation,
             translationToolViewModel.ScreenText,
@@ -329,7 +363,10 @@ public partial class App : Application
             {
                 viewModel.SelectToolCommand.Execute(tool);
                 return OperationResult<bool>.Success(true);
-            }
+            },
+            Navigation = new NavigationOperations(viewModel, toolOrderService),
+            // No approver: there is no controller, so no operation can delete items on its own.
+            Items = new ItemOperations(history, notesToolViewModel, quickChatViewModel, translationToolViewModel, calendarToolViewModel)
         };
 
         MainWindow = toolbarWindow;

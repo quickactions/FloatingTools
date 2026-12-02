@@ -66,6 +66,28 @@ public sealed class JsonTranslationHistoryStore(string storagePath) : ITranslati
         }
     }
 
+    public void RemoveMany(IReadOnlyCollection<Guid> entryIds)
+    {
+        lock (_syncRoot)
+        {
+            if (!Entries.Any(entry => entryIds.Contains(entry.Id))) return;
+            Save(Entries.Where(entry => !entryIds.Contains(entry.Id)).ToList());
+        }
+    }
+
+    public Task RestoreAsync(IReadOnlyCollection<TranslationEntry> entries, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        lock (_syncRoot)
+        {
+            if (entries.Any(entry => Entries.Any(existing => existing.Id == entry.Id)))
+                throw new InvalidOperationException("A translation with the same identity exists.");
+            Save([.. Entries, .. entries]);
+        }
+
+        return Task.CompletedTask;
+    }
+
     private List<TranslationEntry> Entries => _entries ??= Read();
 
     private List<TranslationEntry> Read()

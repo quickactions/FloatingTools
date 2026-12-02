@@ -222,7 +222,8 @@ public sealed class CalendarFocusedCorrectionRuntimeTests
                 new Point(row.ActualWidth - 1, row.ActualHeight / 2));
 
             Assert.NotNull(row.Background);
-            Assert.Equal(2, Grid.GetColumnSpan(surface));
+            // The surface spans the text, the ⋯ action and the delete X columns.
+            Assert.Equal(3, Grid.GetColumnSpan(surface));
             Assert.False(surface.IsHitTestVisible);
             Assert.NotNull(hit);
             Assert.Contains(hit!.VisualHit, FindDescendants<DependencyObject>(row));
@@ -343,6 +344,11 @@ public sealed class CalendarFocusedCorrectionRuntimeTests
             using var fixture = CreateDisplayedFixture(
                 CalendarLanguageMode.English, width: 300, height: 458);
             fixture.ViewModel.ShowWeekCommand.Execute(null);
+            // Opening the week view schedules its reading-position reset; let it complete, as it
+            // does before a person can scroll, so the scroll below is not undone by it.
+            Dispatcher.CurrentDispatcher.Invoke(
+                DispatcherPriority.ApplicationIdle,
+                new Action(() => { }));
             var overlay = FindNamed<Grid>(fixture.View, "DayPanelOverlay");
             var expandedContent = FindNamed<Border>(fixture.View, "DayPanelExpandedContent");
             expandedContent.Height = useMaximumHeight

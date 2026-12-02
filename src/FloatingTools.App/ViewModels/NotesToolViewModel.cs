@@ -424,7 +424,7 @@ public partial class NotesToolViewModel : ObservableObject
     private void CancelRename() => _collection.CancelRename();
 
     [RelayCommand]
-    private Task DeleteNoteAsync(NoteDocument? note) => IsReadOnly ? Task.CompletedTask : _collection.DeleteNoteAsync(note);
+    private Task DeleteNoteAsync(NoteDocument? note) => DeleteNotesAsync([note]);
 
     [RelayCommand]
     private Task ExportNotePdfAsync(NoteDocument? note) =>
@@ -1756,6 +1756,8 @@ public partial class NotesToolViewModel : ObservableObject
                 ? _activeNoteEditor.GetAssetNames(ActiveNote)
                 : [])
             .Concat(_activeNoteEditor.GetReferencedUndoAssetNames())
+            // A deleted note kept for Undo still needs its files.
+            .Concat(RetainedDeletedAssetNames())
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     private async Task DeleteUnreferencedAssetsAsync(
@@ -1783,7 +1785,7 @@ public partial class NotesToolViewModel : ObservableObject
     // in undo history (a restored block brings its data back).
     private IEnumerable<System.Text.Json.JsonElement> PreservedJson()
     {
-        var notes = Notes.Append(ActiveNote).OfType<NoteDocument>().Distinct();
+        var notes = Notes.Append(ActiveNote).Concat(_retainedDeletedNotes).OfType<NoteDocument>().Distinct();
         return NotesCompatibility.Values(_rootExtensionData)
             .Concat(notes.SelectMany(note =>
                 NotesCompatibility.Values(note.ExtensionData).Concat(NotesCompatibility.PreservedJson(note.Blocks))))
@@ -1806,9 +1808,11 @@ public partial class NotesToolViewModel : ObservableObject
             OnPropertyChanged(nameof(ActiveTitle));
         }
 
-        // The rows show these two themselves; rebuilding the list for them would replace the
-        // row whose rename box is about to take the keyboard (a rename from the ⋯ menu).
-        if (e.Change.PropertyName is nameof(NoteDocument.IsRenaming) or nameof(NoteDocument.IsActive)) return;
+        // The rows show these themselves; rebuilding the list for them would replace the row
+        // whose rename box is about to take the keyboard (a rename from the ⋯ menu), or the row
+        // just selected (with its focus) while selecting notes.
+        if (e.Change.PropertyName is nameof(NoteDocument.IsRenaming) or nameof(NoteDocument.IsActive)
+            or nameof(NoteDocument.IsSelected)) return;
         OnPropertyChanged(nameof(FilteredNotes));
     }
 

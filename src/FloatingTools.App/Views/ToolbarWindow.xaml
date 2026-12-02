@@ -16,24 +16,6 @@
         ShowInTaskbar="True"
         ShowActivated="True"
         SnapsToDevicePixels="True">
-    <Window.InputBindings>
-        <KeyBinding Key="D1"
-                    Modifiers="Control"
-                    Command="{Binding SelectToolCommand}"
-                    CommandParameter="{x:Static models:ToolId.Translation}" />
-        <KeyBinding Key="D2"
-                    Modifiers="Control"
-                    Command="{Binding SelectToolCommand}"
-                    CommandParameter="{x:Static models:ToolId.Notes}" />
-        <KeyBinding Key="D3"
-                    Modifiers="Control"
-                    Command="{Binding SelectToolCommand}"
-                    CommandParameter="{x:Static models:ToolId.QuickChat}" />
-        <KeyBinding Key="D4"
-                    Modifiers="Control"
-                    Command="{Binding SelectToolCommand}"
-                    CommandParameter="{x:Static models:ToolId.Calendar}" />
-    </Window.InputBindings>
     <Window.Resources>
         <Style TargetType="{x:Type ToolTip}"
                BasedOn="{StaticResource FloatingToolsSharedToolTipStyle}" />

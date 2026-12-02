@@ -606,14 +606,8 @@ public partial class TranslationToolViewModel : ObservableObject
     {
         try
         {
-            _historyStore.Clear();
-            foreach (var entry in Items) entry.Detach();
-            ActiveExpandedEntry = null;
-            Items.Clear();
-        }
-        catch
-        {
-            ErrorMessage = "Could not clear history.";
+            if (DeleteEntries(Items.ToList(), clearingAll: true) == 0 && Items.Count > 0)
+                ErrorMessage = "Could not clear history.";
         }
         finally
         {
@@ -627,17 +621,7 @@ public partial class TranslationToolViewModel : ObservableObject
     private void DeleteEntry(TranslationEntryViewModel? entry)
     {
         if (entry is null || !Items.Contains(entry)) return;
-        try
-        {
-            _historyStore.Remove(entry.Entry.Id);
-            entry.Detach();
-            if (ReferenceEquals(ActiveExpandedEntry, entry)) ActiveExpandedEntry = null;
-            Items.Remove(entry);
-        }
-        catch
-        {
-            ErrorMessage = "Could not delete this translation.";
-        }
+        DeleteEntries([entry]);
     }
 
     private void ApplyHistoryLimit(int maximumEntries)

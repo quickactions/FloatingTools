@@ -37,22 +37,6 @@
         <KeyBinding Key="NumPad0"
                     Modifiers="Control"
                     Command="{Binding ResetZoomCommand}" />
-        <KeyBinding Key="D1"
-                    Modifiers="Control"
-                    Command="{Binding SelectToolCommand}"
-                    CommandParameter="{x:Static models:ToolId.Translation}" />
-        <KeyBinding Key="D2"
-                    Modifiers="Control"
-                    Command="{Binding SelectToolCommand}"
-                    CommandParameter="{x:Static models:ToolId.Notes}" />
-        <KeyBinding Key="D3"
-                    Modifiers="Control"
-                    Command="{Binding SelectToolCommand}"
-                    CommandParameter="{x:Static models:ToolId.QuickChat}" />
-        <KeyBinding Key="D4"
-                    Modifiers="Control"
-                    Command="{Binding SelectToolCommand}"
-                    CommandParameter="{x:Static models:ToolId.Calendar}" />
     </Window.InputBindings>
     <Window.CommandBindings>
         <CommandBinding Command="ApplicationCommands.Find"
@@ -226,11 +210,13 @@
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="34" />
                             <ColumnDefinition Width="34" />
                         </Grid.ColumnDefinitions>
 
-                        <TextBlock Text="{Binding ActivePanelTitle}"
+                        <TextBlock x:Name="ActivePanelTitleText"
+                                   Text="{Binding ActivePanelTitle}"
                                    FontFamily="{StaticResource FloatingToolsFontFamilyDefault}"
                                    FontSize="15"
                                    FontWeight="{StaticResource FloatingToolsFontWeightSemibold}"
@@ -239,15 +225,102 @@
                                    VerticalAlignment="Center"
                                    ToolTip="{Binding ActivePanelTitle}" />
 
+                        <!-- The undo notice takes the title's place for a few seconds: the
+                             header keeps its size, and no tool content is covered. -->
+                        <Border x:Name="UndoNoticeHost"
+                                Visibility="Collapsed"
+                                Background="{DynamicResource FloatingToolsBrushSurfaceHeader}"
+                                Focusable="False"
+                                MouseEnter="UndoNotice_OnHoldChanged"
+                                MouseLeave="UndoNotice_OnHoldChanged"
+                                IsKeyboardFocusWithinChanged="UndoNotice_OnKeyboardFocusWithinChanged">
+                            <DockPanel LastChildFill="True" VerticalAlignment="Center">
+                                <Button x:Name="UndoNoticeUndoButton"
+                                        DockPanel.Dock="Right"
+                                        Margin="6,0,2,0"
+                                        Padding="8,2"
+                                        MinHeight="26"
+                                        Style="{StaticResource FloatingToolsSharedChromeButtonStyle}"
+                                        Click="UndoNoticeUndoButton_OnClick"
+                                        ToolTip="Undo (Ctrl+Z)"
+                                        AutomationProperties.Name="Undo">
+                                    <TextBlock Text="Undo"
+                                               FontSize="13"
+                                               FontWeight="{StaticResource FloatingToolsFontWeightSemibold}"
+                                               Foreground="{DynamicResource FloatingToolsBrushAccent}" />
+                                </Button>
+                                <TextBlock x:Name="UndoNoticeText"
+                                           FontFamily="{StaticResource FloatingToolsFontFamilyDefault}"
+                                           FontSize="13"
+                                           Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
+                                           TextTrimming="CharacterEllipsis"
+                                           VerticalAlignment="Center"
+                                           AutomationProperties.LiveSetting="Polite" />
+                            </DockPanel>
+                        </Border>
+
+                        <StackPanel x:Name="ToolNavigationButtons"
+                                    Grid.Column="1"
+                                    Orientation="Horizontal"
+                                    Margin="4,0,2,0">
+                            <StackPanel.Style>
+                                <Style TargetType="{x:Type StackPanel}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding PanelState}"
+                                                     Value="{x:Static models:PanelState.ActiveTool}">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <Button x:Name="PreviousToolButton"
+                                    Width="28"
+                                    Height="32"
+                                    Style="{StaticResource FloatingToolsSharedChromeButtonStyle}"
+                                    Command="{Binding PreviousToolCommand}"
+                                    ToolTip="{Binding PreviousToolToolTip}"
+                                    AutomationProperties.Name="{Binding PreviousToolToolTip}">
+                                <Path Data="M 6,1 L 1,6 L 6,11"
+                                      Width="8"
+                                      Height="12"
+                                      Stretch="None"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1.6"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      SnapsToDevicePixels="False" />
+                            </Button>
+                            <Button x:Name="NextToolButton"
+                                    Width="28"
+                                    Height="32"
+                                    Style="{StaticResource FloatingToolsSharedChromeButtonStyle}"
+                                    Command="{Binding NextToolCommand}"
+                                    ToolTip="{Binding NextToolToolTip}"
+                                    AutomationProperties.Name="{Binding NextToolToolTip}">
+                                <Path Data="M 1,1 L 6,6 L 1,11"
+                                      Width="8"
+                                      Height="12"
+                                      Stretch="None"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1.6"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      SnapsToDevicePixels="False" />
+                            </Button>
+                        </StackPanel>
+
                         <Button x:Name="PanelSizeButton"
-                                Grid.Column="1"
+                                Grid.Column="2"
                                 Width="32"
                                 Height="32"
                                 Style="{StaticResource PanelSizeToggleButtonStyle}"
                                 Content="{Binding ActiveToolPanelSize}"
                                 Click="PanelSizeButton_OnClick" />
 
-                        <Button Grid.Column="2"
+                        <Button Grid.Column="3"
                                 Width="32"
                                 Height="32"
                                 Style="{StaticResource FloatingToolsSharedChromeButtonStyle}"
@@ -375,6 +448,18 @@
                             </Style>
                         </ContentControl.Style>
                     </ContentControl>
+                </Grid>
+
+                <!-- F1: the shortcut guide over the tool, anchored in the panel (nothing moves).
+                     A press on the dimmed edge or Esc closes it; the keyboard goes back. -->
+                <Grid x:Name="ShortcutGuideOverlay"
+                      Grid.Row="1"
+                      Panel.ZIndex="50"
+                      Visibility="Collapsed"
+                      Background="#33000000"
+                      MouseDown="ShortcutGuideScrim_OnMouseDown">
+                    <Border x:Name="ShortcutGuideHost"
+                            Margin="10" />
                 </Grid>
             </Grid>
         </Border>

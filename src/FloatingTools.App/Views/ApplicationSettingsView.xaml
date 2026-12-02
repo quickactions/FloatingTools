@@ -98,21 +98,265 @@
                     </Style>
                 </local:AiSettingsView.Style>
             </local:AiSettingsView>
-            <TextBlock Text="Global shortcuts"
-                       Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                       FontSize="11"
-                       Margin="0,14,0,7" />
-            <TextBlock Text="Show/Hide FloatingTools: Ctrl+Alt+H"
-                       Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                       FontSize="12" />
-            <TextBlock Text="Capture &amp; Translate: Ctrl+Alt+T"
-                       Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                       FontSize="12"
-                       Margin="0,2,0,0" />
-            <TextBlock Text="Capture Text: Ctrl+Alt+C"
-                       Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                       FontSize="12"
-                       Margin="0,2,0,0" />
+            <!-- Tool order: the strip, the panel's arrows and Ctrl+1…4 follow it. -->
+            <StackPanel x:Name="ToolOrderSection"
+                        DataContext="{Binding ToolOrder}">
+                <StackPanel.Style>
+                    <Style TargetType="{x:Type StackPanel}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <TextBlock Text="Tool order"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                           FontSize="11"
+                           Margin="0,14,0,4" />
+                <TextBlock Text="Drag a tool, or use its arrows (Alt+Up, Alt+Down). The toolbar, the panel's arrows and Ctrl+1…4 follow this order."
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,4" />
+                <Grid>
+                    <ItemsControl x:Name="ToolOrderList"
+                                  ItemsSource="{Binding Items}"
+                                  AllowDrop="True"
+                                  Focusable="False"
+                                  AutomationProperties.Name="Tool order"
+                                  DragOver="ToolOrderList_OnDragOver"
+                                  DragLeave="ToolOrderList_OnDragLeave"
+                                  Drop="ToolOrderList_OnDrop">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border x:Name="ToolOrderRow"
+                                        Height="34"
+                                        Margin="0,2"
+                                        Padding="4,0,2,0"
+                                        CornerRadius="4"
+                                        Focusable="True"
+                                        Cursor="SizeAll"
+                                        Background="{DynamicResource FloatingToolsBrushSurfaceControl}"
+                                        BorderThickness="1"
+                                        BorderBrush="Transparent"
+                                        AutomationProperties.Name="{Binding AutomationName}"
+                                        AutomationProperties.HelpText="Alt+Up or Alt+Down moves the tool"
+                                        PreviewMouseLeftButtonDown="ToolOrderRow_OnPreviewMouseLeftButtonDown"
+                                        MouseLeftButtonDown="ToolOrderRow_OnMouseLeftButtonDown"
+                                        PreviewMouseMove="ToolOrderRow_OnPreviewMouseMove"
+                                        KeyDown="ToolOrderRow_OnKeyDown">
+                                    <DockPanel LastChildFill="True">
+                                        <Button DockPanel.Dock="Right"
+                                                Width="28"
+                                                Height="28"
+                                                Style="{StaticResource FloatingToolsSharedIconButtonStyle}"
+                                                Command="{Binding DataContext.MoveDownCommand, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"
+                                                CommandParameter="{Binding}"
+                                                IsEnabled="{Binding CanMoveDown}"
+                                                Cursor="Arrow"
+                                                ToolTip="Move down (Alt+Down)"
+                                                AutomationProperties.Name="Move down">
+                                            <Path Data="M 1,1 L 6,6 L 11,1" Width="12" Height="7" Stretch="None"
+                                                  Stroke="{DynamicResource FloatingToolsBrushForegroundSecondary}" StrokeThickness="1.5"
+                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                        </Button>
+                                        <Button DockPanel.Dock="Right"
+                                                Width="28"
+                                                Height="28"
+                                                Style="{StaticResource FloatingToolsSharedIconButtonStyle}"
+                                                Command="{Binding DataContext.MoveUpCommand, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"
+                                                CommandParameter="{Binding}"
+                                                IsEnabled="{Binding CanMoveUp}"
+                                                Cursor="Arrow"
+                                                ToolTip="Move up (Alt+Up)"
+                                                AutomationProperties.Name="Move up">
+                                            <Path Data="M 1,6 L 6,1 L 11,6" Width="12" Height="7" Stretch="None"
+                                                  Stroke="{DynamicResource FloatingToolsBrushForegroundSecondary}" StrokeThickness="1.5"
+                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                        </Button>
+                                        <TextBlock DockPanel.Dock="Left"
+                                                   Text="&#x2807;"
+                                                   Width="12"
+                                                   FontSize="14"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}" />
+                                        <TextBlock DockPanel.Dock="Left"
+                                                   Text="{Binding Position}"
+                                                   Width="16"
+                                                   FontSize="12"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}" />
+                                        <ContentControl DockPanel.Dock="Left"
+                                                        Width="20"
+                                                        Height="20"
+                                                        Margin="2,0,8,0"
+                                                        Style="{StaticResource ToolIconContentStyle}"
+                                                        VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding Name}"
+                                                   FontSize="13"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
+                                    </DockPanel>
+                                </Border>
+                                <DataTemplate.Triggers>
+                                    <Trigger SourceName="ToolOrderRow" Property="IsKeyboardFocused" Value="True">
+                                        <Setter TargetName="ToolOrderRow" Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushAccent}" />
+                                    </Trigger>
+                                    <Trigger SourceName="ToolOrderRow" Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="ToolOrderRow" Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceHover}" />
+                                    </Trigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <!-- Where a dragged tool will land: a line between rows (drawn over them, nothing moves). -->
+                    <Canvas IsHitTestVisible="False">
+                        <Border x:Name="ToolOrderDropIndicator"
+                                Height="2"
+                                CornerRadius="1"
+                                Visibility="Collapsed"
+                                Background="{DynamicResource FloatingToolsBrushAccent}" />
+                    </Canvas>
+                </Grid>
+                <DockPanel Margin="0,4,0,0" LastChildFill="True">
+                    <Button DockPanel.Dock="Right"
+                            Content="Reset to default"
+                            Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                            Command="{Binding ResetToDefaultCommand}"
+                            IsEnabled="{Binding CanReset}"
+                            AutomationProperties.Name="Reset the tool order to the default" />
+                    <TextBlock Text="{Binding StatusMessage}"
+                               Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               VerticalAlignment="Center"
+                               AutomationProperties.LiveSetting="Polite" />
+                </DockPanel>
+            </StackPanel>
+
+            <!-- Keyboard shortcuts: the changeable ones; the guide (F1) lists them all. -->
+            <StackPanel x:Name="ShortcutsSection"
+                        DataContext="{Binding Shortcuts}">
+                <StackPanel.Style>
+                    <Style TargetType="{x:Type StackPanel}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <TextBlock Text="Keyboard shortcuts"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                           FontSize="11"
+                           Margin="0,14,0,4" />
+                <TextBlock Text="Press a shortcut's keys button, then the new keys (Esc cancels, Backspace turns it off)."
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,4" />
+                <ItemsControl x:Name="ShortcutList"
+                              ItemsSource="{Binding Items}"
+                              Focusable="False"
+                              AutomationProperties.Name="Keyboard shortcuts">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="30" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}"
+                                               FontSize="12.5"
+                                               TextWrapping="Wrap"
+                                               Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
+                                    <TextBlock Text="{Binding ScopeText}"
+                                               FontSize="11"
+                                               Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}" />
+                                </StackPanel>
+                                <Button x:Name="ShortcutRecorderButton"
+                                        Grid.Column="1"
+                                        MinWidth="96"
+                                        Height="28"
+                                        Margin="6,0,2,0"
+                                        Padding="8,0"
+                                        Style="{StaticResource FloatingToolsSharedChromeButtonStyle}"
+                                        Click="ShortcutRecorderButton_OnClick"
+                                        PreviewKeyDown="ShortcutRecorderButton_OnPreviewKeyDown"
+                                        LostKeyboardFocus="ShortcutRecorderButton_OnLostKeyboardFocus"
+                                        ToolTip="Change the keys"
+                                        AutomationProperties.Name="{Binding AutomationName}"
+                                        AutomationProperties.HelpText="Press Enter, then the new keys. Escape cancels, Backspace turns the shortcut off.">
+                                    <TextBlock FontSize="12"
+                                               FlowDirection="LeftToRight"
+                                               Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="{x:Type TextBlock}">
+                                                <Setter Property="Text" Value="{Binding GestureText}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding GestureText}" Value="">
+                                                        <Setter Property="Text" Value="Off" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsRecording}" Value="True">
+                                                        <Setter Property="Text" Value="Press keys…" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Button>
+                                <Button Grid.Column="2"
+                                        Width="28"
+                                        Height="28"
+                                        Style="{StaticResource FloatingToolsSharedIconButtonStyle}"
+                                        Command="{Binding DataContext.ResetCommand, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"
+                                        CommandParameter="{Binding}"
+                                        Visibility="{Binding IsCustomized, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                        ToolTip="Restore the default keys"
+                                        AutomationProperties.Name="Restore the default keys">
+                                    <TextBlock Text="&#x21BA;"
+                                               FontSize="14"
+                                               Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}" />
+                                </Button>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="{Binding StatusMessage}"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,0"
+                           AutomationProperties.LiveSetting="Assertive">
+                    <TextBlock.Style>
+                        <Style TargetType="{x:Type TextBlock}">
+                            <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundMuted}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsStatusError}" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushStatusError}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding StatusMessage}" Value="{x:Null}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                    <Button Content="All shortcuts (F1)"
+                            Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                            Command="{Binding OpenGuideCommand}"
+                            AutomationProperties.Name="Show all keyboard shortcuts" />
+                    <Button Content="Reset all"
+                            Margin="6,0,0,0"
+                            Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                            Command="{Binding ResetAllCommand}"
+                            IsEnabled="{Binding HasCustomizations}"
+                            AutomationProperties.Name="Restore the default keys of all shortcuts" />
+                </StackPanel>
+            </StackPanel>
             <TextBlock Text="{Binding GlobalShortcutsStatusMessage}"
                        Foreground="{DynamicResource FloatingToolsBrushStatusError}"
                        FontSize="12"

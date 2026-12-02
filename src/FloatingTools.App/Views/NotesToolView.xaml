@@ -1606,8 +1606,10 @@
                 Panel.ZIndex="10"
                 FlowDirection="{Binding UiFlowDirection}"
                 Visibility="{Binding IsMenuOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
-            <Grid>
+            <Grid x:Name="NotesOverviewGrid"
+                  sharedControls:ItemSelectionBehavior.List="{Binding NoteSelection}">
                 <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
@@ -1621,8 +1623,14 @@
                     Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
                     ToolTip="Search notes: titles, text, formulas and image titles" />
 
+                <!-- Selecting notes: count, All, Clear, Delete, Done (only while selecting). -->
+                <controls:ItemSelectionBar x:Name="NotesSelectionBar"
+                                           Grid.Row="1"
+                                           Margin="0,0,0,4"
+                                           DataContext="{Binding NoteSelection}" />
+
                 <ScrollViewer x:Name="NotesListScrollViewer"
-                              Grid.Row="1"
+                              Grid.Row="2"
                               Style="{StaticResource FloatingToolsSharedScrollViewerStyle}"
                               controls:SmoothWheelScrollBehavior.IsEnabled="True"
                               VerticalScrollBarVisibility="Auto">
@@ -1634,14 +1642,44 @@
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="{x:Type models:NoteDocument}">
                                 <!-- Title and dots own separate surfaces so dots' open state shows on the active note. -->
-                                <Border Margin="10,1">
+                                <Border x:Name="NoteRowSurface" Margin="10,1" CornerRadius="{StaticResource FloatingToolsRadiusControl}">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="32" />
+                                            <ColumnDefinition Width="28" />
+                                            <ColumnDefinition Width="26" />
                                         </Grid.ColumnDefinitions>
-                                        <Grid Grid.Column="0">
+                                        <!-- A selected note (while selecting) is tinted behind its check and title only; the row
+                                             itself paints nothing, so the dots' open surface stays visible. -->
+                                        <Border x:Name="NoteRowSelectionSurface"
+                                                Grid.ColumnSpan="2"
+                                                IsHitTestVisible="False"
+                                                CornerRadius="{StaticResource FloatingToolsRadiusControl}">
+                                            <Border.Style>
+                                                <Style TargetType="{x:Type Border}">
+                                                    <Setter Property="Background" Value="Transparent" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSelection}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                        </Border>
+                                        <!-- While selecting: each row shows whether it is selected. -->
+                                        <CheckBox x:Name="NoteRowSelectionCheck"
+                                                  Grid.Column="0"
+                                                  Padding="6,0,2,0"
+                                                  VerticalAlignment="Stretch"
+                                                  Style="{StaticResource FloatingToolsSharedSelectionCheckStyle}"
+                                                  sharedControls:ItemSelectionBehavior.Check="{Binding DataContext.NoteSelection, ElementName=NotesRoot}"
+                                                  AutomationProperties.Name="Select"
+                                                  IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                                  Visibility="{Binding DataContext.NoteSelection.IsSelectionMode, ElementName=NotesRoot, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                        <Grid Grid.Column="1">
                                             <Button x:Name="NoteRowButton"
+                                                    sharedControls:ItemSelectionBehavior.Row="{Binding DataContext.NoteSelection, ElementName=NotesRoot}"
                                                     Command="{Binding DataContext.SelectNoteCommand, ElementName=NotesRoot}"
                                                     CommandParameter="{Binding}"
                                                     sharedControls:InteractionState.IsSelected="{Binding IsActive}">
@@ -1723,7 +1761,7 @@
                                                 </controls:NoteDirectionalTextBox.Style>
                                             </controls:NoteDirectionalTextBox>
                                         </Grid>
-                                        <Button Grid.Column="1"
+                                        <Button Grid.Column="2"
                                                 x:Name="NoteActionsButton"
                                                 Padding="0"
                                                 Content="⋯"
@@ -1757,6 +1795,15 @@
                                                 </ContextMenu>
                                             </Button.ContextMenu>
                                         </Button>
+                                        <Button Grid.Column="3"
+                                                x:Name="NoteDeleteButton"
+                                                Style="{StaticResource FloatingToolsSharedRemoveItemButtonStyle}"
+                                                HorizontalAlignment="Center"
+                                                IsEnabled="{Binding DataContext.CanEdit, ElementName=NotesRoot}"
+                                                Command="{Binding DataContext.DeleteNoteCommand, ElementName=NotesRoot}"
+                                                CommandParameter="{Binding}"
+                                                ToolTip="Delete this note (Ctrl+Z restores it)"
+                                                AutomationProperties.Name="{Binding Title, StringFormat=Delete note {0}}" />
                                     </Grid>
                                 </Border>
                             </DataTemplate>
@@ -1768,13 +1815,20 @@
                      file becomes a new note) and Settings (the Settings page). Never inside the
                      list's scrolling. -->
                 <Border x:Name="NotesSettingsRegion"
-                        Grid.Row="2"
+                        Grid.Row="3"
                         BorderBrush="{DynamicResource FloatingToolsBrushBorderDefault}"
                         BorderThickness="0,1,0,0"
                         Padding="0,3,0,3">
                     <StackPanel>
+                        <!-- Import fills the row; at its end, Select notes (several notes selected and
+                             deleted at once; Ctrl+Click or Shift+Click a note does the same). -->
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
                         <Button x:Name="NotesImportMarkdownButton"
-                                Margin="10,0"
+                                Margin="10,0,2,0"
                                 Command="{Binding ImportMarkdownCommand}"
                                 IsEnabled="{Binding CanEdit}"
                                 AutomationProperties.Name="Import Markdown or HTML"
@@ -1801,6 +1855,35 @@
                                 <TextBlock Text="Import Markdown or HTML…" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
+                        <Button x:Name="NotesSelectButton"
+                                Grid.Column="1"
+                                Margin="0,0,10,0"
+                                VerticalAlignment="Center"
+                                Command="{Binding NoteSelection.EnterSelectionModeCommand}"
+                                IsEnabled="{Binding CanEdit}"
+                                AutomationProperties.Name="Select notes"
+                                ToolTip="Select notes to delete several at once (or Ctrl+Click, Shift+Click a note)">
+                            <Button.Style>
+                                <Style TargetType="{x:Type Button}"
+                                       BasedOn="{StaticResource FloatingToolsSharedIconButtonStyle}">
+                                    <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundMuted}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding NoteSelection.IsSelectionMode}" Value="True">
+                                            <Setter Property="Visibility" Value="Hidden" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <Path Width="15"
+                                  Height="15"
+                                  Data="M 2.5,2.5 L 12.5,2.5 L 12.5,12.5 L 2.5,12.5 Z M 4.8,7.6 L 6.8,9.6 L 10.4,5.6"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                  StrokeThickness="1"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round" />
+                        </Button>
+                        </Grid>
                         <Button x:Name="NotesSettingsButton"
                                 Margin="10,0"
                                 Command="{Binding OpenSettingsCommand}"

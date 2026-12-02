@@ -6,6 +6,8 @@ using System.Windows.Interop;
 using System.Windows.Threading;
 using FloatingTools.App.Models;
 using FloatingTools.App.Platform.Windows;
+using FloatingTools.App.Services.History;
+using FloatingTools.App.Services.Shortcuts;
 using FloatingTools.App.ViewModels;
 using FloatingTools.App.Views;
 
@@ -98,6 +100,10 @@ public sealed class WindowCoordinator
         }
         _exitWorkflow = new ExitWorkflow(
             [
+                // Deletions still undoable become final first: retained files are removed while
+                // every store is still open.
+                new("Item history cleanup", () =>
+                    History?.ReleaseAllAsync() ?? Task.CompletedTask),
                 new("Notes preparation", () =>
                     _notesToolViewModel.PrepareForExitAsync()),
                 new("Quick Chat preparation", () =>
@@ -168,6 +174,15 @@ public sealed class WindowCoordinator
     }
 
     public ToolbarWindow ToolbarWindow { get; }
+
+    /// <summary>The shared item history; its undoable deletions become final at exit.</summary>
+    public ApplicationHistory? History { get; set; }
+
+    /// <summary>The shortcut registry (global shortcuts are registered with its current keys).</summary>
+    public ShortcutRegistry? Shortcuts { get; set; }
+
+    /// <summary>Saves the settings when the app is next idle (and at exit at the latest).</summary>
+    public void RequestSettingsSave() => ScheduleSettingsSave();
 
     public PanelWindow PanelWindow { get; }
 
@@ -489,30 +504,44 @@ public sealed class WindowCoordinator
         }
 
         _globalHotkeysRegistered = true;
+        RegisterGlobalHotkeys(handle);
+    }
 
-        var showHideRegistered = _globalHotkeyService.TryRegister(
-            handle,
-            ShowHideHotkeyId,
-            ModifierKeys.Control | ModifierKeys.Alt,
-            Key.H,
-            ToggleApplicationVisibility);
-        var captureTranslateRegistered = _globalHotkeyService.TryRegister(
-            handle,
-            ExtractTextHotkeyId,
-            ModifierKeys.Control | ModifierKeys.Alt,
-            Key.T,
-            TriggerCaptureAndTranslateFromScreen);
-        var captureOnlyRegistered = _globalHotkeyService.TryRegister(
-            handle,
-            CaptureOnlyHotkeyId,
-            ModifierKeys.Control | ModifierKeys.Alt,
-            Key.C,
-            TriggerExtractTextFromScreen);
+    /// <summary>The global shortcuts with their current keys (Settings may change them).</summary>
+    private IEnumerable<(int Id, string ShortcutId, Action Callback)> GlobalHotkeys =>
+    [
+        (ShowHideHotkeyId, ShortcutIds.ToggleVisibility, ToggleApplicationVisibility),
+        (ExtractTextHotkeyId, ShortcutIds.CaptureAndTranslate, TriggerCaptureAndTranslateFromScreen),
+        (CaptureOnlyHotkeyId, ShortcutIds.CaptureText, TriggerExtractTextFromScreen),
+    ];
 
-        UpdateGlobalShortcutsStatus(
-            showHideRegistered,
-            captureTranslateRegistered,
-            captureOnlyRegistered);
+    private void RegisterGlobalHotkeys(IntPtr handle)
+    {
+        var registry = Shortcuts ?? new ShortcutRegistry();
+        var unavailable = new List<string>();
+        foreach (var (id, shortcutId, callback) in GlobalHotkeys)
+        {
+            var gestures = registry.GesturesFor(shortcutId);
+            if (gestures.Count == 0) continue; // turned off by the user
+            var gesture = gestures[0];
+            if (!_globalHotkeyService.TryRegister(handle, id, gesture.Modifiers, gesture.Key, callback))
+                unavailable.Add($"{ShortcutCatalog.Find(shortcutId)?.NameEn} ({gesture})");
+        }
+
+        UpdateGlobalShortcutsStatus(unavailable);
+    }
+
+    /// <summary>
+    /// Registers the global shortcuts again after a change in Settings. A combination another
+    /// program holds is reported in Settings; the other shortcuts keep working.
+    /// </summary>
+    public void RefreshGlobalHotkeys()
+    {
+        if (!_globalHotkeysRegistered || IsStopping) return;
+        var handle = new WindowInteropHelper(ToolbarWindow).Handle;
+        if (handle == IntPtr.Zero) return;
+        foreach (var (id, _, _) in GlobalHotkeys) _globalHotkeyService.Unregister(id);
+        RegisterGlobalHotkeys(handle);
     }
 
     private void EnsureThemeWatcherStarted()
@@ -532,31 +561,12 @@ public sealed class WindowCoordinator
         _themeService.StartLiveWatcher(handle);
     }
 
-    private void UpdateGlobalShortcutsStatus(
-        bool showHideRegistered,
-        bool captureTranslateRegistered,
-        bool captureOnlyRegistered)
+    private void UpdateGlobalShortcutsStatus(IReadOnlyList<string> unavailable)
     {
-        if (showHideRegistered && captureTranslateRegistered && captureOnlyRegistered)
+        if (unavailable.Count == 0)
         {
             _translationToolViewModel.Settings.GlobalShortcutsStatusMessage = null;
             return;
-        }
-
-        var unavailable = new List<string>();
-        if (!showHideRegistered)
-        {
-            unavailable.Add("Show/Hide (Ctrl+Alt+H)");
-        }
-
-        if (!captureTranslateRegistered)
-        {
-            unavailable.Add("Capture & Translate (Ctrl+Alt+T)");
-        }
-
-        if (!captureOnlyRegistered)
-        {
-            unavailable.Add("Capture Text (Ctrl+Alt+C)");
         }
 
         var message =
@@ -950,6 +960,12 @@ public sealed class WindowCoordinator
         object? sender,
         PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(FloatingToolbarViewModel.OrderedTools))
+        {
+            ToolbarWindow.RefreshToolOrder();
+            return;
+        }
+
         if (e.PropertyName == nameof(FloatingToolbarViewModel.LastUsedTool))
         {
             if (_observedTool == ToolId.Notes
@@ -960,7 +976,9 @@ public sealed class WindowCoordinator
 
             _observedTool = _viewModel.LastUsedTool;
             _settings.LastUsedTool = _viewModel.LastUsedTool;
-            _settingsService.Save(_settings);
+            // Saved when the app is idle (and on exit): a synchronous write on every switch
+            // delayed showing the next tool.
+            ScheduleSettingsSave();
 
             if (_viewModel.PanelState == PanelState.ActiveTool
                 && !_panelDragSession.IsDragActive)

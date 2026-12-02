@@ -5,11 +5,12 @@ using CommunityToolkit.Mvvm.Input;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
 using FloatingTools.App.Services.Operations;
+using FloatingTools.App.Services.Selection;
 using FloatingTools.App.SharedUi.Direction;
 
 namespace FloatingTools.App.ViewModels;
 
-public partial class TranslationEntryViewModel : ObservableObject
+public partial class TranslationEntryViewModel : ObservableObject, ISelectableItem
 {
     public const int MaximumAlternativeCount = 3;
 
@@ -23,6 +24,10 @@ public partial class TranslationEntryViewModel : ObservableObject
 
     [ObservableProperty]
     private bool _isFavorite;
+
+    /// <summary>Selected in the history (Ctrl+Click, Shift+Click, selection mode).</summary>
+    [ObservableProperty]
+    private bool _isSelected;
 
     [ObservableProperty]
     private string _copyFeedback = "Copy";

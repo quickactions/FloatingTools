@@ -2,10 +2,11 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Collections.ObjectModel;
+using FloatingTools.App.Services.Selection;
 
 namespace FloatingTools.App.Models;
 
-public partial class NoteDocument : ObservableObject
+public partial class NoteDocument : ObservableObject, ISelectableItem
 {
     public Guid Id { get; set; }
 
@@ -35,6 +36,11 @@ public partial class NoteDocument : ObservableObject
     [JsonIgnore]
     [ObservableProperty]
     private bool _isRenaming;
+
+    /// <summary>Selected in the Notes list (never saved).</summary>
+    [property: JsonIgnore]
+    [ObservableProperty]
+    private bool _isSelected;
 
     /// <summary>Note properties written by a newer build; kept and written back unchanged.</summary>
     [JsonExtensionData]

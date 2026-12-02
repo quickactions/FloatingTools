@@ -29,7 +29,7 @@ namespace FloatingTools.Tests.Views;
 public sealed partial class PanelVisibilityRuntimeTests
 {
     [Fact]
-    public void TranslationDeleteAction_RendersOnlyTrashIconAndStillDeletesItsEntry()
+    public void TranslationDeleteAction_IsTheSharedXIcon_AndStillDeletesItsEntry()
         => WpfTestApplication.Run(() =>
         {
             using var harness = ShortcutHarness.Create(ToolId.Translation, null);
@@ -39,17 +39,24 @@ public sealed partial class PanelVisibilityRuntimeTests
             entry.ToggleActionsCommand.Execute(null);
             DrainDispatcher();
             var view = (TranslationToolView)((ContentControl)harness.Panel.FindName("TranslationTool")).Content;
+            // One delete per entry: the shared X (the expanded actions no longer repeat it).
             var button = EscapeDescendants(view).OfType<Button>()
                 .Single(candidate => ReferenceEquals(candidate.Command, harness.Translation.DeleteEntryCommand));
             Assert.Same(entry, button.CommandParameter);
-            Assert.Equal("Delete this translation", button.ToolTip);
+            Assert.Equal("Delete this translation (Ctrl+Z restores it)", button.ToolTip);
+            Assert.Equal("Delete this translation", System.Windows.Automation.AutomationProperties.GetName(button));
             Assert.True(button.IsVisible);
             Assert.True(button.IsEnabled);
+            Assert.Same(view.FindResource("FloatingToolsSharedRevealRemoveItemButtonStyle"), button.Style);
             Assert.Empty(EscapeDescendants(button).OfType<TextBlock>());
-            var icons = EscapeDescendants(button).OfType<System.Windows.Shapes.Path>().ToArray();
-            Assert.Equal(2, icons.Length);
-            Assert.All(icons, icon => Assert.True(icon.ActualWidth > 0 && icon.ActualHeight > 0));
-            var actions = (StackPanel)VisualTreeHelper.GetParent(button);
+            var icon = Assert.Single(EscapeDescendants(button).OfType<System.Windows.Shapes.Path>());
+            Assert.True(icon.ActualWidth > 0 && icon.ActualHeight > 0);
+            // The expanded entry's action row: the innermost horizontal row holding Copy and Alternative.
+            var actions = EscapeDescendants(view).OfType<StackPanel>()
+                .Where(panel => panel.Orientation == Orientation.Horizontal
+                    && EscapeDescendants(panel).OfType<TextBlock>().Any(text => text.Text == "Copy")
+                    && EscapeDescendants(panel).OfType<TextBlock>().Any(text => text.Text == "Alternative"))
+                .Last();
             var otherLabels = EscapeDescendants(actions).OfType<TextBlock>().Select(text => text.Text).ToArray();
             Assert.Equal(new[] { "Copy", "Save", "Alternative" }, otherLabels);
             var peer = new System.Windows.Automation.Peers.ButtonAutomationPeer(button);

@@ -27,6 +27,8 @@ FloatingTools keeps a small toolbar on screen. Each tool opens as a panel docked
 | **Quick Chat** | A streaming AI chat with saved conversations, Markdown and math answers, image attachments, editing, regenerating and per-chat drafts. Answers can be added to Notes (a new note or the note opened last, tables as Notes tables) or go to Translation; formulas copy as their LaTeX source. |
 | **Calendar** | Month and week views in Hebrew or English, with Jewish holidays and events. |
 
+Moving between tools keeps the panel where it is: the header's ‹ › arrows (Alt+PageUp / Alt+PageDown) step through the tools in an order you set in Settings, Alt+Q returns to the last tool, and Ctrl+1…4 open a tool by position. Shortcuts come from one registry: they can be changed in Settings (conflicts are refused), and F1 shows them all in English or Hebrew. Notes, chats, translations and calendar events share one delete button, and notes, chats and translations can be selected several at a time (Ctrl+Click, Shift+Click). Deleting is undoable: Ctrl+Z restores what was deleted, after undoing the text you were typing first.
+
 FloatingTools stores notes, settings and history locally under `%LocalAppData%\FloatingTools`. Translation, Quick Chat and Notes AI send the relevant request content to the AI provider chosen for that tool (OpenAI, Anthropic or Gemini), using your key for that provider; it is never sent to another provider instead. Screen captures never leave the machine; only recognized text is sent, and only when you translate it or turn on automatic translation of captured text. Keys saved in Settings are encrypted with Windows DPAPI, one per provider.
 
 ## How it is built
@@ -70,7 +72,7 @@ flowchart TB
     OS --> VM
 ```
 
-Engines that are expensive to load are created only when first needed and released after a quiet period (OCR after 2 minutes, PDFium after 1 minute), never while in use. PDFium runs on a single dedicated thread that owns every native call. Translation, screen-text capture and handoffs between tools are application operations with validated input and structured results, shared by the GUI and any future controller. See [docs/ocr-and-translation.md](docs/ocr-and-translation.md). The AI tools share one routing layer, key store and client with time limits, a single bounded retry and usage counts; see [docs/ai-platform.md](docs/ai-platform.md). How deletion and undo work today, and where a shared item history will connect, is in [docs/item-history.md](docs/item-history.md). Long-running work (AI requests, PDF rendering, OCR, import and export) is asynchronous and accepts cancellation.
+Engines that are expensive to load are created only when first needed and released after a quiet period (OCR after 2 minutes, PDFium after 1 minute), never while in use. PDFium runs on a single dedicated thread that owns every native call. Translation, screen-text capture and handoffs between tools are application operations with validated input and structured results, shared by the GUI and any future controller. See [docs/ocr-and-translation.md](docs/ocr-and-translation.md). The AI tools share one routing layer, key store and client with time limits, a single bounded retry and usage counts; see [docs/ai-platform.md](docs/ai-platform.md). Deletions are recorded in a bounded, per-tool item history that keeps deleted items (and their files) restorable for the current session; see [docs/item-history.md](docs/item-history.md). Navigation, tool order, shortcuts, selection and the controller-ready navigation and deletion operations are described in [docs/navigation-and-shortcuts.md](docs/navigation-and-shortcuts.md). All views share one set of styles and theme tokens, which new UI reuses; see [docs/design-system.md](docs/design-system.md). Long-running work (AI requests, PDF rendering, OCR, import and export) is asynchronous and accepts cancellation.
 
 ## Engineering challenges
 
@@ -99,7 +101,7 @@ The xUnit suite covers services, view models, persistence and migrations, export
 - WPF tests share one UI dispatcher through a gate that keeps tests from interleaving, which removed a class of focus and timing failures.
 - An opt-in suite drives the **real OS mouse and keyboard** (`FLOATINGTOOLS_REAL_INPUT=1`) for behaviour that synthetic events cannot reproduce, such as drag-resizing near a scrolling edge or caret placement in right-to-left text. It sends input only while its own window is in the foreground.
 
-In the most recent local runs (December 2026), all 6,325 tests passed in both Debug and Release. Earlier runs had occasional timing-sensitive WPF failures that passed when rerun. In the opt-in real-input suite, all 29 tests (373 checks) passed in one run. The suite needs an unlocked desktop where its window can take the foreground. A separate opt-in probe (`FLOATINGTOOLS_ENGINE_PROBE=1`) measures the OCR and PDFium engines; see [docs/ocr-and-translation.md](docs/ocr-and-translation.md#measurements). There is no CI pipeline yet; these are local results.
+In the most recent local runs (December 2026), all 6,443 tests passed in both Debug and Release. Earlier runs had occasional timing-sensitive WPF failures that passed when rerun; they occurred when the machine was heavily loaded or another test process ran at the same time. In the opt-in real-input suite, all 35 tests (445 checks) passed in one run, including real drag and drop, keyboard reordering, switching tools, selecting, deleting and Undo. The suite needs an unlocked desktop where its window can take the foreground. A separate opt-in probe (`FLOATINGTOOLS_ENGINE_PROBE=1`) measures the OCR and PDFium engines; see [docs/ocr-and-translation.md](docs/ocr-and-translation.md#measurements). There is no CI pipeline yet; these are local results.
 
 ```powershell
 dotnet test FloatingTools.sln -c Release
@@ -124,6 +126,12 @@ Planned, not yet implemented:
 - Calendar completion
 - Whole-app performance and UX hardening, and localization
 - Stable distribution and installation
+
+Known issues, deferred:
+
+- Copying a Quick Chat answer that contains a table loses the table's structure in the copied text.
+- Deleting an image that sits between two paragraphs of a note joins the paragraphs.
+- Some LaTeX that WpfMath cannot draw is shown as its source text.
 
 **Natural-language control (planned).** The long-term goal is a workspace you can drive with a compact interface and with natural language. FloatingTools will expose validated, permission-aware capabilities through a Controller boundary built on its existing commands, services and state, rather than simulating clicks. A separate project, *Adaptive AI Menu*, will interpret requests such as opening a tool, changing the dock or theme, translating text, running OCR or moving results between tools, and invoke those capabilities. The operations it would call exist (translation, screen text, tool handoffs, AI model choice, Quick Chat with explicit send approval, read-only state); the Controller itself, its permissions and its communication design do not exist yet.
 

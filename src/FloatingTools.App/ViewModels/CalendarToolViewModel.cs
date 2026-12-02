@@ -230,6 +230,8 @@ public partial class CalendarToolViewModel : ObservableObject
 
     public string DeleteLabel => IsHebrew ? "מחיקה" : "Delete";
 
+    public string DeleteEventToolTip => IsHebrew ? "מחיקת האירוע (Ctrl+Z מחזיר אותו)" : "Delete this event (Ctrl+Z restores it)";
+
     public FlowDirection ContentFlowDirection => IsHebrew
         ? FlowDirection.RightToLeft
         : FlowDirection.LeftToRight;
@@ -661,28 +663,78 @@ public partial class CalendarToolViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task DeleteEventAsync(
+    private Task DeleteEventAsync(
         CalendarEntryItemViewModel? entry,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        entry is null ? Task.CompletedTask : DeleteEventByIdAsync(entry.Id, cancellationToken);
+
+    /// <summary>Deletes one event (undoable). Returns false when there is no such event or the calendar could not be saved.</summary>
+    public async Task<bool> DeleteEventByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        if (entry is null || !_entries.Any(item => item.Id == entry.Id))
+        if (!_entries.Any(item => item.Id == id))
         {
-            return;
+            return false;
         }
 
+        var index = _entries.FindIndex(item => item.Id == id);
+        var deleted = CloneEntry(_entries[index]);
         var next = _entries
-            .Where(item => item.Id != entry.Id)
+            .Where(item => item.Id != id)
             .Select(CloneEntry)
             .ToList();
-        if (await TryPersistEntriesAsync(next, cancellationToken))
+        if (!await TryPersistEntriesAsync(next, cancellationToken)) return false;
+        if (HighlightedEntryId == id)
         {
-            if (HighlightedEntryId == entry.Id)
-            {
-                HighlightedEntryId = null;
-                RefreshPresentation();
-            }
-            if (EditingEntryId == entry.Id) CancelEventEditor();
+            HighlightedEntryId = null;
+            RefreshPresentation();
         }
+        if (EditingEntryId == id) CancelEventEditor();
+        History?.Record(new Services.History.ReversibleAction(
+            Services.History.HistoryContext.Calendar,
+            "Event deleted",
+            () => RestoreEventAsync(deleted, index),
+            () => DeleteEventAgainAsync(deleted.Id)));
+        return true;
+    }
+
+    /// <summary>The events' identities and texts (for operations that find an event to delete).</summary>
+    public IReadOnlyList<(Guid Id, DateOnly Date, string Text)> EventEntries =>
+        _entries.Select(entry => (entry.Id, entry.Date, entry.Text)).ToList();
+
+    /// <summary>The shared item history; without one a deletion is final at once.</summary>
+    public Services.History.ApplicationHistory? History { get; set; }
+
+    // Undo: the event comes back with its identity, day, text and place among the day's events.
+    // A day that has filled up since (at most five events) is not overfilled: nothing changes.
+    private async Task<Services.History.HistoryResult> RestoreEventAsync(CalendarEntry deleted, int index)
+    {
+        if (_entries.Any(item => item.Id == deleted.Id))
+            return Services.History.HistoryResult.Conflict("An event with the same identity exists. Nothing was restored.");
+        if (!HasEntryCapacity(deleted.Date))
+            return Services.History.HistoryResult.Conflict(
+                $"That day already has {MaximumEntriesPerDate} events. Nothing was restored.");
+        var next = _entries.Select(CloneEntry).ToList();
+        next.Insert(Math.Clamp(index, 0, next.Count), CloneEntry(deleted));
+        return await TryPersistEntriesAsync(next, CancellationToken.None)
+            ? Services.History.HistoryResult.Done("Event restored")
+            : Services.History.HistoryResult.Failed("Could not restore: the calendar could not be saved. Nothing was restored.");
+    }
+
+    private async Task<Services.History.HistoryResult> DeleteEventAgainAsync(Guid id)
+    {
+        if (!_entries.Any(item => item.Id == id))
+            return Services.History.HistoryResult.Failed("That event is no longer in the calendar.");
+        var next = _entries.Where(item => item.Id != id).Select(CloneEntry).ToList();
+        if (!await TryPersistEntriesAsync(next, CancellationToken.None))
+            return Services.History.HistoryResult.Failed("Could not delete: the calendar could not be saved. Nothing was deleted.");
+        if (HighlightedEntryId == id)
+        {
+            HighlightedEntryId = null;
+            RefreshPresentation();
+        }
+
+        if (EditingEntryId == id) CancelEventEditor();
+        return Services.History.HistoryResult.Done("Event deleted");
     }
 
     [RelayCommand]
@@ -915,7 +967,7 @@ public partial class CalendarToolViewModel : ObservableObject
             nameof(SelectDayText), nameof(AddEventLabel),
             nameof(EditEventLabel), nameof(EventPlaceholder), nameof(SelectDayToAddEventHint),
             nameof(SaveLabel), nameof(CancelLabel),
-            nameof(EditLabel), nameof(CopyLabel), nameof(DeleteLabel),
+            nameof(EditLabel), nameof(CopyLabel), nameof(DeleteLabel), nameof(DeleteEventToolTip),
             nameof(ContentFlowDirection), nameof(ContentTextAlignment),
             nameof(ContentHorizontalAlignment), nameof(TodayBadgeHorizontalAlignment)
         })

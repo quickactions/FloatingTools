@@ -5,6 +5,7 @@ using FloatingTools.App.Models;
 using FloatingTools.App.Services;
 using FloatingTools.App.Services.Ai;
 using FloatingTools.App.Services.Operations;
+using FloatingTools.App.Services.Selection;
 
 namespace FloatingTools.App.ViewModels;
 
@@ -297,6 +298,20 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable, IN
     [ObservableProperty]
     private bool _isConversationListOpen;
 
+    private ItemSelection<QuickChatConversationItemViewModel>? _conversationSelection;
+
+    /// <summary>The chats list's selection; closing the list ends selecting.</summary>
+    public ItemSelection<QuickChatConversationItemViewModel> ConversationSelection =>
+        _conversationSelection ??= new ItemSelection<QuickChatConversationItemViewModel>(
+            () => Conversations,
+            items => DeleteConversationsAsync(items.Select(item => item.Id).ToList()),
+            "chat", "chats");
+
+    partial void OnIsConversationListOpenChanged(bool value)
+    {
+        if (!value && _conversationSelection is { IsSelectionMode: true } selection) selection.Exit();
+    }
+
     /// <summary>The conversation waiting for the user to confirm its deletion.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsDeleteConversationConfirmationOpen))]
@@ -344,12 +359,129 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable, IN
         }
     }
 
+    /// <summary>The shared item history. With it, deleting a chat is immediate and undoable; without it, a confirmation asks first.</summary>
+    public Services.History.ApplicationHistory? History { get; set; }
+
     [RelayCommand]
-    private void RequestDeleteConversation(QuickChatConversationItemViewModel? item)
+    private async Task RequestDeleteConversationAsync(QuickChatConversationItemViewModel? item)
     {
         if (item is null || !SupportsConversations) return;
-        PendingDeleteConversation = item;
+        if (History is null)
+        {
+            PendingDeleteConversation = item;
+            return;
+        }
+
+        await DeleteConversationsAsync([item.Id]);
     }
+
+    /// <summary>
+    /// Deletes chats as one undoable action (Ctrl+Z or the notice's Undo brings them back with
+    /// their messages, drafts and images). Returns how many were deleted.
+    /// </summary>
+    public async Task<int> DeleteConversationsAsync(IReadOnlyCollection<Guid> ids)
+    {
+        if (!SupportsConversations || ids.Count == 0) return 0;
+        var includesCurrent = ids.Contains(_session.CurrentConversationId);
+        if (includesCurrent)
+        {
+            CancelEditCore();
+            await _session.SaveDraftAsync(DraftText);
+        }
+
+        QuickChatRemoval removal;
+        try
+        {
+            removal = await _session.RemoveConversationsAsync(ids);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or System.IO.IOException or UnauthorizedAccessException)
+        {
+            StatusMessage = exception is InvalidOperationException ? exception.Message : "Could not delete: the chat list could not be saved. Nothing was deleted.";
+            SynchronizeConversations();
+            return 0;
+        }
+
+        if (removal.Removed.Count == 0) return 0;
+        if (removal.WasCurrent is not null) ReloadComposerFromSession();
+        var count = removal.Removed.Count;
+        var box = new RemovalBox(removal);
+        var action = new Services.History.ReversibleAction(
+            Services.History.HistoryContext.QuickChat,
+            Services.History.ReversibleAction.Count(count, "Chat", "chats", "deleted"),
+            () => RestoreConversationsAsync(box),
+            () => DeleteConversationsAgainAsync(box),
+            () => _session.FinishRemovedConversationsAsync(box.Value));
+        if (History is { } history) history.Record(action);
+        else await action.ReleaseAsync();
+        return count;
+    }
+
+    private sealed class RemovalBox(QuickChatRemoval value)
+    {
+        public QuickChatRemoval Value { get; set; } = value;
+    }
+
+    private async Task<Services.History.HistoryResult> RestoreConversationsAsync(RemovalBox box)
+    {
+        var removal = box.Value;
+        // The open chat's unsent text is saved first, so an Undo never loses it.
+        await _session.SaveDraftAsync(DraftText);
+        var before = _session.CurrentConversationId;
+        try
+        {
+            await _session.RestoreConversationsAsync(removal);
+        }
+        catch (QuickChatRestoreConflictException exception)
+        {
+            return Services.History.HistoryResult.Conflict(exception.Message);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or System.IO.IOException or UnauthorizedAccessException)
+        {
+            return Services.History.HistoryResult.Failed(exception is InvalidOperationException
+                ? exception.Message
+                : "Could not restore: the chat list could not be saved. Nothing was restored.");
+        }
+
+        if (_session.CurrentConversationId != before) ReloadComposerFromSession();
+        SynchronizeConversations();
+        return Services.History.HistoryResult.Done(
+            Services.History.ReversibleAction.Count(removal.Removed.Count, "Chat", "chats", "restored"));
+    }
+
+    private async Task<Services.History.HistoryResult> DeleteConversationsAgainAsync(RemovalBox box)
+    {
+        var ids = box.Value.Removed.Select(item => item.Summary.Id).ToHashSet();
+        if (ids.Contains(_session.CurrentConversationId))
+        {
+            CancelEditCore();
+            await _session.SaveDraftAsync(DraftText);
+        }
+
+        QuickChatRemoval again;
+        try
+        {
+            again = await _session.RemoveConversationsAsync(ids);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or System.IO.IOException or UnauthorizedAccessException)
+        {
+            return Services.History.HistoryResult.Failed(exception is InvalidOperationException
+                ? exception.Message
+                : "Could not delete: the chat list could not be saved. Nothing was deleted.");
+        }
+
+        if (again.Removed.Count == 0) return Services.History.HistoryResult.Failed("Those chats are no longer in the list.");
+        if (again.WasCurrent is not null) ReloadComposerFromSession();
+        // Later undo and finishing act on the chats as they are now (places may have changed).
+        box.Value = again;
+        return Services.History.HistoryResult.Done(
+            Services.History.ReversibleAction.Count(again.Removed.Count, "Chat", "chats", "deleted"));
+    }
+
+    private void ReloadComposerFromSession() => _dispatcher.Invoke(() =>
+    {
+        ComposerHistoryResetRequested?.Invoke(this, EventArgs.Empty);
+        DraftText = _session.CurrentDraft ?? string.Empty;
+    });
 
     [RelayCommand]
     private void CancelDeleteConversation() => PendingDeleteConversation = null;
@@ -520,11 +652,18 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable, IN
     {
         var current = _session.CurrentConversationId;
         var summaries = _session.Conversations;
+        // Rows are rebuilt; a selected chat stays selected (by id).
+        var selected = Conversations.Where(item => item.IsSelected).Select(item => item.Id).ToHashSet();
         Conversations.Clear();
         foreach (var summary in summaries)
         {
-            Conversations.Add(new QuickChatConversationItemViewModel(summary, summary.Id == current));
+            Conversations.Add(new QuickChatConversationItemViewModel(summary, summary.Id == current)
+            {
+                IsSelected = selected.Contains(summary.Id)
+            });
         }
+
+        _conversationSelection?.Refresh();
 
         OnPropertyChanged(nameof(HasConversations));
     }

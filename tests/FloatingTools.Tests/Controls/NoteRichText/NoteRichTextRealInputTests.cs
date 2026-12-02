@@ -320,6 +320,45 @@ public sealed class NoteRichTextRealInputTests(ITestOutputHelper output)
         }
 
         /// <summary>
+        /// A real left-button drag onto a target that uses <c>DragDrop.DoDragDrop</c>. That call
+        /// runs a modal OLE loop on the UI thread until the button is released, so the moves and
+        /// the release are sent from a worker thread while the UI thread keeps pumping, as a
+        /// person's drag would be. The release is always sent, so the loop always ends.
+        /// </summary>
+        public void DragThroughModalLoop(FrameworkElement element, Point from, Point to)
+        {
+            if (Aborted || PresentationSource.FromVisual(element) is null) return;
+            var (start, end) = (ToScreen(element, from), ToScreen(element, to));
+            if (!Safe(start) || !Safe(end)) return;
+            var handle = new WindowInteropHelper(window).Handle;
+            SetCursorPos(start.X, start.Y);
+            Pump(80);
+            Mouse(LeftDown);
+            Pump(80);
+            var lostForeground = false;
+            var worker = new Thread(() =>
+            {
+                try
+                {
+                    for (var step = 1; step <= 12; step++)
+                    {
+                        Thread.Sleep(40);
+                        if (GetForegroundWindow() != handle) { lostForeground = true; break; }
+                        SetCursorPos(start.X + (end.X - start.X) * step / 12, start.Y + (end.Y - start.Y) * step / 12);
+                    }
+                    Thread.Sleep(80);
+                }
+                finally { Mouse(LeftUp); }
+            }) { IsBackground = true };
+            worker.Start();
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (worker.IsAlive && DateTime.UtcNow < deadline) Pump(20);
+            worker.Join();
+            Pump(300);
+            if (lostForeground) Abort("the foreground window changed during the drag");
+        }
+
+        /// <summary>
         /// A real left-button drag that starts at a point of an element and then follows screen
         /// offsets from that start, one small step at a time (the pointer never jumps), calling
         /// <paramref name="afterStep"/> after each move with the button still down.
@@ -463,6 +502,23 @@ public sealed class NoteRichTextRealInputTests(ITestOutputHelper output)
                 : [new Input { Type = 1, Keyboard = new KeyboardInput { Scan = character, Flags = Unicode } },
                     new Input { Type = 1, Keyboard = new KeyboardInput { Scan = character, Flags = Unicode | KeyUp } }])]);
             Pump(600);
+        }
+
+        /// <summary>Holds keys down (Ctrl for a Ctrl+Click, say) while <paramref name="action"/> runs.</summary>
+        public void WithKeysHeld(Key[] keys, Action action)
+        {
+            if (!Safe()) return;
+            Send([.. keys.Select(key => KeyInput((ushort)key, false))]);
+            Pump(80);
+            try
+            {
+                action();
+            }
+            finally
+            {
+                Send([.. keys.Reverse().Select(key => KeyInput((ushort)key, true))]);
+                Pump(150);
+            }
         }
 
         public void Chord(params Key[] keys)

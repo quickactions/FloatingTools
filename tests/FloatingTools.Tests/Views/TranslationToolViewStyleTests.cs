@@ -5,16 +5,17 @@ namespace FloatingTools.Tests.Views;
 public sealed class TranslationToolViewStyleTests
 {
     [Fact]
-    public void Feed_DeleteActionReusesEntryActionStyleAndTargetsItsOwnEntry()
+    public void Feed_DeleteActionIsTheSharedXAndTargetsItsOwnEntry()
     {
         XNamespace p = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
         var button = XDocument.Load(FindTranslationToolViewPath()).Descendants(p + "Button")
             .Single(element => ((string?)element.Attribute("Command"))?.Contains("DeleteEntryCommand") == true);
         Assert.Equal("{Binding}", (string?)button.Attribute("CommandParameter"));
-        Assert.Equal("{StaticResource ActionButtonStyle}", (string?)button.Attribute("Style"));
+        Assert.Equal("{StaticResource FloatingToolsSharedRevealRemoveItemButtonStyle}", (string?)button.Attribute("Style"));
         Assert.Empty(button.Descendants(p + "TextBlock"));
-        Assert.Equal("Delete this translation", (string?)button.Attribute("ToolTip"));
-        Assert.Equal(2, button.Descendants(p + "Path").Count());
+        Assert.Equal("Delete this translation (Ctrl+Z restores it)", (string?)button.Attribute("ToolTip"));
+        Assert.Equal("Delete this translation", (string?)button.Attribute("AutomationProperties.Name"));
+        Assert.Empty(button.Descendants(p + "Path")); // the X is drawn by the shared style
     }
 
     [Fact]
@@ -31,7 +32,7 @@ public sealed class TranslationToolViewStyleTests
             "{StaticResource FloatingToolsSharedNavigationButtonStyle}",
             (string?)style.Attribute("BasedOn"));
         Assert.Equal(
-            5,
+            6, // … and "Select translations"
             document.Descendants(presentation + "Button").Count(element =>
                 (string?)element.Attribute("Style")
                 == "{StaticResource MenuItemButtonStyle}"));

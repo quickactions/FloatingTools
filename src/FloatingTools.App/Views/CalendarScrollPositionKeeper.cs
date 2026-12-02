@@ -274,6 +274,7 @@ internal sealed class CalendarScrollPositionKeeper
         Func<FrameworkElement?[]>? important = null,
         bool revealImportantOnReset = false)
     {
+        private const double OffsetTolerance = 0.01;
         private KeyedScrollAnchor<object>? _anchor;
         private object? _context;
         private object? _capturedContext;
@@ -378,7 +379,12 @@ internal sealed class CalendarScrollPositionKeeper
                 var offset = _anchor is not null && items() is { } list
                     ? _anchor.ResolveOffset(scroll, list, keyOf)
                     : Math.Clamp(_rawOffset, 0, scroll.ScrollableHeight);
-                scroll.ScrollToVerticalOffset(offset);
+                // Apply runs on every layout pass while a restore is pending, and
+                // ScrollToVerticalOffset invalidates arrange even when the offset is already
+                // current, so an unconditional call kept layout looping (up to WPF's pass limit,
+                // about 40 ms on every switch to Calendar) until the restore completed.
+                if (Math.Abs(scroll.VerticalOffset - offset) > OffsetTolerance)
+                    scroll.ScrollToVerticalOffset(offset);
                 if (important is not null)
                 {
                     var elements = important();

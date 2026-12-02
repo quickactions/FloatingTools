@@ -49,6 +49,53 @@ public sealed class DesignSystemRatchetTests
             $"Local feature state triggers: {count}; ceiling: {FeatureStateTriggerCeiling}");
     }
 
+    // Controls that fall back to the default WPF look. Text-box template parts
+    // (PART_ContentHost) are not scroll surfaces of their own and are not counted. Recorded
+    // debt: Notes' two sideways-scrolling formula boxes (the shared style draws a vertical bar
+    // only) and Calendar's "Show holidays" check box.
+    private const int UnstyledScrollViewerCeiling = 2;
+    private const int UnstyledCheckBoxCeiling = 1;
+
+    [Fact]
+    public void ScrollViewers_UseTheSharedStyle_NoNewDefaultScrollBars()
+    {
+        var unstyled = AppXaml().SelectMany(path => OpeningTags(path, "ScrollViewer"))
+            .Where(tag => !tag.Contains("Style=", StringComparison.Ordinal)
+                && !tag.Contains("PART_ContentHost", StringComparison.Ordinal))
+            .ToList();
+        Assert.True(unstyled.Count <= UnstyledScrollViewerCeiling,
+            $"ScrollViewers without a style: {unstyled.Count}; ceiling: {UnstyledScrollViewerCeiling}{Environment.NewLine}{string.Join(Environment.NewLine, unstyled)}");
+
+        // One built in code takes the shared style in the same file.
+        var source = Path.Combine(RepositoryRoot(), "src", "FloatingTools.App");
+        var codeBuilt = Directory.GetFiles(source, "*.cs", SearchOption.AllDirectories)
+            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .Where(path => Regex.IsMatch(File.ReadAllText(path), @"new\s+ScrollViewer\b"))
+            .Where(path => !File.ReadAllText(path).Contains("FloatingToolsSharedScrollViewerStyle", StringComparison.Ordinal))
+            .ToList();
+        Assert.True(codeBuilt.Count == 0, "ScrollViewers built in code without the shared style: " + string.Join(", ", codeBuilt));
+    }
+
+    [Fact]
+    public void CheckBoxes_UseASharedStyle_NoNewDefaultCheckBoxes()
+    {
+        var unstyled = AppXaml().SelectMany(path => OpeningTags(path, "CheckBox"))
+            .Where(tag => !tag.Contains("Style=", StringComparison.Ordinal))
+            .ToList();
+        Assert.True(unstyled.Count <= UnstyledCheckBoxCeiling,
+            $"CheckBoxes without a style: {unstyled.Count}; ceiling: {UnstyledCheckBoxCeiling}{Environment.NewLine}{string.Join(Environment.NewLine, unstyled)}");
+    }
+
+    private static IEnumerable<string> AppXaml() => Directory.GetFiles(
+        Path.Combine(RepositoryRoot(), "src", "FloatingTools.App"), "*.xaml", SearchOption.AllDirectories)
+        .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+            && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal));
+
+    // Opening tags of an element (not property elements such as <ComboBox.ItemTemplate>).
+    private static IEnumerable<string> OpeningTags(string path, string element) =>
+        Regex.Matches(File.ReadAllText(path), $@"<{element}(?=[\s/>])[^>]*>", RegexOptions.Singleline)
+            .Select(match => $"{Path.GetFileName(path)}: {Regex.Replace(match.Value, @"\s+", " ")}");
+
     private static string[] FeatureXaml() => Directory.GetFiles(
         Path.Combine(RepositoryRoot(), "src", "FloatingTools.App", "Views"), "*.xaml",
         SearchOption.AllDirectories);

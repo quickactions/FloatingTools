@@ -1,13 +1,25 @@
 using System.Globalization;
 using System.Windows;
+using CommunityToolkit.Mvvm.ComponentModel;
 using FloatingTools.App.Services;
+using FloatingTools.App.Services.Selection;
 using FloatingTools.App.SharedUi.Direction;
 
 namespace FloatingTools.App.ViewModels;
 
 /// <summary>One saved conversation in Quick Chat's list (its title only; messages load when opened).</summary>
 public sealed class QuickChatConversationItemViewModel(QuickChatConversationSummary summary, bool isCurrent)
+    : ObservableObject, ISelectableItem
 {
+    private bool _isSelected;
+
+    /// <summary>Selected in the chats list (kept by id when the list is rebuilt).</summary>
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set => SetProperty(ref _isSelected, value);
+    }
+
     public Guid Id { get; } = summary?.Id ?? throw new ArgumentNullException(nameof(summary));
 
     public string Title { get; } = string.IsNullOrWhiteSpace(summary.Title) ? "New chat" : summary.Title;

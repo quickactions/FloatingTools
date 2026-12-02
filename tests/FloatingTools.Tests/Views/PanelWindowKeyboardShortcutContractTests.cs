@@ -9,28 +9,19 @@ public sealed class PanelWindowKeyboardShortcutContractTests
     private static readonly XNamespace Presentation =
         "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
 
+    /// <summary>
+    /// Ctrl+1…4 come from the shortcut registry through the panel's shortcut router (one route,
+    /// customizable, following the configured order); the window keeps no duplicate KeyBindings.
+    /// </summary>
     [Fact]
-    public void ToolSwitchKeyBindings_AreExactlyFourReusingSelectToolCommand()
+    public void ToolSwitchShortcuts_AreCtrl1To4FromTheRegistry_NotWindowKeyBindings()
     {
         var document = LoadView();
-        var keyBindings = document.Descendants(Presentation + "KeyBinding")
-            .Where(binding =>
-                (string?)binding.Attribute("Command") == "{Binding SelectToolCommand}")
-            .ToArray();
-
-        Assert.Equal(4, keyBindings.Length);
-        Assert.All(keyBindings, binding =>
-        {
-            Assert.Equal("Control", (string?)binding.Attribute("Modifiers"));
-            Assert.Equal(
-                "{Binding SelectToolCommand}",
-                (string?)binding.Attribute("Command"));
-        });
-
-        AssertBinding(keyBindings, "D1", "{x:Static models:ToolId.Translation}");
-        AssertBinding(keyBindings, "D2", "{x:Static models:ToolId.Notes}");
-        AssertBinding(keyBindings, "D3", "{x:Static models:ToolId.QuickChat}");
-        AssertBinding(keyBindings, "D4", "{x:Static models:ToolId.Calendar}");
+        Assert.DoesNotContain(document.Descendants(Presentation + "KeyBinding"), binding =>
+            (string?)binding.Attribute("Command") == "{Binding SelectToolCommand}");
+        Assert.DoesNotContain(document.Descendants(Presentation + "KeyBinding"), binding =>
+            (string?)binding.Attribute("Key") is "D1" or "D2" or "D3" or "D4");
+        ToolbarWindowKeyboardShortcutContractTests.AssertCtrlDigitsSelectTheDefaultOrder();
     }
 
     [Fact]

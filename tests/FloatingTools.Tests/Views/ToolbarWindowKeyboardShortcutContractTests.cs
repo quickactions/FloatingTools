@@ -1,4 +1,8 @@
+using System.Windows.Input;
 using System.Xml.Linq;
+using FloatingTools.App.Models;
+using FloatingTools.App.Services.Navigation;
+using FloatingTools.App.Services.Shortcuts;
 
 namespace FloatingTools.Tests.Views;
 
@@ -7,25 +11,15 @@ public sealed class ToolbarWindowKeyboardShortcutContractTests
     private static readonly XNamespace Presentation =
         "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
 
+    /// <summary>
+    /// Ctrl+1…4 now come from the shortcut registry (one route for the toolbar and the panel,
+    /// customizable, following the configured tool order), so no window keeps its own copy.
+    /// </summary>
     [Fact]
-    public void ToolSwitchKeyBindings_AreExactlyFourReusingSelectToolCommand()
+    public void ToolSwitchShortcuts_AreCtrl1To4FromTheRegistry_NotWindowKeyBindings()
     {
-        var document = LoadView();
-        var keyBindings = document.Descendants(Presentation + "KeyBinding").ToArray();
-
-        Assert.Equal(4, keyBindings.Length);
-        Assert.All(keyBindings, binding =>
-        {
-            Assert.Equal("Control", (string?)binding.Attribute("Modifiers"));
-            Assert.Equal(
-                "{Binding SelectToolCommand}",
-                (string?)binding.Attribute("Command"));
-        });
-
-        AssertBinding(keyBindings, "D1", "{x:Static models:ToolId.Translation}");
-        AssertBinding(keyBindings, "D2", "{x:Static models:ToolId.Notes}");
-        AssertBinding(keyBindings, "D3", "{x:Static models:ToolId.QuickChat}");
-        AssertBinding(keyBindings, "D4", "{x:Static models:ToolId.Calendar}");
+        Assert.Empty(LoadView().Descendants(Presentation + "KeyBinding"));
+        AssertCtrlDigitsSelectTheDefaultOrder();
     }
 
     [Fact]
@@ -38,12 +32,16 @@ public sealed class ToolbarWindowKeyboardShortcutContractTests
         Assert.Empty(document.Descendants(Presentation + "CommandBinding"));
     }
 
-    private static void AssertBinding(XElement[] keyBindings, string key, string parameter)
+    internal static void AssertCtrlDigitsSelectTheDefaultOrder()
     {
-        var binding = Assert.Single(
-            keyBindings,
-            element => (string?)element.Attribute("Key") == key);
-        Assert.Equal(parameter, (string?)binding.Attribute("CommandParameter"));
+        var registry = new ShortcutRegistry();
+        var expected = new[] { ToolId.Translation, ToolId.Notes, ToolId.QuickChat, ToolId.Calendar };
+        for (var position = 1; position <= 4; position++)
+        {
+            var key = (Key)((int)Key.D0 + position);
+            Assert.Equal(ShortcutIds.ToolAt(position), registry.ResolveApplication(new ShortcutGesture(key, ModifierKeys.Control)));
+            Assert.Equal(expected[position - 1], ToolOrder.Default[position - 1]);
+        }
     }
 
     private static XDocument LoadView() =>

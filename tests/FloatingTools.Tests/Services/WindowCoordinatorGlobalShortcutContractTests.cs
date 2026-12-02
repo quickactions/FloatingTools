@@ -18,19 +18,27 @@ public sealed class WindowCoordinatorGlobalShortcutContractTests
         var showToolbarBody = ExtractMethodBody(code, "public void ShowToolbar()");
         Assert.Contains("EnsureGlobalHotkeysRegistered();", showToolbarBody);
 
-        var registerBody = ExtractMethodBody(
+        var ensureBody = ExtractMethodBody(
             code, "private void EnsureGlobalHotkeysRegistered()");
-        Assert.Contains("if (_globalHotkeysRegistered)", registerBody);
-        Assert.Contains("ShowHideHotkeyId", registerBody);
-        Assert.Contains("ExtractTextHotkeyId", registerBody);
-        Assert.Contains("CaptureOnlyHotkeyId", registerBody);
-        Assert.Contains("Key.H", registerBody);
-        Assert.Contains("Key.T", registerBody);
-        Assert.Contains("Key.C", registerBody);
-        Assert.Contains("ModifierKeys.Control | ModifierKeys.Alt", registerBody);
-        Assert.Contains("ToggleApplicationVisibility", registerBody);
-        Assert.Contains("TriggerExtractTextFromScreen", registerBody);
-        Assert.Contains("TriggerCaptureAndTranslateFromScreen", registerBody);
+        Assert.Contains("if (_globalHotkeysRegistered)", ensureBody);
+        Assert.Contains("RegisterGlobalHotkeys(handle);", ensureBody);
+
+        // Each Windows hotkey id is tied to its registry entry and callback; the keys come from
+        // the shortcut registry, so a key changed in Settings is the key that is registered.
+        var table = code[code.IndexOf("GlobalHotkeys =>", StringComparison.Ordinal)..];
+        table = table[..table.IndexOf("];", StringComparison.Ordinal)];
+        Assert.Contains("(ShowHideHotkeyId, ShortcutIds.ToggleVisibility, ToggleApplicationVisibility)", table);
+        Assert.Contains("(ExtractTextHotkeyId, ShortcutIds.CaptureAndTranslate, TriggerCaptureAndTranslateFromScreen)", table);
+        Assert.Contains("(CaptureOnlyHotkeyId, ShortcutIds.CaptureText, TriggerExtractTextFromScreen)", table);
+        var registerBody = ExtractMethodBody(code, "private void RegisterGlobalHotkeys(IntPtr handle)");
+        Assert.Contains("registry.GesturesFor(shortcutId)", registerBody);
+        Assert.Contains("_globalHotkeyService.TryRegister(handle, id, gesture.Modifiers, gesture.Key, callback)", registerBody);
+
+        // The established default keys are unchanged.
+        var defaults = new FloatingTools.App.Services.Shortcuts.ShortcutRegistry();
+        Assert.Equal("Ctrl+Alt+H", defaults.DisplayText(FloatingTools.App.Services.Shortcuts.ShortcutIds.ToggleVisibility));
+        Assert.Equal("Ctrl+Alt+T", defaults.DisplayText(FloatingTools.App.Services.Shortcuts.ShortcutIds.CaptureAndTranslate));
+        Assert.Equal("Ctrl+Alt+C", defaults.DisplayText(FloatingTools.App.Services.Shortcuts.ShortcutIds.CaptureText));
     }
 
     [Fact]
@@ -123,12 +131,14 @@ public sealed class WindowCoordinatorGlobalShortcutContractTests
     public void RegistrationFailuresReportBothNewShortcuts()
     {
         var code = ReadWindowCoordinatorSource();
-        var body = ExtractMethodBody(
-            code, "private void UpdateGlobalShortcutsStatus(");
+        var register = ExtractMethodBody(code, "private void RegisterGlobalHotkeys(IntPtr handle)");
+        var status = ExtractMethodBody(code, "private void UpdateGlobalShortcutsStatus(");
 
-        Assert.Contains("Capture & Translate (Ctrl+Alt+T)", body);
-        Assert.Contains("Capture Text (Ctrl+Alt+C)", body);
-        Assert.Contains("Show/Hide (Ctrl+Alt+H)", body);
+        // Every shortcut that fails is named with its current key; the others keep working.
+        Assert.Contains("unavailable.Add($\"{ShortcutCatalog.Find(shortcutId)?.NameEn} ({gesture})\")", register);
+        Assert.Contains("UpdateGlobalShortcutsStatus(unavailable);", register);
+        Assert.Contains("string.Join(\" and \", unavailable)", status);
+        Assert.Contains("already in use by another app", status);
     }
 
     [Fact]

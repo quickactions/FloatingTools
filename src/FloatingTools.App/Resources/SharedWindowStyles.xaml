@@ -240,4 +240,24 @@
             </Grid>
         </Viewbox>
     </DataTemplate>
+
+    <!-- A tool's icon chosen from a bound ToolId (DataContext.Tool), so lists of tools share one mapping. -->
+    <Style x:Key="ToolIconContentStyle" TargetType="{x:Type ContentControl}">
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding Tool}" Value="Translation">
+                <Setter Property="ContentTemplate" Value="{StaticResource TranslationIconTemplate}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Tool}" Value="Notes">
+                <Setter Property="ContentTemplate" Value="{StaticResource NotesIconTemplate}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Tool}" Value="QuickChat">
+                <Setter Property="ContentTemplate" Value="{StaticResource QuickChatIconTemplate}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Tool}" Value="Calendar">
+                <Setter Property="ContentTemplate" Value="{StaticResource CalendarIconTemplate}" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
 </ResourceDictionary>

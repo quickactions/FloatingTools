@@ -44,7 +44,7 @@ public sealed class QuickChatDeleteButtonTests : IDisposable
                 Assert.Same(style, button.Style);
                 Assert.Equal((double)view.FindResource("FloatingToolsSizeRowActionButton"), button.ActualWidth);
                 Assert.Equal(button.ActualWidth, button.ActualHeight);
-                Assert.Equal("Delete this chat…", button.ToolTip);
+                Assert.Equal("Delete this chat (Ctrl+Z restores it)", button.ToolTip);
                 Assert.True(button.Focusable);
 
                 var glyph = Assert.Single(Descendants<Glyph>(button));

@@ -165,21 +165,116 @@ public sealed partial class NoteCollectionViewModel : ObservableObject
         RenameText = string.Empty;
     }
 
+    /// <summary>Deletes a note for good (no undo): removed, saved, and its files deleted when nothing else uses them.</summary>
     public async Task DeleteNoteAsync(NoteDocument? note)
     {
-        if (note is null || note.IsTemporary) return;
-        var assets = _getAssetNames(note).Concat(_discardUndoHistory(note.Id)).ToArray();
-        var deletingActive = ReferenceEquals(note, _activeNote());
-        RemoveFromSavedNotes(note);
+        var removed = await RemoveNotesAsync([note]);
+        if (removed.Count == 0) return;
+        await FinishRemovedNotesAsync(removed.Select(item => item.Note));
+    }
+
+    /// <summary>
+    /// Makes removed notes' deletion final: their document undo history is dropped and their
+    /// files are deleted when no note, undo step or retained deleted note still uses them.
+    /// </summary>
+    public Task FinishRemovedNotesAsync(IEnumerable<NoteDocument> notes)
+    {
+        var assets = notes.SelectMany(note => _getAssetNames(note).Concat(_discardUndoHistory(note.Id))).ToArray();
+        return _deleteUnreferencedAssets(assets);
+    }
+
+    /// <summary>
+    /// Takes saved notes out of the list as one step and saves (temporary notes are not
+    /// deleted this way). When the open note is among them, the most recently modified
+    /// remaining note opens (a new empty note when none remains). Nothing is deleted from disk
+    /// but the notes' place in the saved list: their files stay until the deletion is final.
+    /// When the save fails, everything is put back and the exception is rethrown.
+    /// </summary>
+    /// <returns>The removed notes with their positions in the list, in list order.</returns>
+    public async Task<IReadOnlyList<RemovedNote>> RemoveNotesAsync(IEnumerable<NoteDocument?> notes)
+    {
+        var targets = notes.OfType<NoteDocument>()
+            .Where(note => !note.IsTemporary && Notes.Contains(note))
+            .Distinct()
+            .ToList();
+        if (targets.Count == 0) return [];
+
+        var removed = targets.Select(note => new RemovedNote(note, Notes.IndexOf(note)))
+            .OrderBy(item => item.Index)
+            .ToList();
+        var previousActive = _activeNote();
+        var deletingActive = previousActive is not null && targets.Contains(previousActive);
+        for (var index = removed.Count - 1; index >= 0; index--) RemoveFromSavedNotes(removed[index].Note);
+        NoteDocument? created = null;
         if (deletingActive)
         {
             var next = Notes.OrderByDescending(item => item.UpdatedAt).FirstOrDefault();
-            if (next is null) { next = CreateNote(false); EnsureSavedMembership(next); }
+            if (next is null) { next = created = CreateNote(false); EnsureSavedMembership(next); }
             _setActive(next);
         }
+
         OnPropertyChanged(nameof(FilteredNotes));
-        await _saveSnapshot();
-        await _deleteUnreferencedAssets(assets);
+        try
+        {
+            await _saveSnapshot();
+        }
+        catch
+        {
+            if (created is not null) RemoveFromSavedNotes(created);
+            InsertAtPositions(removed);
+            if (deletingActive) _setActive(previousActive!);
+            OnPropertyChanged(nameof(FilteredNotes));
+            throw;
+        }
+
+        return removed;
+    }
+
+    /// <summary>
+    /// Puts removed notes back at their positions and saves; <paramref name="activate"/> (one of
+    /// them) opens again. When the save fails, the notes are taken out again, the note that was
+    /// open stays open, and the exception is rethrown: a restore is reported only once saved.
+    /// </summary>
+    public async Task RestoreNotesAsync(IReadOnlyList<RemovedNote> removed, NoteDocument? activate)
+    {
+        if (removed.Count == 0) return;
+        var previousActive = _activeNote();
+        var activating = activate is not null && removed.Any(item => ReferenceEquals(item.Note, activate))
+            && !ReferenceEquals(activate, previousActive);
+        // The note open now is left the usual way first (an empty note made by the deletion goes).
+        if (activating && previousActive is not null) await _resolveCurrentForLeaving(previousActive);
+        InsertAtPositions(removed);
+        if (activating) _setActive(activate!);
+        OnPropertyChanged(nameof(FilteredNotes));
+        try
+        {
+            await _saveSnapshot();
+        }
+        catch
+        {
+            foreach (var item in removed) RemoveFromSavedNotes(item.Note);
+            if (activating)
+            {
+                var fallback = previousActive is not null && (previousActive.IsTemporary || Notes.Contains(previousActive))
+                    ? previousActive
+                    : Notes.OrderByDescending(item => item.UpdatedAt).FirstOrDefault();
+                if (fallback is null) { fallback = CreateNote(false); EnsureSavedMembership(fallback); }
+                _setActive(fallback);
+            }
+
+            OnPropertyChanged(nameof(FilteredNotes));
+            throw;
+        }
+    }
+
+    private void InsertAtPositions(IReadOnlyList<RemovedNote> removed)
+    {
+        foreach (var item in removed.OrderBy(item => item.Index))
+        {
+            if (Notes.Contains(item.Note)) continue;
+            Notes.Insert(Math.Clamp(item.Index, 0, Notes.Count), item.Note);
+            _subscribe(item.Note);
+        }
     }
 
     public void EnsureSavedMembership(NoteDocument note)
@@ -249,3 +344,6 @@ public sealed partial class NoteCollectionViewModel : ObservableObject
         return note;
     }
 }
+
+/// <summary>A note taken out of the saved list, with the position it had there.</summary>
+public sealed record RemovedNote(NoteDocument Note, int Index);

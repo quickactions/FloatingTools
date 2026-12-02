@@ -66,7 +66,11 @@ public sealed class WindowChromeSharedStyleContractTests
             (string?)button.Attribute(X + "Name") == "PanelSizeButton");
         var toggleStyle = FindStyle(document, "PanelSizeToggleButtonStyle");
 
-        Assert.Equal(Enum.GetValues<ToolId>().Length + 3, buttons.Length);
+        // Tools, size, close and settings, plus Previous/Next tool and the undo notice's Undo.
+        Assert.Equal(Enum.GetValues<ToolId>().Length + 6, buttons.Length);
+        foreach (var name in new[] { "PreviousToolButton", "NextToolButton", "UndoNoticeUndoButton" })
+            Assert.Equal("{StaticResource FloatingToolsSharedChromeButtonStyle}",
+                (string?)buttons.Single(button => (string?)button.Attribute(X + "Name") == name).Attribute("Style"));
         Assert.Empty(document.Descendants(Presentation + "ContextMenu"));
         Assert.Empty(sizeButton.Descendants(Presentation + "Button"));
         Assert.Empty(sizeButton.Descendants(Presentation + "ToggleButton"));

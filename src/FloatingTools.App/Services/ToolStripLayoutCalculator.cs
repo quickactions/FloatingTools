@@ -25,10 +25,12 @@ internal static class ToolStripLayoutCalculator
         DockSide dockSide,
         TopOpeningDirection opening,
         bool expanded,
-        int toolCount)
+        int toolCount,
+        IReadOnlyList<ToolId>? order = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(toolCount);
-        var tools = Enum.GetValues<ToolId>().Take(toolCount).ToArray();
+        // The strip shows the tools in the user's order (Settings), first next to the main tile.
+        var tools = (order ?? Navigation.ToolOrder.Default).Take(toolCount).ToArray();
         var extension = expanded ? toolCount * TileSize : 0;
 
         if (dockSide == DockSide.Top)

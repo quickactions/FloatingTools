@@ -13,6 +13,20 @@ public sealed class AppSettings
 
     public ToolId LastUsedTool { get; set; } = ToolId.Translation;
 
+    /// <summary>
+    /// The user's tool order, as tool names (null: the default order). Names a build does not
+    /// know are kept so a newer build's tools stay where the user put them.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? ToolOrder { get; set; }
+
+    /// <summary>
+    /// Customized shortcuts: shortcut id → gesture text ("Alt+PageDown"), or "" when the user
+    /// turned the shortcut off. Shortcuts at their default are not stored.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? Shortcuts { get; set; }
+
     public PanelSizePreset ActiveToolPanelSize { get; set; } = PanelSizePreset.Standard;
 
     public double? StandardPanelZoomPercentage { get; set; }

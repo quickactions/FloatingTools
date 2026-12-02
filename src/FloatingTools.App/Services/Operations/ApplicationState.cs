@@ -53,4 +53,10 @@ public sealed record ApplicationOperations(
 
     /// <summary>Shows a tool's panel.</summary>
     public Func<ToolId, OperationResult<bool>>? OpenTool { get; init; }
+
+    /// <summary>Moving between tools and their order.</summary>
+    public NavigationOperations? Navigation { get; init; }
+
+    /// <summary>Approved item deletion and the item history (undo, redo).</summary>
+    public ItemOperations? Items { get; init; }
 }

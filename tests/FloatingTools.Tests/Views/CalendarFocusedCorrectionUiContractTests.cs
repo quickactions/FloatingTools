@@ -110,18 +110,23 @@ public sealed class CalendarFocusedCorrectionUiContractTests
         Assert.Contains(document.Descendants(Presentation + "TextBlock"),
             text => (string?)text.Attribute("Text") == "{Binding EventsHeading}");
         Assert.Equal("Transparent", (string?)eventRow.Attribute("Background"));
-        Assert.Equal("2", (string?)eventSurface.Attribute("Grid.ColumnSpan"));
+        Assert.Equal("3", (string?)eventSurface.Attribute("Grid.ColumnSpan")); // under the text, ⋯ and the X
         Assert.Equal("False", (string?)eventSurface.Attribute("IsHitTestVisible"));
         Assert.Contains("Value=\"Transparent\"", eventSurface.ToString());
         Assert.Contains("FloatingToolsBrushSurfaceSubtleHover", eventSurface.ToString());
-        var action = eventRow.Descendants(Presentation + "Button").Single();
+        var action = eventRow.Descendants(Presentation + "Button")
+            .Single(button => (string?)button.Attribute(X + "Name") is null);
         var actionStyle = document.Descendants(Presentation + "Style")
             .Single(style => (string?)style.Attribute(X + "Key") == "CalendarEventActionsButtonStyle");
         Assert.Equal("1", (string?)action.Attribute("Grid.Column"));
         Assert.Contains("IsMouseOver, ElementName=EventRow", actionStyle.ToString());
         Assert.Contains("Property=\"IsHitTestVisible\" Value=\"True\"", actionStyle.ToString());
-        Assert.Equal("28", (string?)eventRow.Descendants(Presentation + "ColumnDefinition")
-            .Last().Attribute("Width"));
+        Assert.Equal(new[] { "*", "28", "28" }, eventRow.Descendants(Presentation + "ColumnDefinition")
+            .Select(column => (string)column.Attribute("Width")!).ToArray()); // ⋯ keeps its width
+        var delete = eventRow.Descendants(Presentation + "Button")
+            .Single(button => (string?)button.Attribute(X + "Name") == "DeleteEventButton");
+        Assert.Equal("2", (string?)delete.Attribute("Grid.Column"));
+        Assert.Equal("{StaticResource FloatingToolsSharedRevealRemoveItemButtonStyle}", (string?)delete.Attribute("Style"));
     }
 
     [Fact]
