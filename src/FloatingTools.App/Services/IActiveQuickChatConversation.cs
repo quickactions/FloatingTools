@@ -16,6 +16,18 @@ public interface IActiveQuickChatConversation
 
     bool IsInitialized { get; }
 
+    /// <summary>The open conversation's identifier (Guid.Empty without a conversation library).</summary>
+    Guid CurrentConversationId => Guid.Empty;
+
+    /// <summary>Saved conversations, most recent first (empty without a conversation library).</summary>
+    IReadOnlyList<QuickChatConversationSummary> Conversations => [];
+
+    /// <summary>The open conversation's unsent composer text, as last saved.</summary>
+    string? CurrentDraft => null;
+
+    /// <summary>True when conversations are kept side by side (New chat keeps the old one).</summary>
+    bool SupportsMultipleConversations => false;
+
     Task InitializeAsync(CancellationToken cancellationToken = default);
 
     Task SendAsync(
@@ -26,6 +38,22 @@ public interface IActiveQuickChatConversation
     Task RetryAsync(
         Guid assistantMessageId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>A new reply in place of the last one (completed, stopped or failed). The previous reply is replaced.</summary>
+    Task RegenerateAsync(
+        Guid assistantMessageId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromException(new NotSupportedException());
+
+    /// <summary>
+    /// Changes a sent question and asks again: every message after it is removed (they answered
+    /// the old wording), then a new reply is generated.
+    /// </summary>
+    Task EditAndResendAsync(
+        Guid userMessageId,
+        string text,
+        CancellationToken cancellationToken = default) =>
+        Task.FromException(new NotSupportedException());
 
     Task StopAsync(CancellationToken cancellationToken = default);
 
@@ -49,6 +77,18 @@ public interface IActiveQuickChatConversation
         Task.FromException(new NotSupportedException());
 
     Task NewChatAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>Opens another saved conversation; a reply still streaming is stopped and kept as it is.</summary>
+    Task SwitchToAsync(Guid conversationId, CancellationToken cancellationToken = default) =>
+        Task.FromException(new NotSupportedException());
+
+    /// <summary>Deletes a saved conversation and its images.</summary>
+    Task DeleteConversationAsync(Guid conversationId, CancellationToken cancellationToken = default) =>
+        Task.FromException(new NotSupportedException());
+
+    /// <summary>Remembers the open conversation's unsent composer text.</summary>
+    Task SaveDraftAsync(string? draft, CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
 
     Task PrepareForExitAsync(CancellationToken cancellationToken = default);
 }

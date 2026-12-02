@@ -1,7 +1,8 @@
+using System.Net;
 using System.Xml.Linq;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
-using FloatingTools.App.Services.OpenAI;
+using FloatingTools.App.Services.Ai;
 using FloatingTools.App.ViewModels;
 
 namespace FloatingTools.Tests.Views;
@@ -21,42 +22,47 @@ public sealed class SettingsChromeContractTests
         "http://schemas.microsoft.com/winfx/2006/xaml";
 
     [Fact]
-    public void ConnectionStatus_SitsUnderTheApiKeyActionsAndAboveTheModelPicker()
+    public void ConnectionStatus_SitsUnderItsProvidersKeyActionsAndAboveTheDefaultModel()
     {
-        var document = XDocument.Load(FindSourcePath("Views", "ApplicationSettingsView.xaml"));
+        var document = XDocument.Load(FindSourcePath("Views", "AiSettingsView.xaml"));
         var ordered = document.Descendants().ToList();
 
         var status = ordered.Single(element =>
-            (string?)element.Attribute(X + "Name") == "ApplicationConnectionStatusText");
-        // The view has a "Test connection" button per credential scope; the one
-        // that matters here is the application-scope button preceding the status.
+            (string?)element.Attribute(X + "Name") == "ProviderConnectionStatusText");
+        // Each provider row has its own Test button; the verdict follows it, inside the row.
         var testButton = ordered.Last(element =>
-            (string?)element.Attribute("Content") == "Test connection"
+            (string?)element.Attribute("Content") == "Test"
             && ordered.IndexOf(element) < ordered.IndexOf(status));
+        var providerLabel = ordered.Single(element =>
+            (string?)element.Attribute("Text") == "Default provider");
         var modelLabel = ordered.Single(element =>
-            (string?)element.Attribute("Text") == "Default Model");
+            (string?)element.Attribute("Text") == "Default model");
 
         var statusIndex = ordered.IndexOf(status);
         Assert.True(
             ordered.IndexOf(testButton) < statusIndex,
             "The verdict must follow the API-key action row it belongs to.");
         Assert.True(
-            statusIndex < ordered.IndexOf(modelLabel),
-            "The verdict must not appear under the Default Model picker.");
+            statusIndex < ordered.IndexOf(providerLabel) && statusIndex < ordered.IndexOf(modelLabel),
+            "The verdict must not appear under the default provider or model pickers.");
+        Assert.Contains(status.Ancestors(Presentation + "DataTemplate"), _ => true);
     }
 
     [Fact]
     public void ConnectionStatus_UsesSemanticStatusTokensNotHardcodedColors()
     {
-        var document = XDocument.Load(FindSourcePath("Views", "ApplicationSettingsView.xaml"));
+        var document = XDocument.Load(FindSourcePath("Views", "AiSettingsView.xaml"));
         var status = document.Descendants().Single(element =>
-            (string?)element.Attribute(X + "Name") == "ApplicationConnectionStatusText");
+            (string?)element.Attribute(X + "Name") == "ProviderConnectionStatusText");
         var markup = status.ToString();
+        var baseStyle = document.Descendants(Presentation + "Style").Single(element =>
+            (string?)element.Attribute(X + "Key") == "AiSettingsNoteStyle").ToString();
 
-        Assert.Contains("FloatingToolsBrushForegroundMuted", markup);
+        Assert.Contains("AiSettingsStatusStyle", markup);
+        Assert.Contains("FloatingToolsBrushForegroundMuted", baseStyle);
+        Assert.Contains("TextWrapping\" Value=\"Wrap", baseStyle);
         Assert.Contains("FloatingToolsBrushStatusSuccess", markup);
         Assert.Contains("FloatingToolsBrushStatusError", markup);
-        Assert.Equal("Wrap", (string?)status.Attribute("TextWrapping"));
         Assert.DoesNotContain("#FF", markup);
     }
 
@@ -94,35 +100,24 @@ public sealed class SettingsChromeContractTests
     [Fact]
     public async Task ConnectionVerdict_TracksSuccessFailureAndIsClearedWithTheMessage()
     {
-        var tester = new ScriptedConnectionTester();
-        var viewModel = CreateSettingsViewModel(tester);
+        var status = HttpStatusCode.Unauthorized;
+        using var ai = TestAi.OpenAi((_, _) => Task.FromResult(TestAi.Json(status, "{}")));
+        var settings = new AiSettingsViewModel(ai.Settings, new NoOpAppSettingsStore(), ai.Routing, ai.Client, new ImmediateDispatcher());
+        var row = settings.Providers[0];
+        Assert.Null(row.StatusSucceeded);
 
-        Assert.Null(viewModel.ApplicationConnectionSucceeded);
+        await row.TestCommand.ExecuteAsync(null);
+        Assert.Equal("The OpenAI API key is invalid or is not authorized.", row.StatusMessage);
+        Assert.False(row.StatusSucceeded);
 
-        tester.Next = new ConnectionTestResult(false, "Invalid API key.");
-        await viewModel.TestApplicationConnectionCommand.ExecuteAsync(null);
-        Assert.Equal("Invalid API key.", viewModel.ApplicationConnectionStatusMessage);
-        Assert.False(viewModel.ApplicationConnectionSucceeded);
-
-        tester.Next = new ConnectionTestResult(true, "Connection verified.");
-        await viewModel.TestApplicationConnectionCommand.ExecuteAsync(null);
-        Assert.True(viewModel.ApplicationConnectionSucceeded);
+        status = HttpStatusCode.OK;
+        await row.TestCommand.ExecuteAsync(null);
+        Assert.True(row.StatusSucceeded);
 
         // Clearing the message must drop the verdict so no stale colour remains.
-        viewModel.ApplicationConnectionStatusMessage = null;
-        Assert.Null(viewModel.ApplicationConnectionSucceeded);
+        row.StatusMessage = null;
+        Assert.Null(row.StatusSucceeded);
     }
-
-    private static SettingsViewModel CreateSettingsViewModel(
-        IOpenAiConnectionTester tester) =>
-        new(
-            new AppSettings(),
-            new NoOpAppSettingsStore(),
-            new EmptyApiKeyStore(),
-            new TestOpenAiConfigurationProvider(),
-            tester,
-            _ => { },
-            applicationConnectionTester: tester);
 
     private static string FindSourcePath(params string[] parts)
     {
@@ -141,14 +136,6 @@ public sealed class SettingsChromeContractTests
         throw new FileNotFoundException("Could not locate the FloatingTools solution.");
     }
 
-    private sealed class ScriptedConnectionTester : IOpenAiConnectionTester
-    {
-        public ConnectionTestResult Next { get; set; } = new(false, "not configured");
-
-        public Task<ConnectionTestResult> TestAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(Next);
-    }
-
     private sealed class NoOpAppSettingsStore : IAppSettingsStore
     {
         public AppSettings Load() => new();
@@ -156,18 +143,10 @@ public sealed class SettingsChromeContractTests
         public bool Save(AppSettings settings) => true;
     }
 
-    private sealed class EmptyApiKeyStore : ISecureApiKeyStore
+    private sealed class ImmediateDispatcher : IUiDispatcher
     {
-        public bool HasKey => false;
+        public bool CheckAccess() => true;
 
-        public string? Load() => null;
-
-        public void Save(string apiKey)
-        {
-        }
-
-        public void Remove()
-        {
-        }
+        public void Invoke(Action action) => action();
     }
 }

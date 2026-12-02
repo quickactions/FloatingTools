@@ -38,6 +38,11 @@ public partial class TranslationEntryViewModel
         }
     }
 
+    /// <summary>"Add to Notes": the note opened last or a new note, holding <see cref="NotesTransferText"/> as plain text.</summary>
+    public INotesDestinationSource NotesDestination => field ??= new NotesDestinationSource(
+        _toolHandoff, () => NotesTransferText, NotesContentKind.PlainText,
+        result => _setErrorMessage(result.Succeeded ? null : result.Message));
+
     [RelayCommand(AllowConcurrentExecutions = false)]
     private async Task AddToNotesAsync()
     {

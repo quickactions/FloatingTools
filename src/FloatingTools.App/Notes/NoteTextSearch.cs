@@ -21,12 +21,23 @@ public static class NoteTextSearch
     // What an inline formula is while searching: one character no query contains.
     private const char FormulaPlaceholder = '￼';
 
+    /// <summary>The text a note holds, in reading order: its text blocks, and each table's cells row by row.</summary>
+    public static IEnumerable<TextNoteBlock> TextBlocks(IEnumerable<NoteBlock> blocks)
+    {
+        foreach (var block in blocks)
+        {
+            if (block is TextNoteBlock text) yield return text;
+            else if (block is TableNoteBlock table)
+                foreach (var cell in table.Cells) yield return cell;
+        }
+    }
+
     public static IReadOnlyList<NoteTextMatch> Find(IEnumerable<NoteBlock> blocks, string? query)
     {
         var needle = PdfTextSearch.Fold(query ?? string.Empty).Text.Trim();
         var matches = new List<NoteTextMatch>();
         if (needle.Length == 0 || needle.Contains(FormulaPlaceholder)) return matches;
-        foreach (var block in blocks.OfType<TextNoteBlock>())
+        foreach (var block in TextBlocks(blocks))
         {
             if (block.Text.Length == 0) continue;
             var (prose, saved) = Searchable(block);

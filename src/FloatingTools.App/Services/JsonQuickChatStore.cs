@@ -154,6 +154,11 @@ public sealed class JsonQuickChatStore : IQuickChatStore
             Status = status,
             ErrorMessage = status == QuickChatMessageStatus.Error
                 ? message.ErrorMessage
+                : null,
+            Provider = message.Role == QuickChatMessageRole.Assistant ? message.Provider : null,
+            Model = message.Role == QuickChatMessageRole.Assistant ? message.Model : null,
+            OmittedMessages = message.Role == QuickChatMessageRole.Assistant && message.OmittedMessages > 0
+                ? message.OmittedMessages
                 : null
         };
     }

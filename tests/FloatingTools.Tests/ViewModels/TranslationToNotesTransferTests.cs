@@ -105,7 +105,6 @@ public sealed class TranslationToNotesTransferTests
             savedWords,
             new NullSavedWordsExportService(),
             frequentWords,
-            new TestOpenAiConfigurationProvider(),
             appSettings: settings,
             languagePreferences: new LanguagePreferencesService(settings),
             toolHandoff: handoff);

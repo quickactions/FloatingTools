@@ -10,7 +10,6 @@ using FloatingTools.App.Platform.Windows;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services.Ai;
 using FloatingTools.App.Services;
-using FloatingTools.App.Services.OpenAI;
 using FloatingTools.App.Services.Languages;
 using FloatingTools.App.Services.Operations;
 using FloatingTools.App.Services.Pdf.Pdfium;
@@ -21,8 +20,7 @@ namespace FloatingTools.App;
 
 public partial class App : Application
 {
-    private HttpClient? _translationHttpClient;
-    private HttpClient? _quickChatHttpClient;
+    private AiClient? _aiClient;
     private ILocalOcrService? _localOcrService;
     private PdfiumEngine? _pdfEngine;
     private JsonNotesReaderStateStore? _notesReaderState;
@@ -37,17 +35,6 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        _translationHttpClient = new HttpClient
-        {
-            BaseAddress = new Uri("https://api.openai.com/v1/"),
-            // Captured text may be a few paragraphs (400 words); as long as a Notes AI request.
-            Timeout = OpenAiNoteAiService.DefaultTimeout
-        };
-        _quickChatHttpClient = new HttpClient
-        {
-            BaseAddress = new Uri("https://api.openai.com/v1/"),
-            Timeout = TimeSpan.FromMinutes(5)
-        };
         var settingsPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "FloatingTools",
@@ -73,38 +60,20 @@ public partial class App : Application
         var credentialDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "FloatingTools");
-        IAiCredentialStoreProvider aiCredentialStores = new CachingAiCredentialStoreProvider(
-            new WindowsDpapiAiCredentialStoreProvider(credentialDirectory));
-        var aiConfigurationResolver = new AiConfigurationResolver(
-            settings,
-            aiCredentialStores);
-        var secureApiKeyStore = aiCredentialStores.GetStore(
-            AiCredentialScope.Application);
-        var translationCredentialStore = aiCredentialStores.GetStore(
-            AiCredentialScope.Translation);
-        var quickChatCredentialStore = aiCredentialStores.GetStore(
-            AiCredentialScope.QuickChat);
-        var applicationOpenAiConfigurationProvider =
-            new ApplicationOpenAiConfigurationProvider(
-                settings,
-                secureApiKeyStore);
-        var openAiConfigurationProvider = new AiOpenAiConfigurationProvider(
-            aiConfigurationResolver);
-        var quickChatConfigurationProvider = new AiOpenAiConfigurationProvider(
-            aiConfigurationResolver,
-            AiToolId.QuickChat);
-        ITranslationService translationService = new OpenAiTranslationService(
-            _translationHttpClient,
-            openAiConfigurationProvider);
-        var applicationConnectionTester = new OpenAiConnectionTester(
-            _translationHttpClient,
-            applicationOpenAiConfigurationProvider);
-        var translationConnectionTester = new OpenAiConnectionTester(
-            _translationHttpClient,
-            openAiConfigurationProvider);
-        var quickChatConnectionTester = new OpenAiConnectionTester(
-            _quickChatHttpClient,
-            quickChatConfigurationProvider);
+        // The shared AI platform: one DPAPI key per provider, routing from settings, one client.
+        var aiCredentials = new AiCredentialVault(credentialDirectory);
+        // Earlier versions could keep a Translation or Quick Chat key of their own; when the
+        // application has no OpenAI key yet, that key becomes it (the old files stay untouched).
+        aiCredentials.PromoteLegacyOpenAiKey(
+            new WindowsDpapiApiKeyStore(Path.Combine(credentialDirectory, AiCredentialVault.LegacyTranslationFileName)),
+            new WindowsDpapiApiKeyStore(Path.Combine(credentialDirectory, AiCredentialVault.LegacyQuickChatFileName)));
+        var aiRouting = new AiRouting(settings);
+        var aiModels = new AiModelCatalog(Path.Combine(credentialDirectory, "ai-models.json"));
+        _aiClient = AiClient.Create(aiRouting, aiCredentials, aiModels);
+        var aiClient = _aiClient;
+        var aiSettings = new AiSettingsViewModel(settings, settingsService, aiRouting, aiClient, new SynchronizationContextUiDispatcher());
+        AiRouteChoiceViewModel RouteChoice(AiPurpose purpose) => aiSettings.RouteFor(purpose);
+        ITranslationService translationService = new AiTranslationService(aiClient);
         var placementService = new WindowPlacementService(
             settings, new ApplicationLanguageResolver());
         if (settings.WindowPlacement is { } savedPlacement)
@@ -151,12 +120,12 @@ public partial class App : Application
             "notes-assets");
         // N9: one Notes asset store for every file a note owns (images, captures, documents).
         var notesAssets = new NotesAssetStore(notesAssetsPath);
-        // Notes AI: the assistant of selected text. It uses the provider, key and model configured
-        // for Quick Chat (the app's general assistant), and hands long answers to Quick Chat.
+        // Notes AI: the assistant of selected text. Its actions use the Notes editing, Formula and
+        // Other routes (Settings → AI), and long answers are handed to Quick Chat.
         Func<string, string, string, Task<bool>>? openInQuickChat = null;
         var applicationLanguageResolver = new ApplicationLanguageResolver();
         var notesAi = new NoteAiAssistant(
-            new OpenAiNoteAiService(_quickChatHttpClient, quickChatConfigurationProvider),
+            new AiNoteService(aiClient),
             openInQuickChat: (question, selectedText, answer) =>
                 openInQuickChat?.Invoke(question, selectedText, answer) ?? Task.FromResult(false),
             language: applicationLanguageResolver.Resolve(settings.ApplicationLanguage),
@@ -184,32 +153,19 @@ public partial class App : Application
         var quickChatImageStore = new LocalQuickChatImageStore();
         var quickChatAttachmentContentCache = new QuickChatAttachmentContentCache();
         var activeQuickChatConversation = new ActiveQuickChatConversation(
-            new JsonQuickChatStore(),
-            new OpenAiQuickChatService(
-                _quickChatHttpClient,
-                quickChatConfigurationProvider,
-                new QuickChatOpenAiRequestBuilder(
+            new JsonQuickChatLibrary(),
+            new QuickChatAiService(
+                aiClient,
+                new QuickChatRequestBuilder(
                     quickChatImageStore,
                     quickChatAttachmentContentCache)),
             quickChatImageStore,
             attachmentContentCache: quickChatAttachmentContentCache);
-        var quickChatSettingsViewModel = new QuickChatSettingsViewModel(
-            settings,
-            settingsService,
-            quickChatCredentialStore,
-            quickChatConfigurationProvider,
-            quickChatConnectionTester);
-        var quickChatViewModel = new QuickChatViewModel(
-            activeQuickChatConversation,
-            quickChatImageStore,
-            new WindowsClipboardService(),
-            new WindowsClipboardImageProvider(),
-            new SynchronizationContextUiDispatcher(),
-            quickChatSettingsViewModel,
-            quickChatConfigurationProvider);
+        var quickChatSettingsViewModel = new QuickChatSettingsViewModel(RouteChoice(AiPurpose.QuickChat));
         // Text from one tool to another: a new note, a Quick Chat draft, the Translation composer.
         FloatingToolbarViewModel? toolbarForHandoff = null;
         TranslationToolViewModel? translationForHandoff = null;
+        QuickChatViewModel? quickChatForHandoff = null;
         var toolHandoff = new ApplicationToolHandoff(
             addToNotes: async (text, cancellationToken) =>
             {
@@ -219,11 +175,13 @@ public partial class App : Application
             },
             prepareQuickChatDraft: text =>
             {
+                if (quickChatForHandoff is not { } quickChat)
+                    return OperationResult<bool>.Failure(OperationStatus.Unavailable, "Quick Chat is not available.");
                 // A draft only: an unsent draft is kept and the text added below it; nothing is sent.
-                quickChatViewModel.DraftText = string.IsNullOrWhiteSpace(quickChatViewModel.DraftText)
+                quickChat.DraftText = string.IsNullOrWhiteSpace(quickChat.DraftText)
                     ? text
-                    : quickChatViewModel.DraftText.TrimEnd() + "\n\n" + text;
-                quickChatViewModel.BackToChatCommand.Execute(null);
+                    : quickChat.DraftText.TrimEnd() + "\n\n" + text;
+                quickChat.BackToChatCommand.Execute(null);
                 toolbarForHandoff?.SelectToolCommand.Execute(ToolId.QuickChat);
                 return OperationResult<bool>.Success(true);
             },
@@ -233,7 +191,32 @@ public partial class App : Application
                     ?? OperationResult<bool>.Failure(OperationStatus.Unavailable, "Translation is not available.");
                 if (received.Succeeded) toolbarForHandoff?.SelectToolCommand.Execute(ToolId.Translation);
                 return received;
-            });
+            },
+            addMarkdownToNotes: async (markdown, cancellationToken) =>
+            {
+                // A Quick Chat answer as a new note, read by the Markdown importer; nothing existing changes.
+                var added = await notesToolViewModel.AddMarkdownNoteAsync(markdown, cancellationToken);
+                if (added.Succeeded) toolbarForHandoff?.SelectToolCommand.Execute(ToolId.Notes);
+                return added;
+            },
+            appendToNote: async (text, kind, noteId, cancellationToken) =>
+            {
+                // The end of the note the user chose; nothing in it is replaced, one Undo takes it back.
+                var added = await notesToolViewModel.AddToNotesAsync(text, kind, noteId, cancellationToken);
+                if (added.Succeeded) toolbarForHandoff?.SelectToolCommand.Execute(ToolId.Notes);
+                return added;
+            },
+            lastOpenedNote: () => notesToolViewModel.LastOpenedNoteTarget);
+        var quickChatViewModel = new QuickChatViewModel(
+            activeQuickChatConversation,
+            quickChatImageStore,
+            new WindowsClipboardService(),
+            new WindowsClipboardImageProvider(),
+            new SynchronizationContextUiDispatcher(),
+            quickChatSettingsViewModel,
+            configurationProblem: () => aiClient.CheckReady(aiClient.Resolve(AiPurpose.QuickChat))?.Message,
+            toolHandoff: toolHandoff);
+        quickChatForHandoff = quickChatViewModel;
         var translationToolViewModel = new TranslationToolViewModel(
             translationService,
             translationHistoryStore,
@@ -241,17 +224,13 @@ public partial class App : Application
             savedWordsService,
             new WindowsSavedWordsExportService(),
             frequentWordsService,
-            openAiConfigurationProvider,
             settings,
             settingsService,
-            secureApiKeyStore,
-            translationConnectionTester,
             screenTextCaptureService,
-            translationCredentialStore,
-            applicationOpenAiConfigurationProvider,
-            applicationConnectionTester,
             languagePreferences,
-            toolHandoff);
+            toolHandoff,
+            aiSettings,
+            RouteChoice(AiPurpose.Translation));
         translationForHandoff = translationToolViewModel;
         await translationToolViewModel.LoadHistoryAsync();
 #if DEBUG
@@ -333,7 +312,25 @@ public partial class App : Application
                 () => translationToolViewModel.IsCapturingText,
                 () => translationToolViewModel.IsTranslating,
                 languagePreferences,
-                _localOcrService as IOcrEngineLifetime));
+                _localOcrService as IOcrEngineLifetime))
+        {
+            QuickChat = new QuickChatOperations(
+                activeQuickChatConversation,
+                toolHandoff,
+                open: () =>
+                {
+                    quickChatViewModel.BackToChatCommand.Execute(null);
+                    viewModel.SelectToolCommand.Execute(ToolId.QuickChat);
+                    return OperationResult<bool>.Success(true);
+                },
+                configurationProblem: () => aiClient.CheckReady(aiClient.Resolve(AiPurpose.QuickChat))?.Message),
+            Ai = new AiOperations(aiClient, settings, settingsService, aiRouting),
+            OpenTool = tool =>
+            {
+                viewModel.SelectToolCommand.Execute(tool);
+                return OperationResult<bool>.Success(true);
+            }
+        };
 
         MainWindow = toolbarWindow;
         coordinator.ShowToolbar();
@@ -345,8 +342,8 @@ public partial class App : Application
         _pdfEngine?.Dispose();
         _notesReaderState?.Dispose();
         _localOcrService?.Dispose();
-        _translationHttpClient?.Dispose();
-        _quickChatHttpClient?.Dispose();
+        // Cancels anything still in flight and releases the shared connection pool.
+        _aiClient?.Dispose();
         base.OnExit(e);
     }
 }

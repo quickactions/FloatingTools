@@ -28,11 +28,11 @@ public sealed record TextTranslation(string SourceText, TranslationRoute Route, 
 /// </summary>
 public sealed class TranslationOperations
 {
-    /// <summary>Words a captured region may hold (a few paragraphs); typed text keeps <see cref="TranslationInputLimits.MaximumWordCount"/>.</summary>
-    public const int CapturedTextMaximumWordCount = 400;
+    /// <summary>Words a captured region may hold (a few paragraphs): the same limit as typed text.</summary>
+    public const int CapturedTextMaximumWordCount = TranslationInputLimits.MaximumWordCount;
 
     /// <summary>Characters a captured region may hold (long words, code).</summary>
-    public const int CapturedTextMaximumLength = 4000;
+    public const int CapturedTextMaximumLength = TranslationInputLimits.MaximumLength;
 
     public const string CapturedTextTooLongMessage =
         "The captured text is too long to translate at once (400 words). Select a smaller area.";

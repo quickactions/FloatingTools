@@ -6,4 +6,9 @@ public sealed class TranslationProviderNotConfiguredException : InvalidOperation
         : base(AiConfigurationMessages.MissingApiKey)
     {
     }
+
+    public TranslationProviderNotConfiguredException(string message)
+        : base(message)
+    {
+    }
 }

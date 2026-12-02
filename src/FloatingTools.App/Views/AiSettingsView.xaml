@@ -1,0 +1,358 @@
+<UserControl x:Class="FloatingTools.App.Views.AiSettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:textHistory="clr-namespace:FloatingTools.App.SharedUi.Text"
+             IsVisibleChanged="AiSettingsView_OnIsVisibleChanged">
+    <!-- Settings → AI: the one place keys, the default model and per-tool models are set.
+         DataContext: AiSettingsViewModel. Nothing here sends a request unless Test or Refresh
+         is pressed. -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+
+        <Style x:Key="AiSettingsActionButtonStyle"
+               TargetType="{x:Type Button}"
+               BasedOn="{StaticResource FloatingToolsSharedButtonBaseStyle}">
+            <Setter Property="Height" Value="{StaticResource FloatingToolsSizeActionButtonHeight}" />
+            <Setter Property="Padding" Value="{StaticResource FloatingToolsSpacingCompactActionButton}" />
+            <Setter Property="Margin" Value="0,0,6,0" />
+            <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundSecondary}" />
+            <Setter Property="FontSize" Value="{StaticResource FloatingToolsFontSizeBodySmall}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Button}">
+                        <Border x:Name="ActionBorder"
+                                Padding="{TemplateBinding Padding}"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="{StaticResource FloatingToolsRadiusSmall}">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ActionBorder"
+                                        Property="Background"
+                                        Value="{DynamicResource FloatingToolsBrushSurfaceControl}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="ActionBorder"
+                                        Property="Background"
+                                        Value="{DynamicResource FloatingToolsBrushSurfaceControl}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4" />
+                                <Setter Property="Cursor" Value="Arrow" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="AiSettingsPasswordBoxStyle"
+               TargetType="{x:Type PasswordBox}">
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Padding" Value="9,4" />
+            <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceInput}" />
+            <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
+            <Setter Property="CaretBrush" Value="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushBorderInput}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="FlowDirection" Value="LeftToRight" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type PasswordBox}">
+                        <Border x:Name="PasswordBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{StaticResource FloatingToolsRadiusInput}">
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          Margin="{TemplateBinding Padding}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="PasswordBorder"
+                                        Property="BorderBrush"
+                                        Value="{DynamicResource FloatingToolsBrushBorderFocus}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="AiSettingsLabelStyle" TargetType="{x:Type TextBlock}">
+            <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundSecondary}" />
+            <Setter Property="FontSize" Value="13" />
+        </Style>
+
+        <Style x:Key="AiSettingsNoteStyle" TargetType="{x:Type TextBlock}">
+            <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundMuted}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
+        <!-- A message line that disappears when empty. -->
+        <Style x:Key="AiSettingsStatusStyle"
+               TargetType="{x:Type TextBlock}"
+               BasedOn="{StaticResource AiSettingsNoteStyle}">
+            <Setter Property="Margin" Value="0,3,0,0" />
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </Trigger>
+                <Trigger Property="Text" Value="{x:Null}">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="AiSettingsErrorStyle"
+               TargetType="{x:Type TextBlock}"
+               BasedOn="{StaticResource AiSettingsStatusStyle}">
+            <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushStatusError}" />
+        </Style>
+    </UserControl.Resources>
+
+    <StackPanel>
+        <TextBlock Text="AI"
+                   Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                   FontSize="11"
+                   Margin="0,14,0,7" />
+
+        <!-- One key per provider. -->
+        <TextBlock Text="API keys" Style="{StaticResource AiSettingsLabelStyle}" />
+        <ItemsControl ItemsSource="{Binding Providers}"
+                      Focusable="False"
+                      Margin="0,2,0,0">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Margin="0,3,0,5">
+                        <DockPanel LastChildFill="True">
+                            <TextBlock DockPanel.Dock="Left"
+                                       Text="{Binding DisplayName}"
+                                       Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
+                                       FontSize="12"
+                                       MinWidth="96"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding KeyStatus}"
+                                       Style="{StaticResource AiSettingsNoteStyle}"
+                                       FlowDirection="LeftToRight"
+                                       HorizontalAlignment="Left"
+                                       TextTrimming="CharacterEllipsis"
+                                       TextWrapping="NoWrap"
+                                       VerticalAlignment="Center" />
+                        </DockPanel>
+                        <StackPanel Orientation="Horizontal"
+                                    Margin="0,2,0,0"
+                                    Visibility="{Binding IsDisplayMode, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Button Style="{StaticResource AiSettingsActionButtonStyle}"
+                                    Command="{Binding BeginEditCommand}"
+                                    Content="{Binding SaveActionLabel}"
+                                    AutomationProperties.Name="{Binding KeyBoxAutomationName}" />
+                            <Button Command="{Binding RemoveKeyCommand}"
+                                    Content="Remove"
+                                    ToolTip="Remove the securely stored key">
+                                <Button.Style>
+                                    <Style TargetType="{x:Type Button}"
+                                           BasedOn="{StaticResource AiSettingsActionButtonStyle}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasStoredKey}" Value="False">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button Command="{Binding TestCommand}"
+                                    Content="Test"
+                                    ToolTip="Checks the key and model with a free metadata request">
+                                <Button.Style>
+                                    <Style TargetType="{x:Type Button}"
+                                           BasedOn="{StaticResource AiSettingsActionButtonStyle}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasAnyKey}" Value="False">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                        </StackPanel>
+                        <StackPanel Margin="0,3,0,0"
+                                    Visibility="{Binding IsEditing, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <PasswordBox x:Name="KeyBox"
+                                         Style="{StaticResource AiSettingsPasswordBoxStyle}"
+                                         PasswordChar="●"
+                                         MaxWidth="{StaticResource FloatingToolsSizeFormControlMaxWidth}"
+                                         HorizontalAlignment="Stretch"
+                                         KeyDown="KeyBox_OnKeyDown"
+                                         IsVisibleChanged="KeyBox_OnIsVisibleChanged"
+                                         AutomationProperties.Name="{Binding KeyBoxAutomationName}" />
+                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                                <Button Style="{StaticResource AiSettingsActionButtonStyle}"
+                                        Tag="{Binding ElementName=KeyBox}"
+                                        Click="SaveKey_OnClick"
+                                        Content="Save"
+                                        ToolTip="Saves the key encrypted for this Windows user" />
+                                <Button Style="{StaticResource AiSettingsActionButtonStyle}"
+                                        Tag="{Binding ElementName=KeyBox}"
+                                        Click="CancelKey_OnClick"
+                                        Content="Cancel" />
+                            </StackPanel>
+                        </StackPanel>
+                        <TextBlock x:Name="ProviderConnectionStatusText" Text="{Binding StatusMessage}">
+                            <TextBlock.Style>
+                                <Style TargetType="{x:Type TextBlock}"
+                                       BasedOn="{StaticResource AiSettingsStatusStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding StatusSucceeded}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushStatusSuccess}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding StatusSucceeded}" Value="False">
+                                            <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushStatusError}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- The application default. -->
+        <TextBlock Text="Default provider"
+                   Style="{StaticResource AiSettingsLabelStyle}"
+                   Margin="0,8,0,0" />
+        <ComboBox Margin="0,3,0,4"
+                  Style="{StaticResource CompactFormComboBoxStyle}"
+                  ItemsSource="{Binding ProviderChoices}"
+                  SelectedValuePath="Id"
+                  SelectedValue="{Binding SelectedDefaultProvider, Mode=TwoWay}"
+                  AutomationProperties.Name="Default AI provider">
+            <ComboBox.ItemTemplate>
+                <DataTemplate>
+                    <TextBlock Text="{Binding DisplayName}" />
+                </DataTemplate>
+            </ComboBox.ItemTemplate>
+        </ComboBox>
+
+        <TextBlock Text="Default model"
+                   Style="{StaticResource AiSettingsLabelStyle}"
+                   Margin="0,8,0,0" />
+        <ComboBox Margin="0,3,0,2"
+                  Style="{StaticResource CompactFormComboBoxStyle}"
+                  ItemsSource="{Binding DefaultModelOptions}"
+                  SelectedValuePath="Model"
+                  SelectedValue="{Binding DefaultModelText, Mode=TwoWay}"
+                  AutomationProperties.Name="Default AI model">
+            <ComboBox.ItemContainerStyle>
+                <Style TargetType="ComboBoxItem" BasedOn="{StaticResource SettingsComboBoxItemStyle}">
+                    <Setter Property="IsEnabled" Value="{Binding IsSelectable}" />
+                </Style>
+            </ComboBox.ItemContainerStyle>
+            <ComboBox.ItemTemplate>
+                <DataTemplate>
+                    <TextBlock Text="{Binding DisplayName}" FlowDirection="LeftToRight" />
+                </DataTemplate>
+            </ComboBox.ItemTemplate>
+        </ComboBox>
+        <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+            <Button Style="{StaticResource AiSettingsActionButtonStyle}"
+                    Command="{Binding RefreshModelsCommand}"
+                    Content="Refresh list"
+                    ToolTip="Asks the provider which models this key can use (free; no text is sent)" />
+            <Button Style="{StaticResource AiSettingsActionButtonStyle}"
+                    Command="{Binding ToggleCustomModelCommand}"
+                    Content="Model ID…"
+                    ToolTip="Use a model identifier that is not listed" />
+        </StackPanel>
+        <TextBox Margin="0,4,0,0"
+                 Style="{StaticResource FloatingToolsSharedBorderedTextBoxStyle}"
+                 MaxWidth="{StaticResource FloatingToolsSizeFormControlMaxWidth}"
+                 HorizontalAlignment="Stretch"
+                 FlowDirection="LeftToRight"
+                 textHistory:GroupedTextHistory.IsEnabled="True"
+                 Text="{Binding DefaultModelText, UpdateSourceTrigger=LostFocus}"
+                 KeyDown="ModelIdBox_OnKeyDown"
+                 AutomationProperties.Name="Default model identifier"
+                 Visibility="{Binding IsCustomModelOpen, Converter={StaticResource BooleanToVisibilityConverter}}" />
+        <TextBlock Text="{Binding ModelListStatus}" Style="{StaticResource AiSettingsStatusStyle}" />
+        <TextBlock Text="{Binding DefaultCapabilitiesText}" Style="{StaticResource AiSettingsStatusStyle}" />
+        <TextBlock Text="{Binding DefaultReadinessText}" Style="{StaticResource AiSettingsErrorStyle}" />
+        <TextBlock Text="{Binding ErrorMessage}" Style="{StaticResource AiSettingsErrorStyle}" />
+
+        <!-- Optional per-tool models. -->
+        <Button Style="{StaticResource AiSettingsActionButtonStyle}"
+                HorizontalAlignment="Left"
+                Margin="0,8,0,0"
+                Command="{Binding ToggleToolRoutesCommand}"
+                Content="Model per tool…"
+                ToolTip="Choose a different provider or model for one tool" />
+        <ItemsControl ItemsSource="{Binding ToolRoutes}"
+                      Focusable="False"
+                      Visibility="{Binding IsToolRoutesExpanded, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Margin="0,5,0,0">
+                        <TextBlock Text="{Binding Label}" Style="{StaticResource AiSettingsLabelStyle}" FontSize="12" />
+                        <ComboBox Margin="0,2,0,0"
+                                  Style="{StaticResource CompactFormComboBoxStyle}"
+                                  ItemsSource="{Binding Choice.Options}"
+                                  SelectedItem="{Binding Choice.Selected, Mode=TwoWay}"
+                                  AutomationProperties.Name="{Binding Label, StringFormat={}{0} model}">
+                            <ComboBox.ItemContainerStyle>
+                                <Style TargetType="ComboBoxItem" BasedOn="{StaticResource SettingsComboBoxItemStyle}">
+                                    <Setter Property="IsEnabled" Value="{Binding IsSelectable}" />
+                                </Style>
+                            </ComboBox.ItemContainerStyle>
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding DisplayName}"
+                                               FlowDirection="LeftToRight"
+                                               TextTrimming="CharacterEllipsis" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <TextBlock Text="{Binding Choice.ReadinessText}" Style="{StaticResource AiSettingsErrorStyle}" />
+                        <TextBlock Text="{Binding Choice.ErrorMessage}" Style="{StaticResource AiSettingsErrorStyle}" />
+                    </StackPanel>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- This session's token counts (no prices: the app does not know the user's rates). -->
+        <Button Style="{StaticResource AiSettingsActionButtonStyle}"
+                HorizontalAlignment="Left"
+                Margin="0,6,0,0"
+                Command="{Binding ToggleUsageCommand}"
+                Content="Usage this session…" />
+        <StackPanel Visibility="{Binding IsUsageExpanded, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <ItemsControl ItemsSource="{Binding UsageLines}" Focusable="False" Margin="0,3,0,0">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}"
+                                   Style="{StaticResource AiSettingsNoteStyle}"
+                                   FlowDirection="LeftToRight"
+                                   HorizontalAlignment="Left"
+                                   Margin="0,1,0,0" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                <Button Style="{StaticResource AiSettingsActionButtonStyle}"
+                        Command="{Binding RefreshUsageCommand}"
+                        Content="Refresh" />
+                <Button Style="{StaticResource AiSettingsActionButtonStyle}"
+                        Command="{Binding ClearUsageCommand}"
+                        Content="Clear" />
+            </StackPanel>
+        </StackPanel>
+
+        <TextBlock Text="{Binding PrivacyNote}"
+                   Style="{StaticResource AiSettingsNoteStyle}"
+                   Margin="0,8,0,0" />
+    </StackPanel>
+</UserControl>

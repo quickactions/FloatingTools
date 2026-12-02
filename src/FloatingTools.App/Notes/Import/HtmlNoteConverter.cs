@@ -4,6 +4,7 @@ using System.Text;
 using FloatingTools.App.Controls.NoteRichText;
 using FloatingTools.App.Models;
 using FloatingTools.App.Notes.Formatting;
+using FloatingTools.App.Notes.Tables;
 using static FloatingTools.App.Notes.Import.MarkdownNoteConverter;
 
 namespace FloatingTools.App.Notes.Import;
@@ -25,7 +26,9 @@ public sealed record HtmlImportResult(IReadOnlyList<NoteBlock> Blocks, string? T
 /// - text-align / align: the paragraph's alignment; br: a line break;
 /// - ul/ol/li: "• item" / "1. item" lines, nested ones indented; checkboxes "☐"/"☑";
 /// - blockquote: "│ " lines; pre: monospace lines as written; hr: a centred rule;
-/// - tables: one line per row, cells separated by " | ", header cells bold (Notes has no tables);
+/// - tables: Notes tables (the header row from thead or a row of th cells; other th cells bold;
+///   colspan as empty cells). A table past the table limits, or inside another table, stays text:
+///   one line per row, cells separated by " | ", header cells bold;
 /// - links: http/https become Notes links (inert until Ctrl+Click); other targets stay text;
 /// - images: a picture embedded in the file (data: PNG, JPEG, GIF or BMP) alone in its
 ///   paragraph becomes a Notes image; any other is "[Image: alt]" — nothing is downloaded or
@@ -385,6 +388,13 @@ public static class HtmlNoteConverter
                         continue;
                     }
 
+                    if (element.Name.Equals("table", StringComparison.OrdinalIgnoreCase) && TableOf(element, own) is { } table)
+                    {
+                        Flush();
+                        Segments.Add(table);
+                        continue;
+                    }
+
                     if (Blocks.Contains(element.Name))
                     {
                         Flush();
@@ -574,6 +584,38 @@ public static class HtmlNoteConverter
             for (var index = 1; index < inner.Count; index++)
                 if (inner[index].Pieces.Count > 0) inner[index].Prepend(Indent); // continuation and nested lists, one level in
             lines.AddRange(inner);
+        }
+
+        // A table of the page as a Notes table, when it fits the table limits (otherwise null: it
+        // stays text). A cell spanning columns keeps its place, followed by empty cells.
+        private TableSegment? TableOf(Element table, NoteParagraphAlignment alignment)
+        {
+            var rows = new List<List<List<Line>>>();
+            var headerRow = false;
+            foreach (var (row, header) in Rows(table, header: false))
+            {
+                var cells = new List<List<Line>>();
+                var cellElements = row.Children.OfType<Element>().Where(cell => cell.Name is "td" or "th" && !IsHidden(cell)).ToList();
+                if (cellElements.Count == 0) continue;
+                var isHeader = rows.Count == 0 && (header || cellElements.All(cell => cell.Name == "th"));
+                foreach (var cell in cellElements)
+                {
+                    var cellLines = new List<Line> { new() };
+                    var style = !isHeader && cell.Name == "th" ? new Style(true, false, null, null, null) : default;
+                    foreach (var child in cell.Children) Inline(child, style, cellLines, alignment, pre: false, flatten: true);
+                    Finish(cellLines);
+                    if (cellLines.Sum(line => line.Pieces.Sum(piece => piece is TextPiece text ? text.Text.Length : 1)) > NoteTables.MaximumCellCharacters) return null;
+                    cells.Add(cellLines);
+                    var span = int.TryParse(cell.Attribute("colspan"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var colspan) ? colspan : 1;
+                    for (var extra = 1; extra < Math.Min(span, NoteTables.MaximumColumns + 1); extra++) cells.Add([]);
+                }
+
+                if (rows.Count == 0) headerRow = isHeader;
+                rows.Add(cells);
+            }
+
+            var columns = rows.Count == 0 ? 0 : rows.Max(row => row.Count);
+            return NoteTables.FitsLimits(rows.Count, columns) ? new TableSegment(rows, headerRow) : null;
         }
 
         private void Table(Element table, List<Line> lines, NoteParagraphAlignment alignment)

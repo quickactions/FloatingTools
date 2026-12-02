@@ -1,6 +1,6 @@
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
-using FloatingTools.App.Services.OpenAI;
+using FloatingTools.App.Services.Ai;
 using FloatingTools.App.ViewModels;
 
 namespace FloatingTools.Tests.ViewModels;
@@ -132,7 +132,7 @@ public sealed class QuickChatUnconfiguredSendTests
         Assert.Equal(1, instructionResets);
     }
 
-    private static Context CreateContext(IQuickChatOpenAiService? service = null)
+    private static Context CreateContext(IQuickChatAiService? service = null)
     {
         var resolved = service ?? new UnconfiguredStubService();
         var session = new ActiveQuickChatConversation(
@@ -165,7 +165,7 @@ public sealed class QuickChatUnconfiguredSendTests
     }
 
     /// <summary>Fails the way OpenAiQuickChatService does with no API key.</summary>
-    private sealed class UnconfiguredStubService : IQuickChatOpenAiService, ICallCounting
+    private sealed class UnconfiguredStubService : IQuickChatAiService, ICallCounting
     {
         public int CallCount { get; private set; }
 
@@ -192,7 +192,7 @@ public sealed class QuickChatUnconfiguredSendTests
                 "OpenAI is not configured for Quick Chat.");
     }
 
-    private sealed class StreamingStubService : IQuickChatOpenAiService, ICallCounting
+    private sealed class StreamingStubService : IQuickChatAiService, ICallCounting
     {
         public int CallCount { get; private set; }
 

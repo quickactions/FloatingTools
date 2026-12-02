@@ -35,19 +35,65 @@
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
             <Setter.Value>
+                <!-- An item with items of its own opens them in a floating submenu beside it
+                     (the PART_Popup WPF's MenuItem drives: click, hover or Right/Enter open
+                     it; Left/Escape close it). Without that popup a submenu header would
+                     open nothing. -->
                 <ControlTemplate TargetType="{x:Type MenuItem}">
-                    <Border x:Name="ItemSurface"
-                            Background="{TemplateBinding Background}"
-                            BorderBrush="{DynamicResource FloatingToolsBrushTransparent}"
-                            BorderThickness="{StaticResource FloatingToolsStrokeThin}"
-                            CornerRadius="{StaticResource FloatingToolsRadiusControl}"
-                            Padding="{TemplateBinding Padding}">
-                        <ContentPresenter ContentSource="Header"
-                                          RecognizesAccessKey="True"
-                                          HorizontalAlignment="Left"
-                                          VerticalAlignment="Center" />
-                    </Border>
+                    <Grid>
+                        <Border x:Name="ItemSurface"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{DynamicResource FloatingToolsBrushTransparent}"
+                                BorderThickness="{StaticResource FloatingToolsStrokeThin}"
+                                CornerRadius="{StaticResource FloatingToolsRadiusControl}"
+                                Padding="{TemplateBinding Padding}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ContentPresenter ContentSource="Header"
+                                                  RecognizesAccessKey="True"
+                                                  HorizontalAlignment="Left"
+                                                  VerticalAlignment="Center" />
+                                <Path x:Name="SubmenuArrow"
+                                      Grid.Column="1"
+                                      Width="5"
+                                      Height="9"
+                                      Margin="14,0,0,0"
+                                      VerticalAlignment="Center"
+                                      Stretch="Fill"
+                                      Data="M 0,0 L 1,1 L 0,2"
+                                      Stroke="{TemplateBinding Foreground}"
+                                      StrokeThickness="1.2"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      Visibility="Collapsed" />
+                            </Grid>
+                        </Border>
+                        <Popup x:Name="PART_Popup"
+                               AllowsTransparency="True"
+                               Focusable="False"
+                               HorizontalOffset="2"
+                               VerticalOffset="-4"
+                               IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
+                               Placement="Right"
+                               PopupAnimation="Fade">
+                            <Border Background="{DynamicResource FloatingToolsBrushSurfaceElevated}"
+                                    BorderBrush="{DynamicResource FloatingToolsBrushBorderDefault}"
+                                    BorderThickness="{StaticResource FloatingToolsStrokeThin}"
+                                    CornerRadius="{StaticResource FloatingToolsRadiusMenu}"
+                                    Padding="{StaticResource FloatingToolsSpacingMenuSurface}">
+                                <StackPanel IsItemsHost="True"
+                                            KeyboardNavigation.DirectionalNavigation="Cycle" />
+                            </Border>
+                        </Popup>
+                    </Grid>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="Role" Value="SubmenuHeader">
+                            <Setter TargetName="SubmenuArrow" Property="Visibility" Value="Visible" />
+                        </Trigger>
                         <Trigger Property="IsHighlighted" Value="True">
                             <Setter TargetName="ItemSurface"
                                     Property="Background"

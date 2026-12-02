@@ -76,8 +76,10 @@ public sealed class TranslationToolViewStyleTests
             sharedComboBoxes, presentation, x, "SettingsComboBoxStyle");
         Assert.Equal("{StaticResource SettingsComboBoxStyle}",
             (string?)FindStyle(sharedComboBoxes, presentation, x, "CompactFormComboBoxStyle").Attribute("BasedOn"));
+        // API keys are entered once, in Settings → AI (dark custom template there too).
+        var aiSettings = XDocument.Load(Path.Combine(Path.GetDirectoryName(FindTranslationToolViewPath())!, "AiSettingsView.xaml"));
         var passwordStyle = FindStyle(
-            document, presentation, x, "SettingsPasswordBoxStyle");
+            aiSettings, presentation, x, "AiSettingsPasswordBoxStyle");
 
         Assert.Equal(
             "{DynamicResource FloatingToolsBrushSurfaceInput}",
@@ -99,11 +101,12 @@ public sealed class TranslationToolViewStyleTests
             document.Descendants(presentation + "ComboBox").Count(element =>
                 (string?)element.Attribute("Style")
                 == "{StaticResource CompactFormComboBoxStyle}"));
-        Assert.Single(document.Descendants(presentation + "PasswordBox"));
+        Assert.Empty(document.Descendants(presentation + "PasswordBox"));
+        Assert.NotEmpty(aiSettings.Descendants(presentation + "PasswordBox"));
         Assert.All(
-            document.Descendants(presentation + "PasswordBox"),
+            aiSettings.Descendants(presentation + "PasswordBox"),
             passwordBox => Assert.Equal(
-                "{StaticResource SettingsPasswordBoxStyle}",
+                "{StaticResource AiSettingsPasswordBoxStyle}",
                 (string?)passwordBox.Attribute("Style")));
     }
 
@@ -121,40 +124,31 @@ public sealed class TranslationToolViewStyleTests
         Assert.DoesNotContain(document.Descendants(presentation + "TextBlock"),
             element => ((string?)element.Attribute("Text"))
                 ?.Contains("Settings.Application") == true);
-        Assert.Contains(document.Descendants(presentation + "Button"),
-            element => (string?)element.Attribute("Command")
-                == "{Binding Settings.TestConnectionCommand}");
+        // Keys and connection tests live once, in Settings → AI; Translation chooses its model.
+        Assert.DoesNotContain(document.Descendants(presentation + "PasswordBox"), _ => true);
+        Assert.DoesNotContain(document.Descendants(presentation + "Button"),
+            element => ((string?)element.Attribute("Command"))?.Contains("TestConnection") == true);
+        Assert.Contains(document.Descendants(presentation + "TextBlock"),
+            element => (string?)element.Attribute("Text") == "API keys for every provider are in Settings → AI.");
     }
 
     [Fact]
-    public void TranslationAiSettings_ExposeIndependentCredentialAndModelInheritance()
+    public void TranslationAiSettings_ExposeTheSharedPerToolModelChoice()
     {
         var document = XDocument.Load(FindTranslationToolViewPath());
         XNamespace presentation =
             "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
 
-        var credentialsToggle = document.Descendants(presentation + "CheckBox")
-            .Single(element => (string?)element.Attribute("Content")
-                == "Use app credentials");
         var modelSelector = document.Descendants(presentation + "ComboBox")
             .Single(element => (string?)element.Attribute("ItemsSource")
-                == "{Binding Settings.TranslationModelOptions}");
+                == "{Binding Settings.TranslationRoute.Options}");
 
         Assert.Equal(
-            "{Binding Settings.UseAppCredentials, Mode=TwoWay}",
-            (string?)credentialsToggle.Attribute("IsChecked"));
-        Assert.Equal("Model", (string?)modelSelector.Attribute("SelectedValuePath"));
-        Assert.Equal(
-            "{Binding Settings.SelectedTranslationAiModel, Mode=TwoWay}",
-            (string?)modelSelector.Attribute("SelectedValue"));
+            "{Binding Settings.TranslationRoute.Selected, Mode=TwoWay}",
+            (string?)modelSelector.Attribute("SelectedItem"));
         AssertChoiceDisplayTemplate(modelSelector, presentation);
-        Assert.Contains(
-            document.Descendants(presentation + "StackPanel"),
-            element => ((string?)element.Attribute("Visibility"))
-                ?.Contains("Settings.IsUsingCustomCredentials") == true);
-        Assert.Contains(
-            document.Descendants(presentation + "TextBlock"),
-            element => (string?)element.Attribute("Text") == "Using app credentials");
+        Assert.DoesNotContain(document.Descendants(presentation + "CheckBox"),
+            element => (string?)element.Attribute("Content") == "Use app credentials");
     }
 
     [Fact]
@@ -166,7 +160,7 @@ public sealed class TranslationToolViewStyleTests
 
         var modelSelector = document.Descendants(presentation + "ComboBox")
             .Single(element => (string?)element.Attribute("ItemsSource")
-                == "{Binding Settings.TranslationModelOptions}");
+                == "{Binding Settings.TranslationRoute.Options}");
         var languageSelector = document.Descendants(presentation + "ComboBox")
             .Single(element => (string?)element.Attribute("ItemsSource")
                 == "{Binding Settings.TranslationTargetChoices}");
@@ -185,7 +179,6 @@ public sealed class TranslationToolViewStyleTests
         AssertChoiceDisplayTemplate(languageSelector, presentation);
         Assert.Null(modelSelector.Attribute("DisplayMemberPath"));
         Assert.Null(languageSelector.Attribute("DisplayMemberPath"));
-        Assert.Equal("Model", (string?)modelSelector.Attribute("SelectedValuePath"));
         Assert.Equal("Value", (string?)languageSelector.Attribute("SelectedValuePath"));
     }
 
@@ -199,7 +192,7 @@ public sealed class TranslationToolViewStyleTests
 
         var status = document.Descendants(presentation + "TextBlock")
             .Single(element => (string?)element.Attribute(x + "Name")
-                == "SettingsConnectionStatusText");
+                == "SettingsRouteStatusText");
         var languageHeader = document.Descendants(presentation + "TextBlock")
             .Single(element => (string?)element.Attribute("Text") == "Language");
         var triggers = status.Descendants(presentation + "DataTrigger").ToArray();

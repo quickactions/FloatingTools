@@ -203,6 +203,17 @@ public partial class QuickChatToolView : UserControl
     private void ScrollToLatestButton_OnClick(object sender, RoutedEventArgs e) =>
         _scrollAnchor?.ReturnToAnchor();
 
+    /// <summary>"Add to Notes" under an answer: the two destinations in a small menu; nothing is added until one is chosen.</summary>
+    private void AddToNotesButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string text } button
+            && !string.IsNullOrWhiteSpace(text)
+            && DataContext is QuickChatViewModel viewModel)
+        {
+            SharedUi.Controls.NotesDestinationMenu.Open(button, viewModel.For(text));
+        }
+    }
+
     private void ComposerTextBox_OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.V
@@ -344,29 +355,5 @@ public partial class QuickChatToolView : UserControl
         }
 
         viewer.ShowDialog();
-    }
-
-    private void SaveApiKey_OnClick(object sender, RoutedEventArgs e)
-    {
-        if (_viewModel?.Settings?.SaveApiKey(QuickChatApiKeyPasswordBox.Password) == true)
-        {
-            QuickChatApiKeyPasswordBox.Clear();
-        }
-    }
-
-    private void CancelApiKey_OnClick(object sender, RoutedEventArgs e)
-    {
-        _viewModel?.Settings?.CancelApiKeyEditCommand.Execute(null);
-        QuickChatApiKeyPasswordBox.Clear();
-    }
-
-    private void QuickChatApiKeyPasswordBox_OnIsVisibleChanged(
-        object sender,
-        DependencyPropertyChangedEventArgs e)
-    {
-        if (e.NewValue is false)
-        {
-            QuickChatApiKeyPasswordBox.Clear();
-        }
     }
 }

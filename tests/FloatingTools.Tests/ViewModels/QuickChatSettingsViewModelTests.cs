@@ -1,122 +1,119 @@
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
-using FloatingTools.App.Services.OpenAI;
+using FloatingTools.App.Services.Ai;
 using FloatingTools.App.ViewModels;
 
 namespace FloatingTools.Tests.ViewModels;
 
+/// <summary>
+/// Quick Chat's settings page chooses its model (or the application default); keys live only
+/// in Settings → AI. The selector is the same one Settings → AI shows for Quick Chat.
+/// </summary>
 public sealed class QuickChatSettingsViewModelTests
 {
     [Fact]
-    public void ModelOptions_ExposeAppDefaultAndSupportedModels()
+    public void Options_StartWithTheAppDefault_ThenEveryProvidersModels()
     {
-        var viewModel = Create(out _, out _);
+        using var ai = TestAi.NoNetwork();
+        var viewModel = Create(ai, out _);
 
-        Assert.Equal(
-            [null, OpenAiModelOptions.SolModel, OpenAiModelOptions.TerraModel, OpenAiModelOptions.LunaModel],
-            viewModel.ModelOptions.Select(item => item.Model));
-        Assert.Equal(
-            ["App default", "GPT-5.6 Sol", "GPT-5.6 Terra", "GPT-5.6 Luna"],
-            viewModel.ModelOptions.Select(item => item.DisplayName));
+        var options = viewModel.Route.Options;
+        Assert.True(options[0].IsInherit);
+        Assert.StartsWith("App default (OpenAI · ", options[0].DisplayName, StringComparison.Ordinal);
+        Assert.Contains(options, option => option.Provider == AiProviderId.OpenAI && option.Model == OpenAiModelOptions.SolModel);
+        Assert.Contains(options, option => option.Provider == AiProviderId.Anthropic);
+        Assert.Contains(options, option => option.Provider == AiProviderId.Gemini);
+        Assert.Same(options[0], viewModel.Route.Selected);
     }
 
     [Fact]
-    public void AppDefaultAndConcreteModels_PersistQuickChatOnly()
+    public void ChoosingAModel_PersistsQuickChatOnly_AndTheDefaultClearsIt()
     {
-        var viewModel = Create(out var settings, out var store);
-        settings.Ai.Translation.Model = OpenAiModelOptions.SolModel;
+        using var ai = TestAi.NoNetwork();
+        var viewModel = Create(ai, out var store);
+        ai.Settings.Ai.Translation.Provider = "OpenAI";
+        ai.Settings.Ai.Translation.Model = OpenAiModelOptions.SolModel;
 
-        viewModel.SelectedModel = OpenAiModelOptions.TerraModel;
-        Assert.Equal(OpenAiModelOptions.TerraModel, settings.Ai.QuickChat.Model);
-        Assert.Equal(OpenAiModelOptions.SolModel, settings.Ai.Translation.Model);
+        var claude = viewModel.Route.Options.First(option => option.Provider == AiProviderId.Anthropic);
+        viewModel.Route.Selected = claude;
 
-        viewModel.SelectedModel = null;
-        Assert.Null(settings.Ai.QuickChat.Model);
+        Assert.Equal("Anthropic", ai.Settings.Ai.QuickChat.Provider);
+        Assert.Equal(claude.Model, ai.Settings.Ai.QuickChat.Model);
+        Assert.Equal(OpenAiModelOptions.SolModel, ai.Settings.Ai.Translation.Model);
+        Assert.Equal(AiProviderId.Anthropic, ai.Client.Resolve(AiPurpose.QuickChat).Provider);
+        Assert.Equal(AiProviderId.OpenAI, ai.Client.Resolve(AiPurpose.NotesEditing).Provider);
+
+        viewModel.Route.Selected = viewModel.Route.Options[0];
+        Assert.True(ai.Settings.Ai.QuickChat.IsInherited);
+        Assert.Equal(AiProviderId.OpenAI, ai.Client.Resolve(AiPurpose.QuickChat).Provider);
         Assert.Equal(2, store.SaveCount);
     }
 
     [Fact]
-    public void CredentialInheritance_ChangesQuickChatOnly()
+    public void AProviderWithoutAKey_IsReportedNextToTheChoice()
     {
-        var viewModel = Create(out var settings, out _);
-        settings.Ai.Translation.UseAppCredentials = true;
+        using var ai = TestAi.NoNetwork();
+        var viewModel = Create(ai, out _);
 
-        viewModel.UseAppCredentials = false;
+        viewModel.Route.Selected = viewModel.Route.Options.First(option => option.Provider == AiProviderId.Gemini);
 
-        Assert.False(settings.Ai.QuickChat.UseAppCredentials);
-        Assert.Equal("OpenAI", settings.Ai.QuickChat.Provider);
-        Assert.True(settings.Ai.Translation.UseAppCredentials);
+        Assert.True(viewModel.Route.HasReadinessProblem);
+        Assert.Contains("Google Gemini", viewModel.Route.ReadinessText, StringComparison.Ordinal);
+        Assert.Contains("Settings", viewModel.Route.ReadinessText, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void CustomKey_UsesOnlyInjectedQuickChatCredentialStore()
+    public void AFailedSave_KeepsTheEarlierChoice()
     {
-        var quickChatKey = new InMemorySecureApiKeyStore();
-        var viewModel = Create(out _, out _, quickChatKey);
-        viewModel.UseAppCredentials = false;
+        using var ai = TestAi.NoNetwork();
+        var store = new RecordingSettingsStore { Succeeds = false };
+        var route = new AiRouteChoiceViewModel(AiPurpose.QuickChat, ai.Settings, store, ai.Routing, ai.Client);
 
-        Assert.True(viewModel.SaveApiKey("qc-secret"));
-        Assert.Equal("qc-secret", quickChatKey.Load());
-        Assert.True(viewModel.HasStoredApiKey);
+        route.Selected = route.Options.First(option => option.Provider == AiProviderId.Anthropic);
+
+        Assert.True(ai.Settings.Ai.QuickChat.IsInherited);
+        Assert.Equal("Could not save settings.", route.ErrorMessage);
+        Assert.True(route.Selected!.IsInherit);
     }
 
     [Fact]
-    public async Task TestConnection_UsesInjectedQuickChatTester()
+    public void TheQuickChatPageAndSettingsAi_ShareOneSelector()
     {
-        var tester = new RecordingConnectionTester();
-        var viewModel = Create(out _, out _, connectionTester: tester);
+        using var ai = TestAi.NoNetwork();
+        var aiSettings = new AiSettingsViewModel(ai.Settings, new RecordingSettingsStore(), ai.Routing, ai.Client, new ImmediateDispatcher());
+        var page = new QuickChatSettingsViewModel(aiSettings.RouteFor(AiPurpose.QuickChat));
 
-        await viewModel.TestConnectionCommand.ExecuteAsync(null);
-
-        Assert.Equal(1, tester.CallCount);
-        Assert.Equal("Quick Chat connection okay.", viewModel.ConnectionStatusMessage);
+        Assert.Same(aiSettings.ToolRoutes.Single(row => row.Choice.Purpose == AiPurpose.QuickChat).Choice, page.Route);
+        Assert.Equal("API keys for every provider are in Settings → AI.", page.KeysNote);
     }
 
-    private static QuickChatSettingsViewModel Create(
-        out AppSettings settings,
-        out RecordingSettingsStore settingsStore,
-        ISecureApiKeyStore? credentialStore = null,
-        IOpenAiConnectionTester? connectionTester = null)
+    private static QuickChatSettingsViewModel Create(TestAi ai, out RecordingSettingsStore store)
     {
-        settings = new AppSettings();
-        settingsStore = new RecordingSettingsStore();
+        store = new RecordingSettingsStore();
         return new QuickChatSettingsViewModel(
-            settings,
-            settingsStore,
-            credentialStore ?? new InMemorySecureApiKeyStore(),
-            new StaticConfigurationProvider(),
-            connectionTester ?? new RecordingConnectionTester());
+            new AiRouteChoiceViewModel(AiPurpose.QuickChat, ai.Settings, store, ai.Routing, ai.Client));
     }
 
-    private sealed class RecordingSettingsStore : IAppSettingsStore
+    internal sealed class RecordingSettingsStore : IAppSettingsStore
     {
         public int SaveCount { get; private set; }
+
+        public bool Succeeds { get; init; } = true;
 
         public AppSettings Load() => new();
 
         public bool Save(AppSettings settings)
         {
+            if (!Succeeds) return false;
             SaveCount++;
             return true;
         }
     }
 
-    private sealed class StaticConfigurationProvider : IOpenAiConfigurationProvider
+    internal sealed class ImmediateDispatcher : IUiDispatcher
     {
-        public OpenAiTranslationConfiguration? GetConfiguration() =>
-            new("key", OpenAiModelOptions.DefaultModel);
-    }
+        public bool CheckAccess() => true;
 
-    private sealed class RecordingConnectionTester : IOpenAiConnectionTester
-    {
-        public int CallCount { get; private set; }
-
-        public Task<ConnectionTestResult> TestAsync(CancellationToken cancellationToken)
-        {
-            CallCount++;
-            return Task.FromResult(new ConnectionTestResult(
-                true,
-                "Quick Chat connection okay."));
-        }
+        public void Invoke(Action action) => action();
     }
 }

@@ -9,7 +9,7 @@ using FloatingTools.App.Platform.Windows;
 using FloatingTools.App.Models;
 using FloatingTools.App.Notes;
 using FloatingTools.App.Services;
-using FloatingTools.App.Services.OpenAI;
+using FloatingTools.App.Services.Ai;
 using FloatingTools.App.Services.Operations;
 using FloatingTools.App.ViewModels;
 using FloatingTools.App.Views;
@@ -2077,7 +2077,6 @@ public sealed partial class PanelVisibilityRuntimeTests
                 savedWords,
                 new NullSavedWordsExportService(),
                 frequentWords,
-                new TestOpenAiConfigurationProvider(),
                 screenTextCaptureService: screenTextCaptureService);
             var notes = NotesOverride?.Invoke() ?? new NotesToolViewModel(
                 new EmptyNotesStore(),
@@ -2095,9 +2094,6 @@ public sealed partial class PanelVisibilityRuntimeTests
             var settings = new SettingsViewModel(
                 appSettings,
                 new NoOpAppSettingsStore(),
-                new EmptyApiKeyStore(),
-                new TestOpenAiConfigurationProvider(),
-                new UnusedConnectionTester(),
                 _ => { });
 
             var window = new PanelWindow(
@@ -2246,26 +2242,5 @@ public sealed partial class PanelVisibilityRuntimeTests
         public AppSettings Load() => new();
 
         public bool Save(AppSettings settings) => true;
-    }
-
-    private sealed class EmptyApiKeyStore : ISecureApiKeyStore
-    {
-        public bool HasKey => false;
-
-        public string? Load() => null;
-
-        public void Save(string apiKey)
-        {
-        }
-
-        public void Remove()
-        {
-        }
-    }
-
-    private sealed class UnusedConnectionTester : IOpenAiConnectionTester
-    {
-        public Task<ConnectionTestResult> TestAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(new ConnectionTestResult(false, "not configured"));
     }
 }

@@ -5,7 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using FloatingTools.App.Diagnostics;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
-using FloatingTools.App.Services.OpenAI;
+using FloatingTools.App.Services.Ai;
 using FloatingTools.App.Services.Languages;
 using FloatingTools.App.Services.Operations;
 using FloatingTools.App.SharedUi.Direction;
@@ -73,16 +73,14 @@ public partial class TranslationToolViewModel : ObservableObject
     public TranslationToolViewModel(
         ITranslationService translationService,
         ITranslationHistoryStore historyStore,
-        IClipboardService clipboardService,
-        IOpenAiConfigurationProvider configurationProvider)
+        IClipboardService clipboardService)
         : this(
             translationService,
             historyStore,
             clipboardService,
             CreateInMemorySavedWordsService(),
             new NullSavedWordsExportService(),
-            CreateInMemoryFrequentWordsService(),
-            configurationProvider)
+            CreateInMemoryFrequentWordsService())
     {
     }
 
@@ -91,16 +89,14 @@ public partial class TranslationToolViewModel : ObservableObject
         ITranslationHistoryStore historyStore,
         IClipboardService clipboardService,
         ISavedWordsService savedWordsService,
-        ISavedWordsExportService savedWordsExportService,
-        IOpenAiConfigurationProvider configurationProvider)
+        ISavedWordsExportService savedWordsExportService)
         : this(
             translationService,
             historyStore,
             clipboardService,
             savedWordsService,
             savedWordsExportService,
-            CreateInMemoryFrequentWordsService(),
-            configurationProvider)
+            CreateInMemoryFrequentWordsService())
     {
     }
 
@@ -111,17 +107,13 @@ public partial class TranslationToolViewModel : ObservableObject
         ISavedWordsService savedWordsService,
         ISavedWordsExportService savedWordsExportService,
         IFrequentWordsService frequentWordsService,
-        IOpenAiConfigurationProvider configurationProvider,
         AppSettings? appSettings = null,
         IAppSettingsStore? settingsStore = null,
-        ISecureApiKeyStore? secureApiKeyStore = null,
-        IOpenAiConnectionTester? connectionTester = null,
         IScreenTextCaptureService? screenTextCaptureService = null,
-        ISecureApiKeyStore? translationCredentialStore = null,
-        IOpenAiConfigurationProvider? applicationConfigurationProvider = null,
-        IOpenAiConnectionTester? applicationConnectionTester = null,
         LanguagePreferencesService? languagePreferences = null,
-        IToolHandoff? toolHandoff = null)
+        IToolHandoff? toolHandoff = null,
+        AiSettingsViewModel? ai = null,
+        AiRouteChoiceViewModel? translationRoute = null)
     {
         _translationService = translationService
             ?? throw new ArgumentNullException(nameof(translationService));
@@ -149,9 +141,6 @@ public partial class TranslationToolViewModel : ObservableObject
             OnPropertyChanged(nameof(WordLookupScript));
             OnPropertyChanged(nameof(ComposerPlaceholder));
         };
-        secureApiKeyStore ??= new InMemorySecureApiKeyStore();
-        ArgumentNullException.ThrowIfNull(configurationProvider);
-        connectionTester ??= new NullOpenAiConnectionTester();
         SavedWords = new SavedWordsViewModel(
             _savedWordsService,
             _clipboardService,
@@ -172,14 +161,10 @@ public partial class TranslationToolViewModel : ObservableObject
         Settings = new SettingsViewModel(
             _appSettings,
             settingsStore,
-            secureApiKeyStore,
-            configurationProvider,
-            connectionTester,
             ApplyHistoryLimit,
-            translationCredentialStore,
-            applicationConfigurationProvider,
-            applicationConnectionTester,
-            Languages);
+            Languages,
+            ai,
+            translationRoute);
         Items.CollectionChanged += (_, _) =>
             ClearHistoryCommand.NotifyCanExecuteChanged();
     }
@@ -603,7 +588,7 @@ public partial class TranslationToolViewModel : ObservableObject
 
         if (CurrentPage == TranslationAssistantPage.Settings)
         {
-            Settings.CancelApiKeyEditCommand.Execute(null);
+            Settings.Ai?.CancelEdits();
         }
 
         CurrentPage = destination;

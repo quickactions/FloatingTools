@@ -11,7 +11,7 @@ flowchart LR
     OCR --> NORM[OcrTextNormalizer<br/>layout + character policy]
     NORM --> COMP[Translation composer<br/>origin: Captured]
     COMP -->|Send, Ctrl+Alt+T, or<br/>automatic translation on| OPS[TranslationOperations<br/>validate, route]
-    OPS --> SVC[OpenAiTranslationService<br/>cache, in-flight dedup]
+    OPS --> SVC[AiTranslationService<br/>cache, in-flight dedup,<br/>provider from the Translation route]
     SVC --> FEED[Translation feed entry<br/>original + translation]
     FEED --> HOVER[Word meaning popup]
     FEED --> HAND[Copy original · Add to Notes ·<br/>Ask in Quick Chat]
@@ -64,10 +64,10 @@ GUI commands and any future controller call the same operations. Each validates 
 
 | Operation | Purpose |
 |---|---|
-| `TranslationOperations.TranslateTextAsync` | Typed text up to 30 words; captured text up to 400 words or 4,000 characters. |
+| `TranslationOperations.TranslateTextAsync` | Typed and captured text up to 400 words or 4,000 characters. |
 | `TranslationOperations.TranslateWordAsync` | One word with its sentence as context. |
 | `ScreenTextOperations.CaptureTextAsync` | Region selection, OCR and normalization. |
-| `IToolHandoff` | A new note (never an existing one), a Quick Chat draft (never sent), or Translation composer text (never sent). |
+| `IToolHandoff` | Notes (a new note, or the end of the note opened last, chosen from **Add to Notes**; recognized and translated text is kept as plain text, so a "$" never becomes a formula), a Quick Chat draft (never sent), or Translation composer text (never sent). |
 | `IApplicationStateReader` | Active tool, panel visibility, capture and translation state, languages, OCR engine loaded. |
 
 `App.Operations` exposes all of them. There is no Controller, no IPC and no remote access; the [roadmap](../README.md#roadmap) lists the planned Controller boundary.
@@ -125,7 +125,7 @@ PDFium's idle release is lifecycle hygiene rather than a memory saving. The libr
 
 Fakes stand in for providers, so normal test runs never call a paid API:
 - Language routing and migration.
-- The OpenAI request body: language enums, fallback target, output budget, cache bounds, deduplication and cancellation.
+- The provider-neutral translation request (each provider's wire format is covered by the adapter fixtures): language enums, fallback target, output budget, cache bounds, deduplication and cancellation.
 - The capture workflow: automatic translation on and off, duplicate and stale captures, handoffs.
 - Hover: delay, cache, cancellation, and row layout at every panel width.
 - Engine lifetime races, using a manual time provider.

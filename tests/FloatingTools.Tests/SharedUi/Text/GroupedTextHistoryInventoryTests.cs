@@ -36,7 +36,7 @@ public sealed class GroupedTextHistoryInventoryTests
             }
         }
 
-        Assert.Equal(20, grouped); // + the Formula Inspector's source field, the formatting toolbar's link field and font search; N13: the PDF reader's search box; Notes AI: the toolbar's instruction field; N17: the find-in-note box
+        Assert.Equal(21, grouped); // + the Formula Inspector's source field, the formatting toolbar's link field and font search; N13: the PDF reader's search box; Notes AI: the toolbar's instruction field; N17: the find-in-note box; AI platform: the custom model identifier
     }
 
     private static bool IsAuthoredTextBox(XElement element) =>

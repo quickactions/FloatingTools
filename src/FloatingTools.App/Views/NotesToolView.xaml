@@ -7,6 +7,7 @@
               xmlns:converters="clr-namespace:FloatingTools.App.Converters"
               xmlns:controls="clr-namespace:FloatingTools.App.Controls"
               xmlns:richText="clr-namespace:FloatingTools.App.Controls.NoteRichText"
+              xmlns:noteTables="clr-namespace:FloatingTools.App.Controls.NoteTable"
               xmlns:sharedControls="clr-namespace:FloatingTools.App.SharedUi.Controls"
               xmlns:textHistory="clr-namespace:FloatingTools.App.SharedUi.Text"
               xmlns:popups="clr-namespace:FloatingTools.App.SharedUi.Popups"
@@ -323,6 +324,9 @@
             <MenuItem Header="Insert formula"
                       Style="{StaticResource NotesActionMenuItemStyle}"
                       Click="InsertionInsertFormulaMenuItem_OnClick" />
+            <MenuItem Header="Insert table"
+                      Style="{StaticResource NotesActionMenuItemStyle}"
+                      Click="InsertionInsertTableMenuItem_OnClick" />
             <MenuItem Header="Capture image"
                       Style="{StaticResource NotesActionMenuItemStyle}"
                       Click="InsertionCaptureImageMenuItem_OnClick" />
@@ -421,6 +425,9 @@
                             <MenuItem Header="Insert formula"
                                       Style="{StaticResource NotesActionMenuItemStyle}"
                                       Click="TextBlockInsertFormulaMenuItem_OnClick" />
+                            <MenuItem Header="Insert table"
+                                      Style="{StaticResource NotesActionMenuItemStyle}"
+                                      Click="TextBlockInsertTableMenuItem_OnClick" />
                             <MenuItem Header="Capture image"
                                       Style="{StaticResource NotesActionMenuItemStyle}"
                                       Click="TextBlockCaptureImageMenuItem_OnClick" />
@@ -480,6 +487,9 @@
                             <MenuItem Header="Insert formula"
                                       Style="{StaticResource NotesActionMenuItemStyle}"
                                       Click="TextBlockInsertFormulaMenuItem_OnClick" />
+                            <MenuItem Header="Insert table"
+                                      Style="{StaticResource NotesActionMenuItemStyle}"
+                                      Click="TextBlockInsertTableMenuItem_OnClick" />
                             <MenuItem Header="Capture image"
                                       Style="{StaticResource NotesActionMenuItemStyle}"
                                       Click="TextBlockCaptureImageMenuItem_OnClick" />
@@ -531,6 +541,52 @@
                                FontSize="12.5"
                                TextWrapping="Wrap" />
                 </Border>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- A table's actions: a small handle over the table's top edge, quiet until the table is
+             hovered or has the keyboard (NoteTableControl shows it), selected while its menu is open. -->
+        <Style x:Key="NotesTableActionsButtonStyle" TargetType="{x:Type Button}">
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Button}">
+                        <Border x:Name="Surface"
+                                Background="{StaticResource NotesPaperBackground}"
+                                BorderBrush="{StaticResource NotesPaperBorder}"
+                                BorderThickness="1"
+                                CornerRadius="{StaticResource FloatingToolsRadiusSmall}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="{StaticResource NotesPaperControlHover}" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource NotesPaperAccent}" />
+                            </Trigger>
+                            <Trigger Property="sharedControls:InteractionState.IsMenuOpen" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="{StaticResource NotesPaperControlActive}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="{StaticResource NotesPaperControlPressed}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A table: cells are Notes text editors (NoteTableControl). -->
+        <DataTemplate DataType="{x:Type models:TableNoteBlock}">
+            <StackPanel>
+                <Border x:Name="InsertionZone"
+                        Style="{StaticResource NotesIntermediateInsertionZoneStyle}"
+                        Tag="{Binding}" />
+                <noteTables:NoteTableControl
+                    x:Name="TableBlock"
+                    Owner="{Binding DataContext, RelativeSource={RelativeSource AncestorType={x:Type views:NotesToolView}}}"
+                    IsReadOnly="{Binding DataContext.IsReadOnly, RelativeSource={RelativeSource AncestorType={x:Type views:NotesToolView}}}" />
             </StackPanel>
         </DataTemplate>
 

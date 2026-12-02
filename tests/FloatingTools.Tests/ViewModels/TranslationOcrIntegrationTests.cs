@@ -236,10 +236,10 @@ public sealed class TranslationOcrIntegrationTests
     }
 
     [Fact]
-    public async Task CaptureOverThirtyWords_UsesTheCapturedTextLimitAndWaitsForSend()
+    public async Task CaptureOfAParagraph_WaitsForSend_AndTypedTextSharesTheLimit()
     {
-        // Captured text is a paragraph, not a typed phrase: the typing limit (30 words) does not
-        // apply, and with automatic translation off nothing is sent until the user presses Send.
+        // A captured paragraph is within the limit, and with automatic translation off nothing is
+        // sent until the user presses Send.
         var text = string.Join(' ', Enumerable.Range(1, 45).Select(index => $"word{index}"));
         var translation = new RecordingTranslationService();
         var context = await CreateContextAsync(
@@ -253,9 +253,11 @@ public sealed class TranslationOcrIntegrationTests
         Assert.True(context.ViewModel.SendCommand.CanExecute(null));
         Assert.Equal(0, translation.CallCount);
 
-        // Clearing the composer and typing the same text makes it typed text, with the typing limit.
+        // Typing the same text is accepted too: typed and captured text share one limit.
         context.ViewModel.InputText = string.Empty;
         context.ViewModel.InputText = text;
+        Assert.Null(context.ViewModel.InputValidationMessage);
+        context.ViewModel.InputText = string.Join(' ', Enumerable.Repeat("w", TranslationInputLimits.MaximumWordCount + 1));
         Assert.Equal(TranslationInputLimits.MaximumWordCountMessage,
             context.ViewModel.InputValidationMessage);
     }
@@ -375,7 +377,6 @@ public sealed class TranslationOcrIntegrationTests
             savedWords,
             new NullSavedWordsExportService(),
             frequentWords,
-            new TestOpenAiConfigurationProvider(),
             screenTextCaptureService: captureService);
         return new TestContext(viewModel, history, savedWords, frequentWords);
     }

@@ -1,22 +1,41 @@
+using System.Text;
 using FloatingTools.App.Diagnostics;
 using FloatingTools.App.Models;
-using FloatingTools.App.Services.OpenAI;
+using FloatingTools.App.Services.Ai;
 
 namespace FloatingTools.App.Services;
 
+/// <summary>
+/// The open Quick Chat conversation: its messages, the one reply that may be generating, and
+/// (with a <see cref="IQuickChatLibrary"/>) the other saved conversations.
+/// <para>
+/// Streaming: text arrives in a buffer and is published to listeners at most every
+/// <see cref="DefaultPublishInterval"/> (and always at the end), so a long reply does not
+/// rebuild its view for every token; partial text is saved every <see cref="DefaultPartialSaveInterval"/>.
+/// A stopped or failed reply keeps the text it had. A reply belongs to the conversation it
+/// started in: switching conversations stops it first.
+/// </para>
+/// </summary>
 public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
 {
     public static readonly TimeSpan DefaultPartialSaveInterval =
         TimeSpan.FromMilliseconds(500);
 
-    private readonly IQuickChatStore _store;
-    private readonly IQuickChatOpenAiService _openAiService;
+    public static readonly TimeSpan DefaultPublishInterval =
+        TimeSpan.FromMilliseconds(50);
+
+    private readonly IQuickChatLibrary? _library;
+    private readonly IQuickChatAiService _aiService;
     private readonly IQuickChatImageStore _imageStore;
     private readonly TimeSpan _partialSaveInterval;
+    private readonly TimeSpan _publishInterval;
     private readonly TimeProvider _timeProvider;
     private readonly QuickChatAttachmentContentCache? _attachmentContentCache;
     private readonly SemaphoreSlim _stateGate = new(1, 1);
 
+    private IQuickChatStore _store;
+    private QuickChatLibraryState? _libraryState;
+    private Guid _currentConversationId;
     private CancellationTokenSource? _generationCancellation;
     private Task? _generationTask;
     private bool _initialized;
@@ -24,15 +43,16 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
 
     public ActiveQuickChatConversation(
         IQuickChatStore store,
-        IQuickChatOpenAiService openAiService,
+        IQuickChatAiService aiService,
         IQuickChatImageStore imageStore,
         TimeSpan? partialSaveInterval = null,
         TimeProvider? timeProvider = null,
-        QuickChatAttachmentContentCache? attachmentContentCache = null)
+        QuickChatAttachmentContentCache? attachmentContentCache = null,
+        TimeSpan? publishInterval = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
-        _openAiService = openAiService
-            ?? throw new ArgumentNullException(nameof(openAiService));
+        _aiService = aiService
+            ?? throw new ArgumentNullException(nameof(aiService));
         _imageStore = imageStore ?? throw new ArgumentNullException(nameof(imageStore));
         _partialSaveInterval = partialSaveInterval ?? DefaultPartialSaveInterval;
         if (_partialSaveInterval < TimeSpan.Zero)
@@ -40,8 +60,30 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
             throw new ArgumentOutOfRangeException(nameof(partialSaveInterval));
         }
 
+        _publishInterval = publishInterval ?? DefaultPublishInterval;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _attachmentContentCache = attachmentContentCache;
+    }
+
+    /// <summary>Several saved conversations, kept in <paramref name="library"/>.</summary>
+    public ActiveQuickChatConversation(
+        IQuickChatLibrary library,
+        IQuickChatAiService aiService,
+        IQuickChatImageStore imageStore,
+        TimeSpan? partialSaveInterval = null,
+        TimeProvider? timeProvider = null,
+        QuickChatAttachmentContentCache? attachmentContentCache = null,
+        TimeSpan? publishInterval = null)
+        : this(
+            new NullStore(),
+            aiService,
+            imageStore,
+            partialSaveInterval,
+            timeProvider,
+            attachmentContentCache,
+            publishInterval)
+    {
+        _library = library ?? throw new ArgumentNullException(nameof(library));
     }
 
     public event EventHandler<QuickChatConversationChangedEventArgs>? Changed;
@@ -56,6 +98,20 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
 
     public bool IsInitialized => _initialized;
 
+    public Guid CurrentConversationId => _currentConversationId;
+
+    public bool SupportsMultipleConversations => _library is not null;
+
+    public IReadOnlyList<QuickChatConversationSummary> Conversations =>
+        _libraryState?.Conversations.ToArray() ?? [];
+
+    public string? CurrentDraft =>
+        _libraryState?.Conversations.FirstOrDefault(summary => summary.Id == _currentConversationId)?.Draft
+        ?? _pendingDraft;
+
+    // The draft of a conversation that is not in the list yet (nothing sent).
+    private string? _pendingDraft;
+
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         await _stateGate.WaitAsync(cancellationToken);
@@ -66,10 +122,23 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
                 return;
             }
 
-            CurrentState = await _store.LoadAsync(cancellationToken);
-            await DeleteUnreferencedAssetsAsync(CurrentState, cancellationToken);
+            if (_library is not null)
+            {
+                _libraryState = await _library.LoadAsync(cancellationToken);
+                var id = _libraryState.ActiveConversationId
+                    ?? _libraryState.Conversations.FirstOrDefault()?.Id
+                    ?? Guid.NewGuid();
+                await OpenConversationLockedAsync(id, cancellationToken);
+            }
+            else
+            {
+                CurrentState = await _store.LoadAsync(cancellationToken);
+            }
+
+            await DeleteUnreferencedAssetsAsync(cancellationToken);
             _initialized = true;
             RaiseChanged(QuickChatConversationChangeKind.Reset);
+            RaiseChanged(QuickChatConversationChangeKind.ConversationsChanged);
         }
         finally
         {
@@ -108,21 +177,13 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
             CurrentState.Messages.Add(userMessage);
             RaiseChanged(QuickChatConversationChangeKind.MessageAdded, userMessage);
 
-            var assistantMessage = new QuickChatMessage
-            {
-                Id = Guid.NewGuid(),
-                Role = QuickChatMessageRole.Assistant,
-                Text = string.Empty,
-                CreatedAt = _timeProvider.GetUtcNow(),
-                Status = QuickChatMessageStatus.InProgress
-            };
+            var assistantMessage = NewAssistantMessage();
             CurrentState.Messages.Add(assistantMessage);
             RaiseChanged(QuickChatConversationChangeKind.MessageAdded, assistantMessage);
 
-            // Both messages are durably saved together, before HTTP starts,
-            // in a single write — same crash-recovery/session-consistency
-            // guarantee as saving them one at a time, half the disk I/O.
-            await _store.SaveAsync(CurrentState, cancellationToken);
+            // Both messages are durably saved together, before HTTP starts, in a single write.
+            _pendingDraft = null;
+            await SaveCurrentAsync(cancellationToken, updateIndex: true, draft: string.Empty);
             timing.Mark("pending_exchange_persisted");
             generation = StartGenerationLocked(
                 assistantMessage,
@@ -137,11 +198,22 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
         await generation;
     }
 
-    public async Task RetryAsync(
+    public Task RetryAsync(
         Guid assistantMessageId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        RegenerateCoreAsync(assistantMessageId, errorOnly: true, cancellationToken);
+
+    public Task RegenerateAsync(
+        Guid assistantMessageId,
+        CancellationToken cancellationToken = default) =>
+        RegenerateCoreAsync(assistantMessageId, errorOnly: false, cancellationToken);
+
+    private async Task RegenerateCoreAsync(
+        Guid assistantMessageId,
+        bool errorOnly,
+        CancellationToken cancellationToken)
     {
-        using var timing = DebugAiRequestTiming.Start("quick_chat", "retry_pipeline");
+        using var timing = DebugAiRequestTiming.Start("quick_chat", errorOnly ? "retry_pipeline" : "regenerate_pipeline");
         Task generation;
         await _stateGate.WaitAsync(cancellationToken);
         try
@@ -151,25 +223,71 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
                 message => message.Id == assistantMessageId);
             if (index <= 0
                 || CurrentState.Messages[index].Role != QuickChatMessageRole.Assistant
-                || CurrentState.Messages[index].Status != QuickChatMessageStatus.Error
-                || CurrentState.Messages[index - 1].Role != QuickChatMessageRole.User)
+                || CurrentState.Messages[index - 1].Role != QuickChatMessageRole.User
+                || (errorOnly && CurrentState.Messages[index].Status != QuickChatMessageStatus.Error)
+                // Only the latest reply is regenerated: later turns built on this one.
+                || (!errorOnly && index != CurrentState.Messages.Count - 1))
             {
-                throw new InvalidOperationException(
-                    "Only a failed assistant response can be retried.");
+                throw new InvalidOperationException(errorOnly
+                    ? "Only a failed assistant response can be retried."
+                    : "Only the latest response can be regenerated.");
             }
 
             var assistantMessage = CurrentState.Messages[index];
             timing.SetHasImages(CurrentState.Messages[index - 1].Attachments.Count > 0);
-            assistantMessage.Text = string.Empty;
-            assistantMessage.ErrorMessage = null;
-            assistantMessage.Status = QuickChatMessageStatus.InProgress;
+            ResetForGeneration(assistantMessage);
             RaiseChanged(QuickChatConversationChangeKind.MessageUpdated, assistantMessage);
-            await _store.SaveAsync(CurrentState, cancellationToken);
+            await SaveCurrentAsync(cancellationToken, updateIndex: false);
             timing.Mark("retry_state_persisted");
             generation = StartGenerationLocked(
                 assistantMessage,
                 cancellationToken,
                 timing);
+        }
+        finally
+        {
+            _stateGate.Release();
+        }
+
+        await generation;
+    }
+
+    public async Task EditAndResendAsync(
+        Guid userMessageId,
+        string text,
+        CancellationToken cancellationToken = default)
+    {
+        using var timing = DebugAiRequestTiming.Start("quick_chat", "edit_pipeline");
+        Task generation;
+        await _stateGate.WaitAsync(cancellationToken);
+        try
+        {
+            EnsureCanStartGeneration();
+            var index = CurrentState.Messages.FindIndex(message => message.Id == userMessageId);
+            if (index < 0 || CurrentState.Messages[index].Role != QuickChatMessageRole.User)
+            {
+                throw new InvalidOperationException("Only a sent question can be edited.");
+            }
+
+            var userMessage = CurrentState.Messages[index];
+            if (string.IsNullOrWhiteSpace(text) && userMessage.Attachments.Count == 0)
+            {
+                throw new ArgumentException("A Quick Chat message requires text or an image attachment.", nameof(text));
+            }
+
+            var removed = CurrentState.Messages.Skip(index + 1).ToList();
+            CurrentState.Messages.RemoveRange(index + 1, removed.Count);
+            userMessage.Text = text;
+            var assistantMessage = NewAssistantMessage();
+            CurrentState.Messages.Add(assistantMessage);
+            // The later turns are gone: listeners rebuild from the messages that remain.
+            RaiseChanged(QuickChatConversationChangeKind.Reset);
+            await SaveCurrentAsync(cancellationToken, updateIndex: true);
+            await DeleteAssetsAsync(
+                removed.SelectMany(message => message.Attachments).Select(attachment => attachment.AssetFileName),
+                cancellationToken);
+            timing.Mark("edit_state_persisted");
+            generation = StartGenerationLocked(assistantMessage, cancellationToken, timing);
         }
         finally
         {
@@ -209,7 +327,7 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
             CurrentState.Messages.Add(assistantMessage);
             try
             {
-                await _store.SaveAsync(CurrentState, cancellationToken);
+                await SaveCurrentAsync(cancellationToken, updateIndex: true);
             }
             catch
             {
@@ -244,7 +362,7 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
 
         if (generation is not null)
         {
-            await generation.WaitAsync(cancellationToken);
+            await AwaitExpectedGenerationEndAsync(generation, cancellationToken);
         }
     }
 
@@ -263,8 +381,43 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
             }
 
             CurrentState.AdditionalInstructions = additionalInstructions;
-            await _store.SaveAsync(CurrentState, cancellationToken);
+            if (_libraryState is not null)
+            {
+                // Instructions belong to Quick Chat, not to one conversation.
+                _libraryState.AdditionalInstructions = additionalInstructions;
+                await _library!.SaveAsync(_libraryState, cancellationToken);
+                if (CurrentState.Messages.Count > 0) await _store.SaveAsync(CurrentState, cancellationToken);
+            }
+            else
+            {
+                await _store.SaveAsync(CurrentState, cancellationToken);
+            }
+
             RaiseChanged(QuickChatConversationChangeKind.AdditionalInstructionsChanged);
+        }
+        finally
+        {
+            _stateGate.Release();
+        }
+    }
+
+    public async Task SaveDraftAsync(string? draft, CancellationToken cancellationToken = default)
+    {
+        await _stateGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (!_initialized || _libraryState is null) return;
+            var normalized = string.IsNullOrWhiteSpace(draft) ? null : draft;
+            var index = _libraryState.Conversations.FindIndex(summary => summary.Id == _currentConversationId);
+            if (index < 0)
+            {
+                _pendingDraft = normalized;
+                return;
+            }
+
+            if (string.Equals(_libraryState.Conversations[index].Draft, normalized, StringComparison.Ordinal)) return;
+            _libraryState.Conversations[index] = _libraryState.Conversations[index] with { Draft = normalized };
+            await _library!.SaveAsync(_libraryState, cancellationToken);
         }
         finally
         {
@@ -280,7 +433,7 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
         try
         {
             EnsureInitialized();
-            if (GetReferencedAssetFileNames(CurrentState).Contains(assetFileName))
+            if (GetReferencedAssetFileNames().Contains(assetFileName))
             {
                 throw new InvalidOperationException(
                     "A persisted conversation attachment cannot be deleted as unsent.");
@@ -304,7 +457,24 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
             await _stateGate.WaitAsync(cancellationToken);
             try
             {
-                var previousAssets = GetReferencedAssetFileNames(CurrentState);
+                if (_library is not null)
+                {
+                    // The current conversation stays in the list; a new, empty one opens.
+                    if (CurrentState.Messages.Count == 0)
+                    {
+                        _pendingDraft = null;
+                        RaiseChanged(QuickChatConversationChangeKind.Reset);
+                        return;
+                    }
+
+                    await OpenConversationLockedAsync(Guid.NewGuid(), cancellationToken);
+                    await _library.SaveAsync(_libraryState!, cancellationToken);
+                    RaiseChanged(QuickChatConversationChangeKind.Reset);
+                    RaiseChanged(QuickChatConversationChangeKind.ConversationsChanged);
+                    return;
+                }
+
+                var previousAssets = GetReferencedAssetFileNames();
                 var additionalInstructions = CurrentState.AdditionalInstructions;
                 var freshState = new QuickChatConversationState
                 {
@@ -313,11 +483,82 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
                 await _store.SaveAsync(freshState, cancellationToken);
                 CurrentState = freshState;
                 RaiseChanged(QuickChatConversationChangeKind.Reset);
-                foreach (var assetFileName in previousAssets)
+                await DeleteAssetsAsync(previousAssets, cancellationToken);
+            }
+            finally
+            {
+                _stateGate.Release();
+            }
+        }
+        finally
+        {
+            await EndExclusiveOperationAsync();
+        }
+    }
+
+    public async Task SwitchToAsync(Guid conversationId, CancellationToken cancellationToken = default)
+    {
+        if (_library is null) throw new NotSupportedException();
+        var generation = await BeginExclusiveOperationAsync(cancellationToken);
+        try
+        {
+            await AwaitExpectedGenerationEndAsync(generation, cancellationToken);
+            await _stateGate.WaitAsync(cancellationToken);
+            try
+            {
+                if (conversationId == _currentConversationId) return;
+                if (_libraryState!.Conversations.All(summary => summary.Id != conversationId))
                 {
-                    await _imageStore.DeleteAsync(assetFileName, cancellationToken);
-                    _attachmentContentCache?.Remove(assetFileName);
+                    throw new InvalidOperationException("That conversation no longer exists.");
                 }
+
+                await OpenConversationLockedAsync(conversationId, cancellationToken);
+                await _library.SaveAsync(_libraryState, cancellationToken);
+                RaiseChanged(QuickChatConversationChangeKind.Reset);
+                RaiseChanged(QuickChatConversationChangeKind.ConversationsChanged);
+            }
+            finally
+            {
+                _stateGate.Release();
+            }
+        }
+        finally
+        {
+            await EndExclusiveOperationAsync();
+        }
+    }
+
+    public async Task DeleteConversationAsync(Guid conversationId, CancellationToken cancellationToken = default)
+    {
+        if (_library is null) throw new NotSupportedException();
+        var generation = conversationId == _currentConversationId
+            ? await BeginExclusiveOperationAsync(cancellationToken)
+            : await BeginExclusiveOperationAsync(cancellationToken, stopGeneration: false);
+        try
+        {
+            await AwaitExpectedGenerationEndAsync(conversationId == _currentConversationId ? generation : null, cancellationToken);
+            await _stateGate.WaitAsync(cancellationToken);
+            try
+            {
+                var summary = _libraryState!.Conversations.FirstOrDefault(item => item.Id == conversationId);
+                var assets = summary?.Assets.ToList() ?? [];
+                if (conversationId == _currentConversationId)
+                {
+                    assets.AddRange(CurrentState.Messages.SelectMany(message => message.Attachments).Select(attachment => attachment.AssetFileName));
+                }
+
+                _libraryState.Conversations.RemoveAll(item => item.Id == conversationId);
+                await _library.DeleteConversationAsync(conversationId, cancellationToken);
+                if (conversationId == _currentConversationId)
+                {
+                    var next = _libraryState.Conversations.FirstOrDefault()?.Id ?? Guid.NewGuid();
+                    await OpenConversationLockedAsync(next, cancellationToken, saveCurrent: false);
+                    RaiseChanged(QuickChatConversationChangeKind.Reset);
+                }
+
+                await _library.SaveAsync(_libraryState, cancellationToken);
+                await DeleteAssetsAsync(assets, cancellationToken);
+                RaiseChanged(QuickChatConversationChangeKind.ConversationsChanged);
             }
             finally
             {
@@ -339,7 +580,15 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
             await _stateGate.WaitAsync(cancellationToken);
             try
             {
-                await _store.SaveAsync(CurrentState, CancellationToken.None);
+                if (_library is null || CurrentState.Messages.Count > 0)
+                {
+                    await _store.SaveAsync(CurrentState, CancellationToken.None);
+                }
+
+                if (_libraryState is not null)
+                {
+                    await _library!.SaveAsync(_libraryState, CancellationToken.None);
+                }
             }
             finally
             {
@@ -350,6 +599,62 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
         {
             await EndExclusiveOperationAsync();
         }
+    }
+
+    /// <summary>Opens a conversation (gate held): saves the current one, loads the other.</summary>
+    private async Task OpenConversationLockedAsync(Guid id, CancellationToken cancellationToken, bool saveCurrent = true)
+    {
+        if (saveCurrent && _initialized && CurrentState.Messages.Count > 0)
+        {
+            await _store.SaveAsync(CurrentState, cancellationToken);
+        }
+
+        _attachmentContentCache?.Clear();
+        _pendingDraft = null;
+        _currentConversationId = id;
+        _store = _library!.StoreFor(id);
+        var exists = _libraryState!.Conversations.Any(summary => summary.Id == id);
+        CurrentState = exists ? await _store.LoadAsync(cancellationToken) : new QuickChatConversationState();
+        CurrentState.AdditionalInstructions = _libraryState.AdditionalInstructions;
+        _libraryState.ActiveConversationId = exists ? id : null;
+    }
+
+    private QuickChatMessage NewAssistantMessage() => new()
+    {
+        Id = Guid.NewGuid(),
+        Role = QuickChatMessageRole.Assistant,
+        Text = string.Empty,
+        CreatedAt = _timeProvider.GetUtcNow(),
+        Status = QuickChatMessageStatus.InProgress
+    };
+
+    private static void ResetForGeneration(QuickChatMessage assistantMessage)
+    {
+        assistantMessage.Text = string.Empty;
+        assistantMessage.ErrorMessage = null;
+        assistantMessage.Provider = null;
+        assistantMessage.Model = null;
+        assistantMessage.OmittedMessages = null;
+        assistantMessage.Status = QuickChatMessageStatus.InProgress;
+    }
+
+    /// <summary>Saves the open conversation (gate held); with a library, also its list entry.</summary>
+    private async Task SaveCurrentAsync(CancellationToken cancellationToken, bool updateIndex, string? draft = null)
+    {
+        await _store.SaveAsync(CurrentState, cancellationToken);
+        if (!updateIndex || _libraryState is null) return;
+        var index = _libraryState.Conversations.FindIndex(summary => summary.Id == _currentConversationId);
+        var existingDraft = index >= 0 ? _libraryState.Conversations[index].Draft : _pendingDraft;
+        var summary = JsonQuickChatLibrary.Summarize(
+            _currentConversationId,
+            CurrentState,
+            _timeProvider.GetUtcNow(),
+            draft ?? existingDraft);
+        if (index >= 0) _libraryState.Conversations.RemoveAt(index);
+        _libraryState.Conversations.Insert(0, summary);
+        _libraryState.ActiveConversationId = _currentConversationId;
+        await _library!.SaveAsync(_libraryState, cancellationToken);
+        RaiseChanged(QuickChatConversationChangeKind.ConversationsChanged);
     }
 
     private Task StartGenerationLocked(
@@ -378,23 +683,44 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
         var firstDeltaPublished = false;
         var firstPartialStatePersisted = false;
         var outcome = "failure";
+        var buffer = new StringBuilder();
+        var published = 0;
+        long? lastPublish = null;
         DateTimeOffset? lastPartialSave = null;
         try
         {
             timing.Mark("stream_iteration_started");
-            await foreach (var streamEvent in _openAiService.StreamResponseAsync(
+            await foreach (var streamEvent in _aiService.StreamResponseAsync(
                 CurrentState,
                 generationCancellation.Token))
             {
+                if (streamEvent.Kind == QuickChatStreamEventKind.Started)
+                {
+                    if (streamEvent.Route is { } route)
+                    {
+                        assistantMessage.Provider = AiProviderCatalog.Get(route.Provider).SettingsId;
+                        assistantMessage.Model = route.Model;
+                    }
+
+                    assistantMessage.OmittedMessages = streamEvent.OmittedMessages > 0 ? streamEvent.OmittedMessages : null;
+                    continue;
+                }
+
                 if (streamEvent.Kind == QuickChatStreamEventKind.TextDelta)
                 {
+                    buffer.Append(streamEvent.Text);
+                    var nowTicks = _timeProvider.GetTimestamp();
+                    if (lastPublish is { } previous
+                        && _timeProvider.GetElapsedTime(previous, nowTicks) < _publishInterval)
+                    {
+                        continue;
+                    }
+
+                    lastPublish = nowTicks;
                     await _stateGate.WaitAsync(generationCancellation.Token);
                     try
                     {
-                        assistantMessage.Text += streamEvent.Text;
-                        RaiseChanged(
-                            QuickChatConversationChangeKind.MessageUpdated,
-                            assistantMessage);
+                        published = PublishLocked(assistantMessage, buffer, published);
                         if (!firstDeltaPublished)
                         {
                             firstDeltaPublished = true;
@@ -437,6 +763,7 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
 
             await SetTerminalStateAsync(
                 assistantMessage,
+                buffer,
                 QuickChatMessageStatus.Completed,
                 errorMessage: null);
             timing.Mark("terminal_state_persisted");
@@ -447,6 +774,7 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
         {
             await SetTerminalStateAsync(
                 assistantMessage,
+                buffer,
                 QuickChatMessageStatus.Interrupted,
                 errorMessage: null);
             timing.Mark("terminal_state_persisted");
@@ -456,6 +784,7 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
         {
             await SetTerminalStateAsync(
                 assistantMessage,
+                buffer,
                 QuickChatMessageStatus.Error,
                 CreateSafeErrorMessage(exception));
             timing.Mark("terminal_state_persisted");
@@ -485,18 +814,30 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
         }
     }
 
+    /// <summary>Shows the buffered text (gate held); returns how much of the buffer is now shown.</summary>
+    private int PublishLocked(QuickChatMessage assistantMessage, StringBuilder buffer, int published)
+    {
+        if (buffer.Length == published) return published;
+        assistantMessage.Text = buffer.ToString();
+        RaiseChanged(QuickChatConversationChangeKind.MessageUpdated, assistantMessage);
+        return buffer.Length;
+    }
+
     private async Task SetTerminalStateAsync(
         QuickChatMessage assistantMessage,
+        StringBuilder buffer,
         QuickChatMessageStatus status,
         string? errorMessage)
     {
         await _stateGate.WaitAsync();
         try
         {
+            // Whatever arrived is kept, also when the reply was stopped or failed part way.
+            if (buffer.Length > 0) assistantMessage.Text = buffer.ToString();
             assistantMessage.Status = status;
             assistantMessage.ErrorMessage = errorMessage;
             RaiseChanged(QuickChatConversationChangeKind.MessageUpdated, assistantMessage);
-            await _store.SaveAsync(CurrentState, CancellationToken.None);
+            await SaveCurrentAsync(CancellationToken.None, updateIndex: true);
         }
         finally
         {
@@ -505,7 +846,8 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
     }
 
     private async Task<Task?> BeginExclusiveOperationAsync(
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool stopGeneration = true)
     {
         await _stateGate.WaitAsync(cancellationToken);
         try
@@ -518,7 +860,7 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
             }
 
             _exclusiveOperation = true;
-            _generationCancellation?.Cancel();
+            if (stopGeneration) _generationCancellation?.Cancel();
             return _generationTask;
         }
         finally
@@ -560,11 +902,9 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
         }
     }
 
-    private async Task DeleteUnreferencedAssetsAsync(
-        QuickChatConversationState state,
-        CancellationToken cancellationToken)
+    private async Task DeleteUnreferencedAssetsAsync(CancellationToken cancellationToken)
     {
-        var referenced = GetReferencedAssetFileNames(state);
+        var referenced = GetReferencedAssetFileNames();
         foreach (var assetFileName in _imageStore.GetManagedAssetFileNames())
         {
             if (!referenced.Contains(assetFileName))
@@ -574,13 +914,36 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
         }
     }
 
-    private static HashSet<string> GetReferencedAssetFileNames(
-        QuickChatConversationState state) =>
-        state.Messages
+    private async Task DeleteAssetsAsync(IEnumerable<string> assetFileNames, CancellationToken cancellationToken)
+    {
+        var stillReferenced = GetReferencedAssetFileNames();
+        foreach (var assetFileName in assetFileNames.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (string.IsNullOrWhiteSpace(assetFileName) || stillReferenced.Contains(assetFileName)) continue;
+            await _imageStore.DeleteAsync(assetFileName, cancellationToken);
+            _attachmentContentCache?.Remove(assetFileName);
+        }
+    }
+
+    /// <summary>Images the open conversation and every saved conversation still use.</summary>
+    private HashSet<string> GetReferencedAssetFileNames()
+    {
+        var names = CurrentState.Messages
             .SelectMany(message => message.Attachments)
             .Select(attachment => attachment.AssetFileName)
             .Where(assetFileName => !string.IsNullOrWhiteSpace(assetFileName))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (_libraryState is not null)
+        {
+            foreach (var summary in _libraryState.Conversations)
+            {
+                if (summary.Id == _currentConversationId) continue;
+                names.UnionWith(summary.Assets);
+            }
+        }
+
+        return names;
+    }
 
     private void EnsureCanStartGeneration()
     {
@@ -619,8 +982,8 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
         exception is QuickChatServiceException serviceException
             ? serviceException.FailureKind switch
             {
-                QuickChatFailureKind.NotConfigured =>
-                    "OpenAI is not configured for Quick Chat.",
+                // Provider and configuration messages are written for the user and carry no request content.
+                QuickChatFailureKind.NotConfigured or QuickChatFailureKind.Provider => serviceException.Message,
                 QuickChatFailureKind.MissingManagedImage =>
                     "An attached image is missing or unavailable.",
                 QuickChatFailureKind.InvalidResponse =>
@@ -633,6 +996,16 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
         QuickChatConversationChangeKind kind,
         QuickChatMessage? message = null) =>
         Changed?.Invoke(this, new QuickChatConversationChangedEventArgs(kind, message));
+
+    /// <summary>Placeholder before a library conversation is opened.</summary>
+    private sealed class NullStore : IQuickChatStore
+    {
+        public Task<QuickChatConversationState> LoadAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new QuickChatConversationState());
+
+        public Task SaveAsync(QuickChatConversationState state, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+    }
 }
 
 public enum QuickChatConversationChangeKind
@@ -641,7 +1014,9 @@ public enum QuickChatConversationChangeKind
     MessageAdded,
     MessageUpdated,
     IsGeneratingChanged,
-    AdditionalInstructionsChanged
+    AdditionalInstructionsChanged,
+    /// <summary>The list of saved conversations (titles, order, which is open) changed.</summary>
+    ConversationsChanged
 }
 
 public sealed class QuickChatConversationChangedEventArgs(

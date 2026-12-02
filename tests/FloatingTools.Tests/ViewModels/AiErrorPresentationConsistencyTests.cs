@@ -1,7 +1,7 @@
 using System.Xml.Linq;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
-using FloatingTools.App.Services.OpenAI;
+using FloatingTools.App.Services.Ai;
 using FloatingTools.App.ViewModels;
 
 namespace FloatingTools.Tests.ViewModels;
@@ -28,6 +28,9 @@ public sealed class AiErrorPresentationConsistencyTests
         Assert.Equal(
             AiConfigurationMessages.MissingApiKey,
             new TranslationProviderNotConfiguredException().Message);
+        // The shared platform words it the same way for OpenAI, and names other providers.
+        Assert.Equal(AiConfigurationMessages.MissingApiKey, AiErrorMessages.MissingKey(AiProviderId.OpenAI));
+        Assert.Equal("Google Gemini API key is missing. Add it in Settings.", AiErrorMessages.MissingKey(AiProviderId.Gemini));
     }
 
     [Fact]
@@ -38,7 +41,7 @@ public sealed class AiErrorPresentationConsistencyTests
             session,
             new UnusedImageStore(),
             dispatcher: new ImmediateUiDispatcher(),
-            configurationProvider: new TestOpenAiConfigurationProvider());
+            configurationProblem: () => AiErrorMessages.MissingKey(AiProviderId.OpenAI));
         await viewModel.InitializeAsync();
         viewModel.DraftText = "hello";
 
@@ -61,19 +64,19 @@ public sealed class AiErrorPresentationConsistencyTests
     public async Task QuickChat_ConfiguredSend_IsUnaffectedAndClearsAnyPreviousError()
     {
         var session = new CountingSession();
-        var provider = new SwitchableConfigurationProvider();
+        string? problem = AiErrorMessages.MissingKey(AiProviderId.OpenAI);
         var viewModel = new QuickChatViewModel(
             session,
             new UnusedImageStore(),
             dispatcher: new ImmediateUiDispatcher(),
-            configurationProvider: provider);
+            configurationProblem: () => problem);
         await viewModel.InitializeAsync();
 
         viewModel.DraftText = "first";
         await viewModel.SendCommand.ExecuteAsync(null);
         Assert.Equal(AiConfigurationMessages.MissingApiKey, viewModel.ErrorMessage);
 
-        provider.Configuration = new OpenAiTranslationConfiguration("key", "model");
+        problem = null;
         viewModel.DraftText = "second";
         await viewModel.SendCommand.ExecuteAsync(null);
 
@@ -122,12 +125,6 @@ public sealed class AiErrorPresentationConsistencyTests
         throw new FileNotFoundException("Could not locate the FloatingTools solution.");
     }
 
-    private sealed class SwitchableConfigurationProvider : IOpenAiConfigurationProvider
-    {
-        public OpenAiTranslationConfiguration? Configuration { get; set; }
-
-        public OpenAiTranslationConfiguration? GetConfiguration() => Configuration;
-    }
 
     private sealed class CountingSession : IActiveQuickChatConversation
     {

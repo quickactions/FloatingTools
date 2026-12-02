@@ -4,6 +4,7 @@ using System.Text;
 using FloatingTools.App.Models;
 using FloatingTools.App.Notes.Formatting;
 using FloatingTools.App.Notes.MathInput;
+using FloatingTools.App.Notes.Tables;
 using FloatingTools.App.SharedUi.Direction;
 using Markdig;
 using Markdig.Extensions.Mathematics;
@@ -18,7 +19,15 @@ namespace FloatingTools.App.Notes.Import;
 /// <summary>What the converter needs from its caller.</summary>
 /// <param name="DefaultPoints">The Notes default text size, for heading sizes (<see cref="NoteHeadingStyle"/>).</param>
 /// <param name="IsFormula">Whether LaTeX is a formula Notes can draw (else it stays readable text).</param>
-public sealed record MarkdownImportOptions(double DefaultPoints, Func<string, bool> IsFormula);
+public sealed record MarkdownImportOptions(double DefaultPoints, Func<string, bool> IsFormula)
+{
+    /// <summary>
+    /// No blank line between blocks (paragraphs, lists, quotes, a list item's paragraphs): a
+    /// note's paragraphs already have their own spacing. Used for Quick Chat answers; a file
+    /// import keeps the blank lines it always had.
+    /// </summary>
+    public bool Compact { get; init; }
+}
 
 /// <summary>The note content made from a Markdown file: ordinary Notes blocks, nothing else.</summary>
 public sealed record MarkdownImportResult(IReadOnlyList<NoteBlock> Blocks)
@@ -37,7 +46,9 @@ public sealed record MarkdownImportResult(IReadOnlyList<NoteBlock> Blocks)
 /// - lists: "• item" / "1. item" lines, nested ones indented; task items "☐" / "☑";
 /// - quotes: lines starting "│ "; horizontal rules: a centred "────────────";
 /// - code: the text in a monospace family, line breaks kept;
-/// - tables: one line per row, cells separated by " | ", the header row bold;
+/// - tables: Notes tables (header row, cells with their formatting and formulas, centred
+///   columns centred; "\|" is a pipe in a cell). A table past the table limits stays text:
+///   one line per row, cells separated by " | ", the header row bold;
 /// - images: "[Image: alt]" (linked for http/https; a local file's name in brackets) —
 ///   nothing is read or downloaded;
 /// - raw HTML: its text only (tags, scripts and styles dropped) — nothing is executed;
@@ -137,6 +148,9 @@ public static class MarkdownNoteConverter
     /// <summary>An image block of the source (HTML import's embedded pictures).</summary>
     internal sealed record ImageSegment(ImageNoteBlock Image) : Segment;
 
+    /// <summary>A table: rows of cells, each cell its lines (see <see cref="NoteTables"/> for the limits).</summary>
+    internal sealed record TableSegment(List<List<List<Line>>> Rows, bool HeaderRow) : Segment;
+
     // ------------------------------------------------------------------ Markdown → lines
 
     private sealed class Writer(MarkdownImportOptions options)
@@ -145,6 +159,14 @@ public static class MarkdownNoteConverter
 
         public void TopLevel(Block block)
         {
+            // A table becomes a Notes table when it fits the table limits; a larger one stays
+            // readable text (one line per row, cells separated by " | "), never cut.
+            if (block is Table pipeTable && TableOf(pipeTable) is { } table)
+            {
+                _segments.Add(table);
+                return;
+            }
+
             if (block is MathBlock math && Formula(Lines(math)) is { } latex)
             {
                 _segments.Add(new FormulaSegment(latex));
@@ -163,6 +185,45 @@ public static class MarkdownNoteConverter
             Block(block, lines, depth: 0, listLevel: 0);
             // A block with nothing to read (only a comment, a script, an empty element) leaves no gap.
             if (lines.Any(line => line.Pieces.Count > 0)) _segments.Add(new LinesSegment(lines));
+        }
+
+        private TableSegment? TableOf(Table table)
+        {
+            var rows = table.OfType<TableRow>().ToList();
+            var columns = rows.Count == 0 ? 0 : rows.Max(row => row.OfType<TableCell>().Count());
+            if (!NoteTables.FitsLimits(rows.Count, columns)) return null;
+            var result = new List<List<List<Line>>>();
+            foreach (var row in rows)
+            {
+                var cells = new List<List<Line>>();
+                var column = 0;
+                foreach (var cell in row.OfType<TableCell>())
+                {
+                    var lines = new List<Line>();
+                    _inTableCell = true;
+                    try
+                    {
+                        foreach (var cellBlock in cell)
+                            if (cellBlock is LeafBlock { Inline: { } inline }) lines.AddRange(InlineLines(inline, default));
+                    }
+                    finally
+                    {
+                        _inTableCell = false;
+                    }
+
+                    if (lines.Sum(Length) > NoteTables.MaximumCellCharacters) return null;
+                    var centered = column < table.ColumnDefinitions.Count
+                        && table.ColumnDefinitions[column].Alignment == TableColumnAlign.Center;
+                    foreach (var line in lines)
+                        if (centered) line.Alignment = NoteParagraphAlignment.Center;
+                    cells.Add(lines);
+                    column++;
+                }
+
+                result.Add(cells);
+            }
+
+            return new TableSegment(result, rows.Count > 0 && rows[0].IsHeader);
         }
 
         /// <summary>The source as it is, line by line, without Markdown's meaning.</summary>
@@ -205,7 +266,7 @@ public static class MarkdownNoteConverter
                     foreach (var child in quote)
                     {
                         if (child is BlankLineBlock) continue;
-                        if (!first) inner.Add(new Line());
+                        if (!first && !options.Compact) inner.Add(new Line());
                         Block(child, inner, depth + 1, listLevel);
                         first = false;
                     }
@@ -279,7 +340,7 @@ public static class MarkdownNoteConverter
                 foreach (var child in item)
                 {
                     if (child is BlankLineBlock) continue;
-                    if (inner.Count > 0 && child is not ListBlock) inner.Add(new Line()); // a second paragraph in the item
+                    if (inner.Count > 0 && child is not ListBlock && !options.Compact) inner.Add(new Line()); // a second paragraph in the item
                     Block(child, inner, depth + 1, child is ListBlock ? listLevel + 1 : listLevel);
                 }
 
@@ -301,6 +362,12 @@ public static class MarkdownNoteConverter
 
         // Inside an inline <script>, <style> … element: its content is not text, so it is skipped.
         private int _hiddenHtml;
+
+        // Inside a pipe table cell "\|" is a pipe, in code and math too (GFM): Markdig leaves
+        // the backslash in their raw content.
+        private bool _inTableCell;
+
+        private string CellRaw(string raw) => _inTableCell ? raw.Replace("\\|", "|", StringComparison.Ordinal) : raw;
 
         private List<Line> InlineLines(ContainerInline? container, Style style)
         {
@@ -337,11 +404,11 @@ public static class MarkdownNoteConverter
                     case MathInline math: // not a formula Notes can draw: its dollars and source, as text
                     {
                         var dollars = new string('$', Math.Max(1, math.DelimiterCount));
-                        Text(lines, dollars + math.Content.ToString() + dollars, style);
+                        Text(lines, dollars + CellRaw(math.Content.ToString()) + dollars, style);
                         break;
                     }
                     case CodeInline code:
-                        Text(lines, code.Content, style with { Family = CodeFontFamily });
+                        Text(lines, CellRaw(code.Content), style with { Family = CodeFontFamily });
                         break;
                     case LinkInline { IsImage: true } image:
                         Image(image, style, lines);
@@ -412,7 +479,7 @@ public static class MarkdownNoteConverter
         // lines, which LaTeX reads as spaces.
         private string? Formula(MathInline math)
         {
-            var latex = math.Content.ToString();
+            var latex = CellRaw(math.Content.ToString());
             if (math.DelimiterCount >= 2) latex = latex.Replace("\r\n", " ").Replace('\n', ' ').Replace('\r', ' ');
             return Formula(latex);
         }
@@ -528,7 +595,7 @@ public static class MarkdownNoteConverter
 
         // ------------------------------------------------------------------ lines → Notes blocks
 
-        public IReadOnlyList<NoteBlock> Finish() => Assemble(_segments);
+        public IReadOnlyList<NoteBlock> Finish() => Assemble(_segments, options.Compact);
     }
 
     /// <summary>
@@ -537,7 +604,7 @@ public static class MarkdownNoteConverter
     /// direction or a long document starts a new one (<see cref="BlockCharacters"/>). Shared by
     /// the Markdown and HTML imports.
     /// </summary>
-    internal static IReadOnlyList<NoteBlock> Assemble(IReadOnlyList<Segment> segments)
+    internal static IReadOnlyList<NoteBlock> Assemble(IReadOnlyList<Segment> segments, bool compact = false)
     {
         var blocks = new List<NoteBlock>();
         var group = new List<Line>();
@@ -577,11 +644,20 @@ public static class MarkdownNoteConverter
                 continue;
             }
 
+            if (segment is TableSegment table)
+            {
+                Flush();
+                blocks.Add(NoteTables.FromCells(
+                    table.Rows.Select(row => row.Select(BuildTextBlock)),
+                    table.HeaderRow));
+                continue;
+            }
+
             var lines = ((LinesSegment)segment).Lines;
             var segmentDirection = TextDirectionResolver.Resolve(Prose(lines)).Direction;
             if (segmentDirection != TextDirection.Neutral && direction != TextDirection.Neutral && segmentDirection != direction) Flush();
             if (group.Count + 1 + lines.Count > BlockLines || characters + lines.Sum(Length) + lines.Count > BlockCharacters) Flush();
-            if (group.Count > 0) Add(new Line()); // a blank line between Markdown blocks
+            if (group.Count > 0 && !compact) Add(new Line()); // a blank line between Markdown blocks
             foreach (var line in lines)
             {
                 if (group.Count >= BlockLines || characters >= BlockCharacters) Flush(); // one Markdown block longer than a text block

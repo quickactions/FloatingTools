@@ -3,11 +3,12 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
-using FloatingTools.App.Services.OpenAI;
+using FloatingTools.App.Services.Ai;
+using FloatingTools.App.Services.Operations;
 
 namespace FloatingTools.App.ViewModels;
 
-public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
+public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable, INotesDestinationProvider
 {
     public const int MaximumPendingAttachmentCount = 3;
 
@@ -16,7 +17,8 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
     private readonly IClipboardService _clipboardService;
     private readonly IClipboardImageProvider _clipboardImageProvider;
     private readonly IUiDispatcher _dispatcher;
-    private readonly IOpenAiConfigurationProvider? _configurationProvider;
+    private readonly Func<string?> _configurationProblem;
+    private readonly IToolHandoff _toolHandoff;
     private PendingSendTransfer? _pendingSendTransfer;
     private bool _disposed;
 
@@ -58,7 +60,8 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
         IClipboardImageProvider? clipboardImageProvider = null,
         IUiDispatcher? dispatcher = null,
         QuickChatSettingsViewModel? settings = null,
-        IOpenAiConfigurationProvider? configurationProvider = null)
+        Func<string?>? configurationProblem = null,
+        IToolHandoff? toolHandoff = null)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
         _imageStore = imageStore ?? throw new ArgumentNullException(nameof(imageStore));
@@ -66,7 +69,8 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
         _clipboardImageProvider = clipboardImageProvider
             ?? new NullClipboardImageProvider();
         _dispatcher = dispatcher ?? new SynchronizationContextUiDispatcher();
-        _configurationProvider = configurationProvider;
+        _configurationProblem = configurationProblem ?? (() => null);
+        _toolHandoff = toolHandoff ?? UnavailableToolHandoff.Instance;
 
         SendCommand = new AsyncRelayCommand(SendAsync, () => CanSend);
         StopCommand = new AsyncRelayCommand(StopAsync, () => IsGenerating);
@@ -95,6 +99,18 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
 
         PendingAttachments.CollectionChanged += (_, _) => RefreshComposerState();
         _session.Changed += OnSessionChanged;
+        if (Settings is not null)
+        {
+            Settings.Route.PropertyChanged += OnRoutePropertyChanged;
+        }
+    }
+
+    private void OnRoutePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+    {
+        if (args.PropertyName is null or nameof(AiRouteChoiceViewModel.RouteText))
+        {
+            OnPropertyChanged(nameof(RouteText));
+        }
     }
 
     public ObservableCollection<QuickChatMessageViewModel> Messages { get; } = [];
@@ -160,13 +176,13 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
     private void OpenSettings()
     {
         IsHeaderExpanded = false;
+        IsConversationListOpen = false;
         CurrentPage = QuickChatPage.Settings;
     }
 
     [RelayCommand]
     private void BackToChat()
     {
-        Settings?.CancelApiKeyEditCommand.Execute(null);
         IsHeaderExpanded = false;
         CurrentPage = QuickChatPage.Chat;
     }
@@ -178,8 +194,14 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
         _dispatcher.Invoke(() =>
         {
             SynchronizeMessages();
+            SynchronizeConversations();
             IsGenerating = _session.IsGenerating;
             AdditionalInstructions = _session.AdditionalInstructions;
+            if (string.IsNullOrEmpty(DraftText) && _session.CurrentDraft is { } draft)
+            {
+                DraftText = draft;
+            }
+
             IsInitialized = true;
         });
     }
@@ -198,10 +220,15 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
         // and the problem is reported next to the composer the way Translation
         // reports it. Retry is deliberately not offered — there is nothing to
         // retry until a key exists.
-        if (_configurationProvider is not null
-            && _configurationProvider.GetConfiguration() is null)
+        if (_configurationProblem() is { } problem)
         {
-            ErrorMessage = AiConfigurationMessages.MissingApiKey;
+            ErrorMessage = problem;
+            return;
+        }
+
+        if (EditingMessage is { } edited)
+        {
+            await SendEditAsync(edited);
             return;
         }
 
@@ -244,7 +271,7 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
             // check and the request; keep the composer wording consistent.
             if (exception.FailureKind == QuickChatFailureKind.NotConfigured)
             {
-                ErrorMessage = AiConfigurationMessages.MissingApiKey;
+                ErrorMessage = exception.Message;
             }
         }
         finally
@@ -259,6 +286,260 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
     }
 
     public Task StopAsync() => _session.StopAsync();
+
+    // ---- Conversations ------------------------------------------------------------------
+
+    /// <summary>Saved conversations (titles only; messages load when one is opened).</summary>
+    public ObservableCollection<QuickChatConversationItemViewModel> Conversations { get; } = [];
+
+    public bool SupportsConversations => _session.SupportsMultipleConversations;
+
+    [ObservableProperty]
+    private bool _isConversationListOpen;
+
+    /// <summary>The conversation waiting for the user to confirm its deletion.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDeleteConversationConfirmationOpen))]
+    private QuickChatConversationItemViewModel? _pendingDeleteConversation;
+
+    public bool IsDeleteConversationConfirmationOpen => PendingDeleteConversation is not null;
+
+    /// <summary>A short result line for a handoff or conversation action (never message content).</summary>
+    [ObservableProperty]
+    private string? _statusMessage;
+
+    /// <summary>Who answers the next message ("OpenAI · GPT-5.6 Luna").</summary>
+    public string RouteText => Settings?.Route.RouteText ?? string.Empty;
+
+    [RelayCommand]
+    private void ToggleConversationList()
+    {
+        IsHeaderExpanded = false;
+        if (!IsConversationListOpen) CurrentPage = QuickChatPage.Chat;
+        IsConversationListOpen = !IsConversationListOpen;
+    }
+
+    [RelayCommand]
+    private async Task SwitchConversationAsync(QuickChatConversationItemViewModel? item)
+    {
+        if (item is null || !SupportsConversations) return;
+        IsConversationListOpen = false;
+        if (item.Id == _session.CurrentConversationId) return;
+        CancelEditCore();
+        try
+        {
+            await _session.SaveDraftAsync(DraftText);
+            await _session.SwitchToAsync(item.Id);
+            _dispatcher.Invoke(() =>
+            {
+                ComposerHistoryResetRequested?.Invoke(this, EventArgs.Empty);
+                DraftText = _session.CurrentDraft ?? string.Empty;
+                StatusMessage = null;
+            });
+        }
+        catch (InvalidOperationException exception)
+        {
+            StatusMessage = exception.Message;
+            SynchronizeConversations();
+        }
+    }
+
+    [RelayCommand]
+    private void RequestDeleteConversation(QuickChatConversationItemViewModel? item)
+    {
+        if (item is null || !SupportsConversations) return;
+        PendingDeleteConversation = item;
+    }
+
+    [RelayCommand]
+    private void CancelDeleteConversation() => PendingDeleteConversation = null;
+
+    [RelayCommand]
+    private async Task ConfirmDeleteConversationAsync()
+    {
+        var item = PendingDeleteConversation;
+        PendingDeleteConversation = null;
+        if (item is null) return;
+        var wasCurrent = item.Id == _session.CurrentConversationId;
+        if (wasCurrent) CancelEditCore();
+        try
+        {
+            await _session.DeleteConversationAsync(item.Id);
+            if (wasCurrent)
+            {
+                _dispatcher.Invoke(() =>
+                {
+                    ComposerHistoryResetRequested?.Invoke(this, EventArgs.Empty);
+                    DraftText = _session.CurrentDraft ?? string.Empty;
+                });
+            }
+        }
+        catch (InvalidOperationException exception)
+        {
+            StatusMessage = exception.Message;
+        }
+    }
+
+    // ---- Edit and regenerate ---------------------------------------------------------------
+
+    private string? _draftBeforeEdit;
+
+    /// <summary>The sent question being edited in the composer (Send asks it again).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsEditingMessage))]
+    private QuickChatMessageViewModel? _editingMessage;
+
+    public bool IsEditingMessage => EditingMessage is not null;
+
+    [RelayCommand(CanExecute = nameof(CanEditMessage))]
+    private void BeginEditMessage(QuickChatMessageViewModel? message)
+    {
+        if (!CanEditMessage(message)) return;
+        if (EditingMessage is null) _draftBeforeEdit = DraftText;
+        EditingMessage = message;
+        ComposerHistoryResetRequested?.Invoke(this, EventArgs.Empty);
+        DraftText = message!.Text ?? string.Empty;
+    }
+
+    private bool CanEditMessage(QuickChatMessageViewModel? message) =>
+        message is { IsUser: true } && !IsGenerating && IsInitialized;
+
+    [RelayCommand]
+    private void CancelEdit()
+    {
+        if (EditingMessage is null) return;
+        CancelEditCore();
+    }
+
+    private void CancelEditCore()
+    {
+        if (EditingMessage is null) return;
+        EditingMessage = null;
+        ComposerHistoryResetRequested?.Invoke(this, EventArgs.Empty);
+        DraftText = _draftBeforeEdit ?? string.Empty;
+        _draftBeforeEdit = null;
+    }
+
+    private async Task SendEditAsync(QuickChatMessageViewModel edited)
+    {
+        var text = DraftText;
+        if (string.IsNullOrWhiteSpace(text) && !edited.HasAttachments) return;
+        EditingMessage = null;
+        ComposerHistoryResetRequested?.Invoke(this, EventArgs.Empty);
+        DraftText = _draftBeforeEdit ?? string.Empty;
+        _draftBeforeEdit = null;
+        try
+        {
+            await _session.EditAndResendAsync(edited.Id, text);
+        }
+        catch (QuickChatServiceException exception) when (exception.FailureKind == QuickChatFailureKind.NotConfigured)
+        {
+            ErrorMessage = exception.Message;
+        }
+        catch (QuickChatServiceException)
+        {
+            // Shown inline on the new reply.
+        }
+        catch (InvalidOperationException exception)
+        {
+            StatusMessage = exception.Message;
+        }
+        finally
+        {
+            RefreshComposerState();
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRegenerate))]
+    private async Task RegenerateAsync(QuickChatMessageViewModel? message)
+    {
+        if (!CanRegenerate(message)) return;
+        if (_configurationProblem() is { } problem)
+        {
+            ErrorMessage = problem;
+            return;
+        }
+
+        try
+        {
+            await _session.RegenerateAsync(message!.Id);
+        }
+        catch (QuickChatServiceException)
+        {
+            // Shown inline on the reply.
+        }
+        catch (InvalidOperationException exception)
+        {
+            StatusMessage = exception.Message;
+        }
+    }
+
+    private bool CanRegenerate(QuickChatMessageViewModel? message) =>
+        message is { IsAssistant: true, IsLatest: true, IsInProgress: false } && !IsGenerating;
+
+    // ---- Handoffs (explicit actions only; nothing is sent anywhere automatically) ----------
+
+    /// <summary>
+    /// "Add to Notes" for an answer (or the selected part of it): the note opened last or a new
+    /// note, Markdown and formulas kept. Nothing is added until the user chooses.
+    /// </summary>
+    public INotesDestinationSource For(string text) => new NotesDestinationSource(
+        _toolHandoff,
+        () => Controls.ChatMarkdown.ChatMarkdownText.NormalizeMathDelimiters(text),
+        NotesContentKind.Markdown,
+        result => StatusMessage = result.Succeeded ? null : result.Message);
+
+    /// <summary>Notes exists in this window (false in isolated views and tests).</summary>
+    public bool CanAddToNotes => _toolHandoff is not UnavailableToolHandoff;
+
+    /// <summary>A new note from an answer (or the selected part of it); Markdown and formulas are kept.</summary>
+    [RelayCommand]
+    private async Task NewNoteFromTextAsync(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        var result = await _toolHandoff.AddMarkdownToNotesAsync(Controls.ChatMarkdown.ChatMarkdownText.NormalizeMathDelimiters(text));
+        StatusMessage = result.Succeeded ? null : result.Message;
+    }
+
+    /// <summary>Puts text in the Translation composer and shows Translation (nothing is translated until the user sends).</summary>
+    [RelayCommand]
+    private async Task OpenTextInTranslationAsync(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        var result = await _toolHandoff.OpenInTranslationAsync(text.Trim());
+        StatusMessage = result.Succeeded ? null : result.Message;
+    }
+
+    [RelayCommand]
+    private void CopyText(string? text)
+    {
+        if (!string.IsNullOrEmpty(text)) _clipboardService.SetText(text);
+    }
+
+    private void SynchronizeConversations()
+    {
+        var current = _session.CurrentConversationId;
+        var summaries = _session.Conversations;
+        Conversations.Clear();
+        foreach (var summary in summaries)
+        {
+            Conversations.Add(new QuickChatConversationItemViewModel(summary, summary.Id == current));
+        }
+
+        OnPropertyChanged(nameof(HasConversations));
+    }
+
+    public bool HasConversations => Conversations.Count > 0;
+
+    private void UpdateLatestFlags()
+    {
+        for (var index = 0; index < Messages.Count; index++)
+        {
+            Messages[index].IsLatest = index == Messages.Count - 1;
+        }
+
+        RegenerateCommand.NotifyCanExecuteChanged();
+    }
 
     public async Task RetryAsync(QuickChatMessageViewModel? message)
     {
@@ -282,6 +563,23 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
     public async Task NewChatAsync()
     {
         ThrowIfDisposed();
+        CancelEditCore();
+        if (SupportsConversations)
+        {
+            // The open conversation is kept (with its unsent text); images waiting in the
+            // composer are not part of any conversation yet, so they stay where they are.
+            await _session.SaveDraftAsync(DraftText);
+            await _session.NewChatAsync();
+            _dispatcher.Invoke(() =>
+            {
+                ComposerHistoryResetRequested?.Invoke(this, EventArgs.Empty);
+                DraftText = _session.CurrentDraft ?? string.Empty;
+                StatusMessage = null;
+                SynchronizeMessages();
+            });
+            return;
+        }
+
         await _session.NewChatAsync();
         var pending = PendingAttachments.ToArray();
         await DeletePendingAssetsAsync(pending);
@@ -299,7 +597,10 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
     private async Task RequestNewChatAsync()
     {
         IsHeaderExpanded = false;
-        if (HasConversationContent)
+        IsConversationListOpen = false;
+
+        // With saved conversations nothing is lost, so no confirmation is needed.
+        if (HasConversationContent && !SupportsConversations)
         {
             IsNewChatConfirmationOpen = true;
             return;
@@ -386,6 +687,19 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
 
         _disposed = true;
         _session.Changed -= OnSessionChanged;
+        if (Settings is not null)
+        {
+            Settings.Route.PropertyChanged -= OnRoutePropertyChanged;
+        }
+
+        try
+        {
+            // The unsent text comes back with its conversation next time.
+            await _session.SaveDraftAsync(EditingMessage is null ? DraftText : _draftBeforeEdit);
+        }
+        catch (Exception exception) when (exception is System.IO.IOException or UnauthorizedAccessException or OperationCanceledException or ObjectDisposedException)
+        {
+        }
         QuickChatPendingAttachmentViewModel[] pending = [];
         _dispatcher.Invoke(() => pending = PendingAttachments.ToArray());
         await DeletePendingAssetsAsync(pending);
@@ -408,6 +722,8 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
         SendCommand.NotifyCanExecuteChanged();
         StopCommand.NotifyCanExecuteChanged();
         RetryCommand.NotifyCanExecuteChanged();
+        RegenerateCommand.NotifyCanExecuteChanged();
+        BeginEditMessageCommand.NotifyCanExecuteChanged();
     }
 
     partial void OnIsInitializedChanged(bool value) => RefreshComposerState();
@@ -511,6 +827,9 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
                     InstructionsHistoryResetRequested?.Invoke(this, EventArgs.Empty);
                     AdditionalInstructions = _session.AdditionalInstructions;
                     break;
+                case QuickChatConversationChangeKind.ConversationsChanged:
+                    SynchronizeConversations();
+                    break;
             }
         });
     }
@@ -542,6 +861,7 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
         }
 
         CopyMessageCommand.NotifyCanExecuteChanged();
+        UpdateLatestFlags();
 
         OnPropertyChanged(nameof(HasConversationContent));
     }
@@ -552,10 +872,12 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable
         if (index < 0)
         {
             Messages.Add(CreateMessageViewModel(message));
+            UpdateLatestFlags();
         }
         else
         {
             Messages[index].UpdateFrom(message);
+            if (index == Messages.Count - 1) RegenerateCommand.NotifyCanExecuteChanged();
         }
 
         CopyMessageCommand.NotifyCanExecuteChanged();

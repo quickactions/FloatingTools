@@ -1,10 +1,19 @@
 namespace FloatingTools.App.Services;
 
+/// <summary>
+/// How much text one translation takes. Typed text and captured screen text share one limit:
+/// the request scales its output budget with the text (up to captured-paragraph size), so a
+/// separate, smaller limit for typed text had no technical reason.
+/// </summary>
 public static class TranslationInputLimits
 {
-    public const int MaximumWordCount = 30;
+    public const int MaximumWordCount = 400;
+
+    /// <summary>Characters (long words, code, text without spaces).</summary>
+    public const int MaximumLength = 4000;
+
     public const string MaximumWordCountMessage =
-        "Maximum 30 words per translation.";
+        "Maximum 400 words (4,000 characters) per translation.";
 
     public static int CountWords(string? text)
     {
@@ -34,5 +43,5 @@ public static class TranslationInputLimits
     }
 
     public static bool IsWithinWordLimit(string? text) =>
-        CountWords(text) <= MaximumWordCount;
+        (text?.Length ?? 0) <= MaximumLength && CountWords(text) <= MaximumWordCount;
 }

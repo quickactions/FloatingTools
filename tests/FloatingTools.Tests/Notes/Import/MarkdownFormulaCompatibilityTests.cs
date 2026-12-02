@@ -18,6 +18,7 @@ public sealed class MarkdownFormulaCompatibilityTests
         {
             TextNoteBlock text => Formulas(text),
             FormulaNoteBlock formula => [formula.Source],
+            TableNoteBlock table => (IReadOnlyList<string>)table.Cells.SelectMany(Formulas).ToList(),
             _ => []
         }).ToList();
 
@@ -42,17 +43,17 @@ public sealed class MarkdownFormulaCompatibilityTests
     [Fact]
     public void FormulasInTableCells_AreNativeFormulas_LikeInParagraphs()
     {
-        var block = SingleText("""
+        var table = Assert.IsType<TableNoteBlock>(Assert.Single(MarkdownNoteConverterTests.Import("""
             | # | formula |
             |---|---|
             | 1 | $n!$ |
             | 2 | $\dfrac{n!}{n_1!n_2!}$ |
             | 3 | $\dbinom{n}{r}$ |
             | 4 | $\dfrac{n!}{(n-r)!}=n(n-1)\cdots(n-r+1)$ |
-            """);
+            """)));
 
-        Assert.Equal("# | formula\n1 | ￼\n2 | ￼\n3 | ￼\n4 | ￼", Visible(block));
-        Assert.Equal([@"n!", @"\dfrac{n!}{n_1!n_2!}", @"\dbinom{n}{r}", @"\dfrac{n!}{(n-r)!}=n(n-1)\cdots(n-r+1)"], Formulas(block));
+        Assert.Equal(["#", "formula", "1", "￼", "2", "￼", "3", "￼", "4", "￼"], table.Cells.Select(Visible));
+        Assert.Equal([@"n!", @"\dfrac{n!}{n_1!n_2!}", @"\dbinom{n}{r}", @"\dfrac{n!}{(n-r)!}=n(n-1)\cdots(n-r+1)"], AllFormulas([table]));
     }
 
     // ------------------------------------------------------------------ Hebrew
@@ -150,9 +151,9 @@ public sealed class MarkdownFormulaCompatibilityTests
     [Fact]
     public void ADisplayParagraphWithAFormulaNotesCannotDraw_StaysText()
     {
-        var block = SingleText(@"$$\operatorname{Var}(X)=\sigma^2$$");
+        var block = SingleText(@"$$\mathbb{V}(X)=\sigma^2$$");
 
-        Assert.Equal(@"$$\operatorname{Var}(X)=\sigma^2$$", Visible(block)); // no known equivalent: kept readable
+        Assert.Equal(@"$$\mathbb{V}(X)=\sigma^2$$", Visible(block)); // no known equivalent: kept readable
         Assert.Empty(Formulas(block));
     }
 
@@ -163,7 +164,7 @@ public sealed class MarkdownFormulaCompatibilityTests
     [InlineData("Prices: $5, $10 or $15.")]
     [InlineData(@"Broken $\dfrac{a}{$ stays.")]
     [InlineData(@"Unclosed $\dbinom{n}{r} here.")]
-    [InlineData(@"Unknown $\operatorname{Var}(X)$ stays.")]
+    [InlineData(@"Unknown $\mathbb{V}(X)$ stays.")]
     [InlineData(@"Choose ${n \choose r}$ stays.")]
     public void PricesMalformedAndUnsupportedMath_StayText(string markdown)
     {

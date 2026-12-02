@@ -17,7 +17,15 @@ public sealed class CompactSettingsFormRuntimeTests
     public void ApplicationSelectsStayCompactAndAlignWithTheirSection(FlowDirection flow, double width)
         => WpfTestApplication.Run(() =>
         {
-            var view = new ApplicationSettingsView { FlowDirection = flow };
+            // Settings → AI is hosted only with a view model; its provider and model selects use the same form.
+            using var ai = TestAi.NoNetwork();
+            var aiSettings = new FloatingTools.App.ViewModels.AiSettingsViewModel(ai.Settings, new NoOpStore(), ai.Routing, ai.Client, new ImmediateDispatcher());
+            aiSettings.ToggleToolRoutesCommand.Execute(null); // the per-tool selects too
+            var view = new ApplicationSettingsView
+            {
+                FlowDirection = flow,
+                DataContext = new FloatingTools.App.ViewModels.SettingsViewModel(ai.Settings, new NoOpStore(), _ => { }, ai: aiSettings)
+            };
             var window = new Window { Content = view, Width = width, Height = 850, Left = -10000,
                 ShowInTaskbar = false, ShowActivated = false };
             try
@@ -25,7 +33,7 @@ public sealed class CompactSettingsFormRuntimeTests
                 window.Show();
                 window.UpdateLayout();
                 var combos = Descendants(view).OfType<ComboBox>().ToArray();
-                Assert.Equal(5, combos.Length); // Language, My language, Second language, Appearance, Default Model
+                Assert.Equal(12, combos.Length); // Language, My language, Second language, Appearance, Default provider, Default model, six per-tool models
                 foreach (var combo in combos)
                 {
                     // Application Settings currently has an English shell. Exercise the
@@ -75,6 +83,20 @@ public sealed class CompactSettingsFormRuntimeTests
             }
             finally { window.Close(); }
         });
+
+    private sealed class NoOpStore : FloatingTools.App.Services.IAppSettingsStore
+    {
+        public FloatingTools.App.Models.AppSettings Load() => new();
+
+        public bool Save(FloatingTools.App.Models.AppSettings settings) => true;
+    }
+
+    private sealed class ImmediateDispatcher : FloatingTools.App.Services.IUiDispatcher
+    {
+        public bool CheckAccess() => true;
+
+        public void Invoke(Action action) => action();
+    }
 
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {

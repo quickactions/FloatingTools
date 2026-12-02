@@ -96,8 +96,13 @@ public sealed class SettingsPageShellContractTests
         Assert.Equal("False", (string?)applicationShell.Attribute("IsHeaderVisible"));
         Assert.Equal("False", (string?)applicationShell.Attribute("IsBackVisible"));
         Assert.Empty(applicationShell.Descendants(Presentation + "ScrollViewer"));
-        Assert.Contains(applicationShell.Descendants(Presentation + "TextBlock"),
-            element => (string?)element.Attribute("Text") == "Application AI");
+        // Settings → AI sits inside the same shell and adds no scrolling of its own.
+        Assert.Contains(applicationShell.Descendants(), element => element.Name.LocalName == "AiSettingsView");
+        var ai = XDocument.Load(FindSourcePath("Views", "AiSettingsView.xaml"));
+        Assert.Empty(ai.Descendants(Presentation + "ScrollViewer")
+            .Where(element => !element.Ancestors(Presentation + "ControlTemplate").Any()));
+        Assert.Contains(ai.Descendants(Presentation + "TextBlock"),
+            element => (string?)element.Attribute("Text") == "AI");
     }
 
     [Fact]

@@ -115,7 +115,7 @@ public partial class NotesToolView
     // the user is (the match before, the caret), so finding never jumps back to the top.
     private int ChooseActive(NotesToolViewModel viewModel, NoteTextMatch? previous, bool nearCaret)
     {
-        var blocks = viewModel.ActiveBlocks;
+        var blocks = NoteTextSearch.TextBlocks(viewModel.ActiveBlocks).ToList(); // table cells in reading order too
         (int Block, int Offset)? from = null;
         if (previous is not null && blocks.IndexOf(previous.Block) is >= 0 and var previousBlock) from = (previousBlock, previous.Start);
         else if (nearCaret && _findReturn?.TryGetTarget(out var editor) == true && editor.DataContext is TextNoteBlock block
@@ -166,7 +166,7 @@ public partial class NotesToolView
         viewModel.PropertyChanged += FindOwner_OnPropertyChanged;
         _findObservedCollection = viewModel.ActiveBlocks;
         _findObservedCollection.CollectionChanged += FindBlocks_OnCollectionChanged;
-        foreach (var block in viewModel.ActiveBlocks.OfType<TextNoteBlock>())
+        foreach (var block in NoteTextSearch.TextBlocks(viewModel.ActiveBlocks))
         {
             block.PropertyChanged += FindBlock_OnPropertyChanged;
             _findObservedBlocks.Add(block);

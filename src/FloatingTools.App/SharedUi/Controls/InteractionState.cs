@@ -34,4 +34,18 @@ public static class InteractionState
 
     public static void SetIsSelected(DependencyObject element, bool value) =>
         element.SetValue(IsSelectedProperty, value);
+
+    /// <summary>
+    /// The control's menu is open (set by <see cref="AnchoredMenu"/>): the control shows an open
+    /// state, and a hover-revealed row it belongs to stays shown until the menu closes.
+    /// </summary>
+    public static readonly DependencyProperty IsMenuOpenProperty =
+        DependencyProperty.RegisterAttached("IsMenuOpen", typeof(bool),
+            typeof(InteractionState), new FrameworkPropertyMetadata(false));
+
+    public static bool GetIsMenuOpen(DependencyObject element) =>
+        (bool)element.GetValue(IsMenuOpenProperty);
+
+    public static void SetIsMenuOpen(DependencyObject element, bool value) =>
+        element.SetValue(IsMenuOpenProperty, value);
 }

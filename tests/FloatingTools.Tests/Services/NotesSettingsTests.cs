@@ -2,7 +2,7 @@ using System.IO;
 using FloatingTools.App.Models;
 using FloatingTools.App.Notes.Formatting;
 using FloatingTools.App.Services;
-using FloatingTools.App.Services.OpenAI;
+using FloatingTools.App.Services.Ai;
 using FloatingTools.App.ViewModels;
 using FloatingTools.Tests.Notes.Formatting;
 
@@ -77,7 +77,7 @@ public sealed class NotesSettingsTests : IDisposable
     private static NotesDefaultsViewModel ViewModel(AppSettings settings, IAppSettingsStore store) => new(settings, store);
 
     private static SettingsViewModel Global(AppSettings settings, IAppSettingsStore store) => new(
-        settings, store, new InMemorySecureApiKeyStore(), new TestOpenAiConfigurationProvider(), new NullOpenAiConnectionTester(), _ => { });
+        settings, store, _ => { });
 
     [Fact]
     public void TheNotesAndTheGlobalSettings_ShareOneSettingsFile_NeitherLosesTheOthers() => WpfTestApplication.Run(() =>

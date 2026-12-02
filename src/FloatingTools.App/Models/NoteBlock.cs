@@ -17,6 +17,7 @@ namespace FloatingTools.App.Models;
 [JsonDerivedType(typeof(LinkNoteBlock), "link")]
 [JsonDerivedType(typeof(FormulaNoteBlock), "formula")]
 [JsonDerivedType(typeof(DocumentNoteBlock), "document")]
+[JsonDerivedType(typeof(TableNoteBlock), "table")]
 public abstract partial class NoteBlock : ObservableObject
 {
     public Guid Id { get; set; } = Guid.NewGuid();

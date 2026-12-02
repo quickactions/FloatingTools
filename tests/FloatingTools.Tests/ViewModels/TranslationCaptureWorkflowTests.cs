@@ -252,7 +252,6 @@ public sealed class TranslationCaptureWorkflowTests
             savedWords,
             new NullSavedWordsExportService(),
             frequentWords,
-            new TestOpenAiConfigurationProvider(),
             appSettings: appSettings,
             settingsStore: store,
             screenTextCaptureService: capture,

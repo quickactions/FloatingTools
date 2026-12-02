@@ -31,17 +31,18 @@ public sealed class AppStartupTests
     {
         var source = File.ReadAllText(FindAppSourcePath()).ReplaceLineEndings("\n");
 
-        Assert.Contains("new WindowsDpapiAiCredentialStoreProvider", source);
-        Assert.Contains("var aiConfigurationResolver = new AiConfigurationResolver", source);
-        Assert.Contains("aiCredentialStores.GetStore(", source);
-        Assert.Contains("AiCredentialScope.Application", source);
-        Assert.Contains("new ApplicationOpenAiConfigurationProvider", source);
-        Assert.Contains("new AiOpenAiConfigurationProvider", source);
-        Assert.Contains("var applicationConnectionTester = new OpenAiConnectionTester", source);
-        Assert.Contains("var translationConnectionTester = new OpenAiConnectionTester", source);
+        Assert.Contains("var aiCredentials = new AiCredentialVault(credentialDirectory);", source);
+        Assert.Contains("aiCredentials.PromoteLegacyOpenAiKey(", source);
+        Assert.Contains("var aiRouting = new AiRouting(settings);", source);
+        Assert.Contains("_aiClient = AiClient.Create(aiRouting, aiCredentials, aiModels);", source);
+        Assert.Contains("ITranslationService translationService = new AiTranslationService(aiClient);", source);
         Assert.Contains(
-            "frequentWordsService,\n            openAiConfigurationProvider,\n            settings",
+            "frequentWordsService,\n            settings,\n            settingsService",
             source);
+        Assert.Contains("RouteChoice(AiPurpose.Translation)", source);
+        // No tool composes a provider of its own.
+        Assert.DoesNotContain("OpenAiConnectionTester", source);
+        Assert.DoesNotContain("OpenAiConfigurationProvider", source);
     }
 
     [Fact]

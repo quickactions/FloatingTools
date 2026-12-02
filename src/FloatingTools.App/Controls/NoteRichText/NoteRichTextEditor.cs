@@ -611,10 +611,19 @@ public sealed partial class NoteRichTextEditor : RichTextBox, INoteTextEditor
         bool Escapes = false,
         NoteTextFormatting? Formatting = null);
 
-    internal DataObject CreateDataObject(IReadOnlyList<InlineMathSpan> spans, TextFormatting? formatting = null)
+    internal DataObject CreateDataObject(IReadOnlyList<InlineMathSpan> spans, TextFormatting? formatting = null) =>
+        CreateClipboardData(spans, formatting);
+
+    /// <summary>
+    /// What Notes puts on the clipboard for <paramref name="spans"/>: plain text for other
+    /// applications (<paramref name="plainText"/> when given, else prose with $formulas$) and
+    /// the private format that pastes back into a note as the same text and formulas. Other
+    /// read-only views (Quick Chat answers) use it so their formulas paste into Notes as formulas.
+    /// </summary>
+    internal static DataObject CreateClipboardData(IReadOnlyList<InlineMathSpan> spans, TextFormatting? formatting = null, string? plainText = null)
     {
         var data = new DataObject();
-        data.SetText(PortableText(spans), TextDataFormat.UnicodeText);
+        data.SetText(plainText ?? PortableText(spans), TextDataFormat.UnicodeText);
         var content = InlineMathText.Serialize(spans);
         var clip = new ClipboardContent(content.Text, content.Inputs, content.Escapes,
             formatting is { IsEmpty: false } ? NoteTextFormatting.From(formatting, content.Text, content.Escapes) : null);
@@ -757,7 +766,7 @@ public sealed partial class NoteRichTextEditor : RichTextBox, INoteTextEditor
         return position;
     }
 
-    private static void ClipboardRetry(Action action)
+    internal static void ClipboardRetry(Action action)
     {
         for (var attempt = 0; ; attempt++)
         {

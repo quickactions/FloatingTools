@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using FloatingTools.App.Controls.ChatMarkdown;
 using FloatingTools.App.Converters;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
@@ -54,46 +55,62 @@ public sealed class QuickChatParagraphRuntimeTests
                     .Single(element => element.Name == "ConversationScrollViewer");
                 var messageItemsControl = FindDescendants<ItemsControl>(view)
                     .Single(element => element.Name == "MessageItemsControl");
-                var paragraphs = FindDescendants<TextBox>(view)
+                // Questions: one selectable paragraph per direction run, as typed.
+                var questions = FindDescendants<TextBox>(view)
                     .Where(element => element.DataContext is QuickChatParagraphPresentation)
                     .ToArray();
-                Assert.Equal(4, paragraphs.Length);
+                // Answers: Markdown, one visible selectable rich text per answer.
+                var answers = FindDescendants<ChatMarkdownView>(view)
+                    .Where(element => element.IsVisible)
+                    .ToArray();
+                Assert.Equal(2, questions.Length);
+                Assert.Equal(2, answers.Length);
 
-                paragraphs[0].Select(0, 8);
-                Assert.Equal(HebrewWrappingText[..8], paragraphs[0].SelectedText);
-                paragraphs[2].Select(0, 8);
-                Assert.Equal(EnglishWrappingText[..8], paragraphs[2].SelectedText);
+                questions[0].Select(0, 8);
+                Assert.Equal(HebrewWrappingText[..8], questions[0].SelectedText);
+                questions[1].Select(0, 8);
+                Assert.Equal(EnglishWrappingText[..8], questions[1].SelectedText);
+                answers[1].SelectAll();
+                Assert.Equal(EnglishWrappingText, answers[1].SelectedText);
 
-                for (var index = 0; index < paragraphs.Length; index++)
+                FrameworkElement[] texts = [questions[0], answers[0], questions[1], answers[1]];
+                for (var index = 0; index < texts.Length; index++)
                 {
-                    var paragraph = paragraphs[index];
-                    var paragraphPresenter = FindAncestor<ContentPresenter>(paragraph, _ => true);
-                    var paragraphItemsControl = FindAncestor<ItemsControl>(paragraph,
-                        element => !ReferenceEquals(element, messageItemsControl));
-                    var messageSurface = FindAncestor<Border>(paragraph,
+                    var text = texts[index];
+                    var messageSurface = FindAncestor<Border>(text,
                         element => element.Name == "MessageSurface");
-                    var messageHoverArea = FindAncestor<Grid>(paragraph,
+                    var messageHoverArea = FindAncestor<Grid>(text,
                         element => element.Name == "MessageHoverArea");
                     var outerPresenter = FindAncestor<ContentPresenter>(messageHoverArea!, _ => true);
 
-                    Assert.NotNull(paragraphPresenter);
-                    Assert.NotNull(paragraphItemsControl);
                     Assert.NotNull(messageSurface);
                     Assert.NotNull(messageHoverArea);
                     Assert.NotNull(outerPresenter);
 
                     var role = index is 0 or 2 ? "user" : "assistant";
                     var language = index < 2 ? "Hebrew" : "English";
+                    var expectedFlow = language == "Hebrew" ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
                     WriteGeometry($"{role} {language} outer", outerPresenter!, conversationViewport);
                     WriteGeometry($"{role} {language} hover", messageHoverArea!, conversationViewport);
                     WriteGeometry($"{role} {language} surface", messageSurface!, conversationViewport);
-                    WriteGeometry($"{role} {language} paragraphs", paragraphItemsControl!, conversationViewport);
-                    WriteGeometry($"{role} {language} paragraph presenter", paragraphPresenter!, conversationViewport);
-                    WriteGeometry($"{role} {language} text", paragraph, conversationViewport);
+                    WriteGeometry($"{role} {language} text", text, conversationViewport);
 
-                    AssertParagraph(paragraph,
-                        language == "Hebrew" ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
-                        TextAlignment.Left);
+                    if (text is TextBox question)
+                    {
+                        var paragraphPresenter = FindAncestor<ContentPresenter>(question, _ => true);
+                        var paragraphItemsControl = FindAncestor<ItemsControl>(question,
+                            element => !ReferenceEquals(element, messageItemsControl));
+                        Assert.NotNull(paragraphPresenter);
+                        Assert.NotNull(paragraphItemsControl);
+                        WriteGeometry($"{role} {language} paragraphs", paragraphItemsControl!, conversationViewport);
+                        WriteGeometry($"{role} {language} paragraph presenter", paragraphPresenter!, conversationViewport);
+                        AssertParagraph(question, expectedFlow, TextAlignment.Left);
+                    }
+                    else
+                    {
+                        AssertAnswer((ChatMarkdownView)text, expectedFlow);
+                    }
+
                     Assert.Equal(HorizontalAlignment.Stretch, outerPresenter!.HorizontalAlignment);
                     Assert.Equal(HorizontalAlignment.Stretch,
                         messageItemsControl.HorizontalContentAlignment);
@@ -101,7 +118,7 @@ public sealed class QuickChatParagraphRuntimeTests
                     AssertClose(outerPresenter.ActualWidth - messageHoverArea!.Margin.Left
                         - messageHoverArea.Margin.Right, messageHoverArea.ActualWidth, 1);
 
-                    var ink = GetLastLineInk(paragraph, messageSurface!);
+                    var ink = GetLastLineInk(text, messageSurface!);
                     _output.WriteLine(
                         $"{role} {language} last ink: lines={ink.LineCount}, left={ink.Left}, right={ink.Right}, " +
                         $"leftMargin={ink.LeftMargin}, rightMargin={ink.RightMargin}");
@@ -131,6 +148,8 @@ public sealed class QuickChatParagraphRuntimeTests
     public void MixedLanguageLineResolver_AnchorsHebrewDominantAndEnglishInkPhysically()
         => RunSta(() =>
         {
+            // An answer is Markdown: the Hebrew-dominant line is a list item opening with an
+            // English word, and still reads right to left (the chat mixed-line rule).
             const string hebrewDominant =
                 "- Windows מאפשר צילום מסך מהיר בעברית ומציג את התוצאה הנכונה בתוך החלון בצורה ברורה ונוחה למשתמש.";
             const string english =
@@ -159,23 +178,23 @@ public sealed class QuickChatParagraphRuntimeTests
                 DrainDispatcher();
                 window.UpdateLayout();
 
-                var paragraphs = FindDescendants<TextBox>(view)
-                    .Where(element => element.DataContext is QuickChatParagraphPresentation)
+                var answers = FindDescendants<ChatMarkdownView>(view)
+                    .Where(element => element.IsVisible)
                     .ToArray();
-                Assert.Equal(2, paragraphs.Length);
+                Assert.Equal(2, answers.Length);
                 var expectedFlows = new[]
                 {
                     FlowDirection.RightToLeft,
                     FlowDirection.LeftToRight
                 };
-                for (var index = 0; index < paragraphs.Length; index++)
+                for (var index = 0; index < answers.Length; index++)
                 {
-                    var paragraph = paragraphs[index];
-                    var surface = FindAncestor<Border>(paragraph,
+                    var answer = answers[index];
+                    var surface = FindAncestor<Border>(answer,
                         element => element.Name == "MessageSurface");
                     Assert.NotNull(surface);
-                    AssertParagraph(paragraph, expectedFlows[index], TextAlignment.Left);
-                    var ink = GetLastLineInk(paragraph, surface!);
+                    AssertAnswer(answer, expectedFlows[index]);
+                    var ink = GetLastLineInk(answer, surface!);
                     Assert.True(ink.LineCount >= 2);
                     Assert.True(index == 0
                         ? ink.RightMargin < ink.LeftMargin
@@ -188,6 +207,19 @@ public sealed class QuickChatParagraphRuntimeTests
                 window.Close();
             }
         });
+
+    // An answer: one block reading in its own direction, filling the message surface.
+    private static void AssertAnswer(ChatMarkdownView answer, FlowDirection expectedFlow)
+    {
+        var messageSurface = FindAncestor<Border>(answer, element => element.Name == "MessageSurface");
+        Assert.NotNull(messageSurface);
+        var block = Assert.Single(answer.Document.Blocks);
+        Assert.Equal(expectedFlow, block.FlowDirection);
+        Assert.Equal(HorizontalAlignment.Stretch, answer.HorizontalAlignment);
+        Assert.True(answer.ActualWidth > 250, $"Answer width was {answer.ActualWidth}.");
+        Assert.True(Math.Abs(answer.ActualWidth
+            - (messageSurface!.ActualWidth - messageSurface.Padding.Left - messageSurface.Padding.Right)) < 1);
+    }
 
     private const string HebrewWrappingText =
         "זהו טקסט ארוך בעברית שנועד להישבר למספר שורות בתוך חלון השיחה כדי לבדוק כיוון ויישור בצורה אמינה ועקבית בכל מצב. סוף";
@@ -311,7 +343,7 @@ public sealed class QuickChatParagraphRuntimeTests
     }
 
     private static LastLineInk GetLastLineInk(
-        TextBox paragraph,
+        FrameworkElement paragraph,
         FrameworkElement renderRoot)
     {
         var width = Math.Max(1, (int)Math.Ceiling(renderRoot.ActualWidth));

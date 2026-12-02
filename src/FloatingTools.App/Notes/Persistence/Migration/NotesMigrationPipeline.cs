@@ -139,6 +139,7 @@ public static class NotesMigrationPipeline
         || note.Blocks.OfType<LinkListNoteBlock>().Any(block => block.Items.Count > 0)
         || note.Blocks.OfType<FormulaNoteBlock>().Any(block => !string.IsNullOrWhiteSpace(block.Source))
         || note.Blocks.OfType<DocumentNoteBlock>().Any()
+        || note.Blocks.OfType<TableNoteBlock>().Any()
         // What a newer build wrote is content even when this build cannot see it.
         || NotesCompatibility.HasPreservedContent(note);
 }

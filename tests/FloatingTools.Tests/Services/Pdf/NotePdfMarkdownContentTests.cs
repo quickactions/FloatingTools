@@ -97,7 +97,9 @@ public sealed class NotePdfMarkdownContentTests
         Assert.Contains("1. one", text);
         Assert.Contains("2. two", text);
         Assert.Contains(MarkdownNoteConverter.QuotePrefix + "quoted text", text);
-        Assert.Contains($"Rule{MarkdownNoteConverter.CellSeparator}Formula", text.Replace("￼", string.Empty).Replace("  ", " "));
+        // The table is a table: a row's cells read across one line, in column order.
+        Assert.Contains(text.Split('\n'), line => line.IndexOf("Rule", StringComparison.Ordinal) is >= 0 and var rule
+            && line.IndexOf("Formula", StringComparison.Ordinal) > rule);
         Assert.Contains("Product", text);
     }
 

@@ -215,11 +215,13 @@ public sealed class ToolHeaderControl : Button
     private Window? _outsideClickWindow;
     private Button? _secondaryActionButton;
     private bool _isOutsideClickSubscribed;
+    private FrameworkElement? _escapeRoot;
 
     public ToolHeaderControl()
     {
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
+        KeyDown += OnMenuKeyDown;
     }
 
     public override void OnApplyTemplate()
@@ -272,6 +274,8 @@ public sealed class ToolHeaderControl : Button
         UnsubscribeOutsideClick();
         _outsideClickWindow = window;
         _outsideClickWindow.PreviewMouseLeftButtonDown += OnWindowPreviewMouseLeftButtonDown;
+        _escapeRoot = ExpandedContentRoot;
+        _escapeRoot?.AddHandler(KeyDownEvent, new KeyEventHandler(OnMenuKeyDown));
         _isOutsideClickSubscribed = true;
     }
 
@@ -283,6 +287,8 @@ public sealed class ToolHeaderControl : Button
         }
 
         _outsideClickWindow.PreviewMouseLeftButtonDown -= OnWindowPreviewMouseLeftButtonDown;
+        _escapeRoot?.RemoveHandler(KeyDownEvent, new KeyEventHandler(OnMenuKeyDown));
+        _escapeRoot = null;
         _outsideClickWindow = null;
         _isOutsideClickSubscribed = false;
     }
@@ -303,7 +309,20 @@ public sealed class ToolHeaderControl : Button
         IsMenuOpen = false;
     }
 
-    private static bool IsWithin(object originalSource, DependencyObject? root)
+    // Escape on the header or on a menu item closes the open menu (and only that: the key goes
+    // no further), like any menu. Bubbling and unhandled only: a control in the menu that owns
+    // Escape (a rename box) acts first, and a text field in it keeps the panel's Escape (close).
+    private void OnMenuKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.Key != Key.Escape || !IsMenuOpen || Keyboard.Modifiers != ModifierKeys.None) return;
+        if (e.OriginalSource is System.Windows.Controls.Primitives.TextBoxBase) return;
+        var focusWasInMenu = IsWithin(Keyboard.FocusedElement, ExpandedContentRoot);
+        IsMenuOpen = false;
+        e.Handled = true;
+        if (focusWasInMenu) Focus(); // the keyboard returns to the header that opened it
+    }
+
+    private static bool IsWithin(object? originalSource, DependencyObject? root)
     {
         if (root is null)
         {

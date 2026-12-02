@@ -74,6 +74,8 @@ public sealed partial class NoteCollectionViewModel : ObservableObject
             else if (block is FormulaNoteBlock formula) yield return formula.Source;
             else if (block is ImageNoteBlock image) yield return ImageTitlePolicy.GetDisplayTitle(note, image);
             else if (block is DocumentNoteBlock document) yield return document.DisplayName; // its name only, never its content (N9)
+            else if (block is TableNoteBlock table)
+                foreach (var cell in table.Cells) yield return cell.Text;
         }
     }
 

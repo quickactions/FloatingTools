@@ -66,13 +66,16 @@ public sealed class TranslationOperationsTests
     }
 
     [Fact]
-    public void Validate_TypedAndCapturedTextHaveTheirOwnLimits()
+    public void Validate_TypedAndCapturedTextShareTheLimit_WithTheirOwnMessages()
     {
         var fortyWords = string.Join(' ', Enumerable.Repeat("word", 40));
+        var typedTooMany = string.Join(' ', Enumerable.Repeat("w", TranslationInputLimits.MaximumWordCount + 1));
         var tooManyWords = string.Join(' ', Enumerable.Repeat("w", TranslationOperations.CapturedTextMaximumWordCount + 1));
         var tooLong = new string('a', TranslationOperations.CapturedTextMaximumLength + 1);
 
-        Assert.Equal(TranslationInputLimits.MaximumWordCountMessage, TranslationOperations.Validate(fortyWords, TranslationInputOrigin.Typed));
+        Assert.Null(TranslationOperations.Validate(fortyWords, TranslationInputOrigin.Typed));
+        Assert.Equal(TranslationInputLimits.MaximumWordCountMessage, TranslationOperations.Validate(typedTooMany, TranslationInputOrigin.Typed));
+        Assert.Equal(TranslationInputLimits.MaximumWordCountMessage, TranslationOperations.Validate(tooLong, TranslationInputOrigin.Typed));
         Assert.Null(TranslationOperations.Validate(fortyWords, TranslationInputOrigin.Captured));
         Assert.Equal(TranslationOperations.CapturedTextTooLongMessage, TranslationOperations.Validate(tooManyWords, TranslationInputOrigin.Captured));
         Assert.Equal(TranslationOperations.CapturedTextTooLongMessage, TranslationOperations.Validate(tooLong, TranslationInputOrigin.Captured));

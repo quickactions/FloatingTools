@@ -341,7 +341,7 @@ public sealed class TranslationWordHoverRuntimeTests
         var store = new InMemoryTranslationHistoryStore();
         var viewModel = new TranslationToolViewModel(
             new UnconfiguredTranslationService(), store,
-            new NullClipboardService(), new TestOpenAiConfigurationProvider());
+            new NullClipboardService());
         var now = DateTimeOffset.UtcNow;
         viewModel.Items.Add(new TranslationEntryViewModel(new TranslationEntry
         {

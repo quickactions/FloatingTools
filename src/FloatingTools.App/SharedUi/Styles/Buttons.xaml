@@ -53,6 +53,10 @@
                             <Setter TargetName="ButtonSurface" Property="Background"
                                     Value="{DynamicResource FloatingToolsBrushSurfaceSelected}" />
                         </Trigger>
+                        <Trigger Property="controls:InteractionState.IsMenuOpen" Value="True">
+                            <Setter TargetName="ButtonSurface" Property="Background"
+                                    Value="{DynamicResource FloatingToolsBrushSurfaceSelected}" />
+                        </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="ButtonSurface"
                                     Property="Background"
@@ -84,6 +88,10 @@
                                     Value="{DynamicResource FloatingToolsBrushSurfaceHover}" />
                         </Trigger>
                         <Trigger Property="controls:InteractionState.IsSelected" Value="True">
+                            <Setter TargetName="ButtonSurface" Property="Background"
+                                    Value="{DynamicResource FloatingToolsBrushSurfaceSelected}" />
+                        </Trigger>
+                        <Trigger Property="controls:InteractionState.IsMenuOpen" Value="True">
                             <Setter TargetName="ButtonSurface" Property="Background"
                                     Value="{DynamicResource FloatingToolsBrushSurfaceSelected}" />
                         </Trigger>
@@ -124,9 +132,68 @@
                             <Setter TargetName="ButtonSurface" Property="Background"
                                     Value="{DynamicResource FloatingToolsBrushSurfaceSelected}" />
                         </Trigger>
+                        <Trigger Property="controls:InteractionState.IsMenuOpen" Value="True">
+                            <Setter TargetName="ButtonSurface" Property="Background"
+                                    Value="{DynamicResource FloatingToolsBrushSurfaceSelected}" />
+                        </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="ButtonSurface"
                                     Property="Background"
+                                    Value="{DynamicResource FloatingToolsBrushSurfacePressed}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+
+    <!-- Removing one item from a list row (a chat; later notes, history entries, events): a
+         symmetrical X drawn as two strokes, centred in a square target. Quiet at rest, the
+         error colour on hover or keyboard focus, so the destructive action reads as one. The
+         button only asks: the item's own confirmation and undo policy stay with its tool. -->
+    <Style x:Key="FloatingToolsSharedRemoveItemButtonStyle"
+           TargetType="{x:Type Button}"
+           BasedOn="{StaticResource FloatingToolsSharedButtonBaseStyle}">
+        <Setter Property="Width" Value="{StaticResource FloatingToolsSizeRowActionButton}" />
+        <Setter Property="Height" Value="{StaticResource FloatingToolsSizeRowActionButton}" />
+        <Setter Property="Padding" Value="{StaticResource FloatingToolsSpacingNone}" />
+        <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundMuted}" />
+        <Setter Property="HorizontalAlignment" Value="Right" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type Button}">
+                    <Border x:Name="ButtonSurface"
+                            Background="{TemplateBinding Background}"
+                            CornerRadius="{StaticResource FloatingToolsRadiusControl}">
+                        <Path x:Name="Glyph"
+                              Width="{StaticResource FloatingToolsSizeRowActionGlyph}"
+                              Height="{StaticResource FloatingToolsSizeRowActionGlyph}"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              Stretch="Fill"
+                              Data="M 0,0 L 1,1 M 1,0 L 0,1"
+                              Stroke="{TemplateBinding Foreground}"
+                              StrokeThickness="1.4"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="ButtonSurface" Property="Background"
+                                    Value="{DynamicResource FloatingToolsBrushSurfaceHover}" />
+                            <Setter TargetName="Glyph" Property="Stroke"
+                                    Value="{DynamicResource FloatingToolsBrushStatusError}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="ButtonSurface" Property="Background"
+                                    Value="{DynamicResource FloatingToolsBrushSurfaceHover}" />
+                            <Setter TargetName="Glyph" Property="Stroke"
+                                    Value="{DynamicResource FloatingToolsBrushStatusError}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="ButtonSurface" Property="Background"
                                     Value="{DynamicResource FloatingToolsBrushSurfacePressed}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
@@ -158,6 +225,10 @@
                                     Value="{DynamicResource FloatingToolsBrushSurfaceHover}" />
                         </Trigger>
                         <Trigger Property="controls:InteractionState.IsSelected" Value="True">
+                            <Setter TargetName="ButtonSurface" Property="Background"
+                                    Value="{DynamicResource FloatingToolsBrushSurfaceSelected}" />
+                        </Trigger>
+                        <Trigger Property="controls:InteractionState.IsMenuOpen" Value="True">
                             <Setter TargetName="ButtonSurface" Property="Background"
                                     Value="{DynamicResource FloatingToolsBrushSurfaceSelected}" />
                         </Trigger>

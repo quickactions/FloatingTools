@@ -115,8 +115,7 @@ public sealed class InteractionStateMatrixRuntimeTests
             var viewModel = new TranslationToolViewModel(
                 new UnconfiguredTranslationService(),
                 new InMemoryTranslationHistoryStore(),
-                new NullClipboardService(),
-                new TestOpenAiConfigurationProvider());
+                new NullClipboardService());
             var view = new TranslationToolView { DataContext = viewModel };
             var window = Show(view, 420, 600);
             try

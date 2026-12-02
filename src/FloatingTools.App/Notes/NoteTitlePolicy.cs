@@ -15,7 +15,8 @@ namespace FloatingTools.App.Notes;
 /// - formula block: its source;
 /// - image: its own title, when the user gave it one;
 /// - document: its original file name without the extension;
-/// - link list: its first link's name, else its host.
+/// - link list: its first link's name, else its host;
+/// - table: its first cell that offers a title (row by row).
 ///
 /// With no title anywhere: "Image note" for a note with images, else "Untitled note". New
 /// block types (an imported document's file name, a Markdown heading) plug in with
@@ -33,6 +34,8 @@ public static class NoteTitlePolicy
         // N9: a document's original name without its extension ("Discrete Probability.pdf" → "Discrete Probability").
         Register<DocumentNoteBlock>(document => NoteTitleGenerator.FromLine(System.IO.Path.GetFileNameWithoutExtension(document.FileName)));
         Register<LinkListNoteBlock>(LinkTitle);
+        // A table: its first cell with a title, row by row (usually a header).
+        Register<TableNoteBlock>(table => table.Cells.Select(TextTitle).FirstOrDefault(title => title is { Length: > 0 }));
     }
 
     /// <summary>

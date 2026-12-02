@@ -24,7 +24,11 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Equal(100, result.LargePanelZoomPercentage);
         Assert.Null(result.PanelZoomPercentage);
         Assert.Equal(OpenAiModelOptions.DefaultModel, result.TranslationModel);
-        Assert.Equal(OpenAiModelOptions.DefaultModel, result.Ai.Translation.Model);
+        // A fresh install: every tool inherits the application default (OpenAI, Luna).
+        Assert.True(result.Ai.Translation.IsInherited);
+        Assert.Equal(
+            new FloatingTools.App.Services.Ai.AiRoute(FloatingTools.App.Services.Ai.AiPurpose.Translation, FloatingTools.App.Services.Ai.AiProviderId.OpenAI, OpenAiModelOptions.DefaultModel),
+            new FloatingTools.App.Services.Ai.AiRouting(result).Resolve(FloatingTools.App.Services.Ai.AiPurpose.Translation));
         Assert.Equal(ApplicationLanguageMode.System, result.ApplicationLanguage);
         Assert.Equal(TranslationLanguageMode.Automatic, result.LanguageMode);
         Assert.Equal(200, result.HistoryLimit);
@@ -354,6 +358,14 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.True(loaded.Ai.QuickChat.UseAppCredentials);
         Assert.Equal(OpenAiModelOptions.LegacyNanoModel, loaded.Ai.Translation.Model);
         Assert.Null(loaded.Ai.QuickChat.Model);
+        // The shared AI platform: Translation keeps its OpenAI model as an override, word
+        // meanings (which used the Translation model) keep it too, everything else inherits.
+        Assert.Equal(FloatingTools.App.Services.Ai.AiRouting.CurrentVersion, loaded.Ai.ConfigurationVersion);
+        Assert.Equal("OpenAI", loaded.Ai.Translation.Provider);
+        Assert.Equal("OpenAI", loaded.Ai.Hover.Provider);
+        Assert.Equal(OpenAiModelOptions.LegacyNanoModel, loaded.Ai.Hover.Model);
+        Assert.True(loaded.Ai.QuickChat.IsInherited);
+        Assert.True(loaded.Ai.NotesEditing.IsInherited);
     }
 
     [Fact]

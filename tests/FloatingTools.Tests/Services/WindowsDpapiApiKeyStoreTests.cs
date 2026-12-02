@@ -1,4 +1,4 @@
-using FloatingTools.App.Services.OpenAI;
+using FloatingTools.App.Services.Ai;
 
 namespace FloatingTools.Tests.Services;
 

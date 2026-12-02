@@ -130,6 +130,9 @@ internal sealed class NotePdfDocumentBuilder
                 // N9: the document itself is not embedded; its name says what was there.
                 AddPlain(NoteDocumentExport.Placeholder(document));
                 break;
+            case TableNoteBlock table when table.Rows.Count > 0:
+                AddTable(table);
+                break;
         }
     }
 
@@ -138,6 +141,19 @@ internal sealed class NotePdfDocumentBuilder
     private void AddText(TextNoteBlock block)
     {
         if (block.Text.Length == 0) return;
+        foreach (var (paragraph, isHeading) in TextParagraphs(block))
+        {
+            paragraph.MinOrphanLines = ParagraphLinesToKeep;
+            paragraph.MinWidowLines = ParagraphLinesToKeep;
+            KeepHeadingWithNext(paragraph, isHeading);
+            _document.Blocks.Add(paragraph);
+        }
+    }
+
+    // A text block's paragraphs as the editor draws them (direction, alignment, styles, formulas).
+    private List<(Paragraph Paragraph, bool IsHeading)> TextParagraphs(TextNoteBlock block)
+    {
+        var result = new List<(Paragraph, bool)>();
         var spans = InlineMathText.Parse(block.Text, block.MathInputs, block.MathEscapes);
         var formatting = TextBlockFormatting.Resolve(block, out var units);
         var resolution = TextDirectionResolver.Resolve(NoteContentPresentation.ProseOf(spans));
@@ -156,11 +172,10 @@ internal sealed class NotePdfDocumentBuilder
             paragraph.FlowDirection = flowDirection;
             paragraph.TextAlignment = NoteContentPresentation.ParagraphAlignment(
                 formatting.AlignmentOf(index), _defaults.Alignment, rightToLeft) ?? blockAlignment;
-            paragraph.MinOrphanLines = ParagraphLinesToKeep;
-            paragraph.MinWidowLines = ParagraphLinesToKeep;
-            KeepHeadingWithNext(paragraph, IsHeadingLike(formatting, units, index));
-            _document.Blocks.Add(paragraph);
+            result.Add((paragraph, IsHeadingLike(formatting, units, index)));
         }
+
+        return result;
     }
 
     private Run CreateRun(string text, CharacterStyle style)
@@ -216,6 +231,75 @@ internal sealed class NotePdfDocumentBuilder
     {
         _consecutiveHeadings = isHeading ? _consecutiveHeadings + 1 : 0;
         paragraph.KeepWithNext = isHeading && _consecutiveHeadings <= MaximumKeptHeadings;
+    }
+
+    // ------------------------------------------------------------------ tables
+
+    /// <summary>
+    /// A table as a WPF flow table, drawn and paginated by WPF like the rest of the note: the
+    /// page width shared by its columns, cell text wrapped (never cut), thin borders (vector
+    /// lines in the PDF), the header row bold on a light shade. Pages break between rows; a
+    /// Hebrew table runs right to left.
+    /// </summary>
+    private void AddTable(TableNoteBlock table)
+    {
+        _consecutiveHeadings = 0;
+        var border = NoteContentPresentation.CreateFrozenBrush(Color.FromRgb(0xBF, 0xC3, 0xC8));
+        var header = NoteContentPresentation.CreateFrozenBrush(Color.FromRgb(0xF1, 0xF3, 0xF4));
+        const double Line = 0.75;
+        var flowTable = new Table
+        {
+            CellSpacing = 0,
+            BorderBrush = border,
+            BorderThickness = new Thickness(Line, Line, 0, 0),
+            FlowDirection = Notes.Tables.NoteTables.IsRightToLeft(table) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
+            Margin = new Thickness(0, 4, 0, 10)
+        };
+        var columns = table.ColumnCount;
+        // The page width is fixed: with many columns the default text (not text with its own
+        // size) gets smaller, down to three quarters, so ordinary words still fit their cells.
+        if (columns > 5) flowTable.FontSize = _defaults.Dips * Math.Max(0.75, 5.5 / columns);
+        for (var column = 0; column < columns; column++)
+            flowTable.Columns.Add(new TableColumn { Width = new GridLength(1, GridUnitType.Star) });
+
+        var rows = new TableRowGroup();
+        for (var rowIndex = 0; rowIndex < table.Rows.Count; rowIndex++)
+        {
+            var isHeader = rowIndex == 0 && table.HasHeaderRow;
+            var row = new TableRow();
+            if (isHeader)
+            {
+                row.Background = header;
+                row.FontWeight = FontWeights.SemiBold;
+            }
+
+            var cells = table.Rows[rowIndex].Cells;
+            for (var column = 0; column < columns; column++)
+            {
+                var cell = new TableCell
+                {
+                    BorderBrush = border,
+                    BorderThickness = new Thickness(0, 0, Line, Line),
+                    Padding = new Thickness(5, 3, 5, 3)
+                };
+                if (column < cells.Count && cells[column].Text.Length > 0)
+                {
+                    foreach (var (paragraph, _) in TextParagraphs(cells[column]))
+                    {
+                        paragraph.Margin = new Thickness(0);
+                        cell.Blocks.Add(paragraph);
+                    }
+                }
+
+                if (cell.Blocks.Count == 0) cell.Blocks.Add(new Paragraph { Margin = new Thickness(0) });
+                row.Cells.Add(cell);
+            }
+
+            rows.Rows.Add(row);
+        }
+
+        flowTable.RowGroups.Add(rows);
+        _document.Blocks.Add(flowTable);
     }
 
     // ------------------------------------------------------------------ other blocks

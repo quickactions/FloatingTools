@@ -99,6 +99,12 @@ public static class NoteWordExporter
                     case DocumentNoteBlock attachedDocument:
                         body.Append(CreateDocumentParagraph(attachedDocument));
                         break;
+
+                    case TableNoteBlock table when table.Rows.Count > 0:
+                        body.Append(CreateTable(mainPart, table, defaults, ids));
+                        // Two tables in a row would merge into one in Word: a paragraph keeps them apart.
+                        body.Append(new W.Paragraph(new W.ParagraphProperties(new W.SpacingBetweenLines { After = "0" })));
+                        break;
                 }
             }
 
@@ -180,6 +186,89 @@ public static class NoteWordExporter
         }
 
         return paragraph;
+    }
+
+    /// <summary>
+    /// A note table as a native Word table: the page's width shared by its columns, thin
+    /// borders, the header row bold on a light shade and repeated on each page. Cells hold
+    /// their paragraphs as body text does (formatting, links, equations). A Hebrew table runs
+    /// right to left (w:bidiVisual), so its first column is on the right as in Notes.
+    /// </summary>
+    private static W.Table CreateTable(MainDocumentPart mainPart, TableNoteBlock table, NoteTextDefaults defaults, DrawingIds ids)
+    {
+        const string BorderColor = "BFC3C8";
+        var columns = table.ColumnCount;
+        var printableTwips = (int)(PageWidthTwips - (PageMarginTwips * 2));
+        var columnTwips = printableTwips / columns;
+        var rightToLeft = Notes.Tables.NoteTables.IsRightToLeft(table);
+
+        var properties = new W.TableProperties();
+        if (rightToLeft) properties.Append(new W.BiDiVisual());
+        properties.Append(
+            new W.TableWidth { Width = "5000", Type = W.TableWidthUnitValues.Pct },
+            new W.TableBorders(
+                new W.TopBorder { Val = W.BorderValues.Single, Size = 4, Color = BorderColor },
+                new W.LeftBorder { Val = W.BorderValues.Single, Size = 4, Color = BorderColor },
+                new W.BottomBorder { Val = W.BorderValues.Single, Size = 4, Color = BorderColor },
+                new W.RightBorder { Val = W.BorderValues.Single, Size = 4, Color = BorderColor },
+                new W.InsideHorizontalBorder { Val = W.BorderValues.Single, Size = 4, Color = BorderColor },
+                new W.InsideVerticalBorder { Val = W.BorderValues.Single, Size = 4, Color = BorderColor }),
+            new W.TableLayout { Type = W.TableLayoutValues.Fixed },
+            new W.TableCellMarginDefault(
+                new W.TopMargin { Width = "40", Type = W.TableWidthUnitValues.Dxa },
+                new W.TableCellLeftMargin { Width = 100, Type = W.TableWidthValues.Dxa },
+                new W.BottomMargin { Width = "40", Type = W.TableWidthUnitValues.Dxa },
+                new W.TableCellRightMargin { Width = 100, Type = W.TableWidthValues.Dxa }));
+
+        var grid = new W.TableGrid();
+        for (var column = 0; column < columns; column++) grid.Append(new W.GridColumn { Width = columnTwips.ToString(System.Globalization.CultureInfo.InvariantCulture) });
+        var result = new W.Table(properties, grid);
+
+        for (var rowIndex = 0; rowIndex < table.Rows.Count; rowIndex++)
+        {
+            var isHeader = rowIndex == 0 && table.HasHeaderRow;
+            var row = new W.TableRow();
+            if (isHeader) row.Append(new W.TableRowProperties(new W.TableHeader()));
+            var cells = table.Rows[rowIndex].Cells;
+            for (var column = 0; column < columns; column++)
+            {
+                var cellProperties = new W.TableCellProperties(
+                    new W.TableCellWidth { Width = columnTwips.ToString(System.Globalization.CultureInfo.InvariantCulture), Type = W.TableWidthUnitValues.Dxa });
+                if (isHeader) cellProperties.Append(new W.Shading { Val = W.ShadingPatternValues.Clear, Color = "auto", Fill = "F1F3F4" });
+                var cell = new W.TableCell(cellProperties);
+                var source = column < cells.Count ? cells[column] : new TextNoteBlock();
+                var isRtl = ParagraphDirectionResolver.Resolve(source.Text) == System.Windows.FlowDirection.RightToLeft;
+                foreach (var line in FormattedTextExport.ParagraphsWithFormulas(source))
+                {
+                    var paragraph = CreateFormattedParagraph(mainPart, line, isRtl, defaults, ids);
+                    if (paragraph.ParagraphProperties?.GetFirstChild<W.SpacingBetweenLines>() is { } spacing) spacing.After = "0";
+                    if (isHeader) MakeBold(paragraph);
+                    cell.Append(paragraph);
+                }
+
+                // A cell always holds a paragraph.
+                if (!cell.Elements<W.Paragraph>().Any())
+                    cell.Append(new W.Paragraph(new W.ParagraphProperties(new W.SpacingBetweenLines { After = "0" })));
+                row.Append(cell);
+            }
+
+            result.Append(row);
+        }
+
+        return result;
+    }
+
+    // Header cells are bold, whatever their own formatting says (the order inside w:rPr matters).
+    private static void MakeBold(W.Paragraph paragraph)
+    {
+        foreach (var run in paragraph.Descendants<W.Run>())
+        {
+            var properties = run.RunProperties ??= new W.RunProperties();
+            if (properties.GetFirstChild<W.Bold>() is not null) continue;
+            var index = properties.GetFirstChild<W.RunFonts>() is null ? 0 : 1;
+            properties.InsertAt(new W.BoldComplexScript(), index);
+            properties.InsertAt(new W.Bold(), index);
+        }
     }
 
     /// <summary>Drawing ids, unique in the document (pictures and formula pictures).</summary>

@@ -12,7 +12,7 @@ namespace FloatingTools.Tests.Notes.Import;
 /// </summary>
 public sealed class HtmlNoteConverterTests
 {
-    private static HtmlImportResult Convert(string html) => HtmlNoteConverter.Convert(html, Options);
+    internal static HtmlImportResult Convert(string html) => HtmlNoteConverter.Convert(html, Options);
 
     private static IReadOnlyList<TextNoteBlock> Texts(string html) => Convert(html).Blocks.OfType<TextNoteBlock>().ToList();
 
@@ -82,10 +82,14 @@ public sealed class HtmlNoteConverterTests
             """);
         Assert.Equal(string.Join("\n",
             "• first", "• second", "    ◦ inner", "", "3. three", "4. four", "", "☑ done", "☐ todo", "", "│ quoted", "",
-            MarkdownNoteConverter.Rule, "", "  keep   spaces", "line two", "", "A | B", "1 | 2"), text);
-        var block = Texts("<table><tr><th>Head</th><td>cell</td></tr></table>")[0];
-        Assert.True(StyleOf(block, "Head").Bold);
-        Assert.False(StyleOf(block, "cell").Bold);
+            MarkdownNoteConverter.Rule, "", "  keep   spaces", "line two"), text);
+        // The table is a native table, after the text (NoteTableImportTests has the details).
+        var blocks = Convert("<pre>x</pre><table><thead><tr><th>A</th><th>B</th></tr></thead><tr><td>1</td><td>2</td></tr></table>").Blocks;
+        var table = Assert.IsType<TableNoteBlock>(blocks[^1]);
+        Assert.Equal(["A", "B", "1", "2"], table.Cells.Select(Visible));
+        var sideHeader = Assert.IsType<TableNoteBlock>(Assert.Single(Convert("<table><tr><th>Head</th><td>cell</td></tr></table>").Blocks));
+        Assert.True(StyleOf(sideHeader.Cells.First(), "Head").Bold);
+        Assert.False(StyleOf(sideHeader.Cells.Last(), "cell").Bold);
         Assert.Equal(MarkdownNoteConverter.CodeFontFamily, StyleOf(Texts("<pre>x = 1</pre>")[0], "x = 1").Family);
     }
 

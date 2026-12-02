@@ -6,7 +6,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
-using FloatingTools.App.Services.OpenAI;
+using FloatingTools.App.Services.Ai;
 
 namespace FloatingTools.Tests.Services;
 
@@ -149,13 +149,13 @@ public sealed class ActiveQuickChatConversationTests : IDisposable
     {
         var attachment = Attachment("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png");
         var cache = new QuickChatAttachmentContentCache();
-        cache.SetDataUrl(attachment.AssetFileName, "data:image/png;base64,cached");
+        cache.SetBase64(attachment.AssetFileName, "cached");
         var session = CreateSession(attachmentContentCache: cache);
         await session.InitializeAsync();
 
         await session.DeleteUnsentAttachmentAsync(attachment.AssetFileName);
 
-        Assert.False(cache.TryGetDataUrl(attachment.AssetFileName, out _));
+        Assert.False(cache.TryGetBase64(attachment.AssetFileName, out _));
     }
 
     [Fact]
@@ -164,7 +164,7 @@ public sealed class ActiveQuickChatConversationTests : IDisposable
         var attachment = Attachment("cccccccccccccccccccccccccccccc.png");
         var imageStore = new RecordingImageStore(_directory, attachment.AssetFileName);
         var cache = new QuickChatAttachmentContentCache();
-        cache.SetDataUrl(attachment.AssetFileName, "data:image/png;base64,cached");
+        cache.SetBase64(attachment.AssetFileName, "cached");
         var store = new RecordingStore(State(User("caption", attachment)));
         var session = CreateSession(
             store,
@@ -174,7 +174,7 @@ public sealed class ActiveQuickChatConversationTests : IDisposable
 
         await session.NewChatAsync();
 
-        Assert.False(cache.TryGetDataUrl(attachment.AssetFileName, out _));
+        Assert.False(cache.TryGetBase64(attachment.AssetFileName, out _));
     }
 
     [Fact]
@@ -349,7 +349,7 @@ public sealed class ActiveQuickChatConversationTests : IDisposable
         Assert.Equal(0, service.CallCount);
         Assert.Equal("Always answer in Hebrew.", store.Saves[^1].AdditionalInstructions);
         Assert.DoesNotContain(
-            QuickChatOpenAiRequestBuilder.ProductInstruction,
+            QuickChatRequestBuilder.ProductInstruction,
             JsonSerializer.Serialize(store.Saves[^1]));
     }
 
@@ -758,7 +758,7 @@ public sealed class ActiveQuickChatConversationTests : IDisposable
 
     private sealed class ScriptedService(
         params Func<CancellationToken, IAsyncEnumerable<QuickChatStreamEvent>>[] scripts)
-        : IQuickChatOpenAiService
+        : IQuickChatAiService
     {
         private readonly Queue<Func<CancellationToken, IAsyncEnumerable<QuickChatStreamEvent>>>
             _scripts = new(scripts);

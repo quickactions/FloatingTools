@@ -46,6 +46,9 @@ public partial class NotesToolView : UserControl
 
     public AnchoredPopupHost NotesPopupHostElement => NotesPopupHost;
 
+    /// <summary>The note page's one text selection (paragraphs and table cells).</summary>
+    internal NotesSelectionOwnership SelectionOwnership { get; }
+
     public NotesToolView()
     {
         InitializeComponent();
@@ -84,6 +87,8 @@ public partial class NotesToolView : UserControl
                 _imageToggleGeneration++;
         };
         AddHandler(PreviewMouseDownEvent, new MouseButtonEventHandler(OnNotesPreviewMouseDown), true);
+        // One selection across the page's paragraphs and table cells.
+        SelectionOwnership = new NotesSelectionOwnership(this, NoteBlocksItemsControl);
         NotePageScrollViewer.ScrollChanged += (_, e) =>
         {
             if (e.VerticalChange != 0) _scrolledSinceLastPress = true;
@@ -296,8 +301,9 @@ public partial class NotesToolView : UserControl
         var focusedTextBox = FindAncestor<TextBoxBase>(Keyboard.FocusedElement as DependencyObject);
         return NotesHistoryShortcutRouter.Route(
             key, modifiers, focusedTextBox is not null,
-            focusedTextBox is { Name: "TextBlockEditor" } and INoteTextEditor,
-            viewModel.CanUndoDocumentOperation, viewModel.CanRedoDocumentOperation);
+            focusedTextBox is { Name: "TextBlockEditor" or Controls.NoteTable.NoteTableControl.CellEditorName } and INoteTextEditor,
+            viewModel.CanUndoDocumentOperation, viewModel.CanRedoDocumentOperation,
+            isTableCellEditor: focusedTextBox is { Name: Controls.NoteTable.NoteTableControl.CellEditorName });
     }
 
     internal async Task ExecuteDocumentHistoryAsync(NotesHistoryAction action)
@@ -329,7 +335,7 @@ public partial class NotesToolView : UserControl
         }
 
         var focusedTextBox = FindAncestor<TextBoxBase>(Keyboard.FocusedElement as DependencyObject);
-        var isNoteEditor = focusedTextBox is { Name: "TextBlockEditor" } and INoteTextEditor;
+        var isNoteEditor = focusedTextBox is { Name: "TextBlockEditor" or Controls.NoteTable.NoteTableControl.CellEditorName } and INoteTextEditor;
         var historyAction = ResolveHistoryShortcut(e.Key, Keyboard.Modifiers);
         if (historyAction == NotesHistoryAction.NativeRedo
             && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift)
@@ -654,6 +660,7 @@ public partial class NotesToolView : UserControl
             || FindDataContext<LinkListNoteBlock>(source) is not null
             || FindDataContext<FormulaNoteBlock>(source) is not null
             || FindDataContext<DocumentNoteBlock>(source) is not null // its card and Open externally handle their own presses
+            || FindDataContext<TableNoteBlock>(source) is not null // its cells and actions handle their own presses
             || DataContext is not NotesToolViewModel viewModel)
         {
             return;
@@ -1164,6 +1171,37 @@ public partial class NotesToolView : UserControl
         if (GetContextImage(sender) is not { } image) return;
         await CaptureImageAsync(new NotesImageInsertionTarget.AfterBlock(image));
     }
+
+    // ------------------------------------------------------------------ tables
+
+    private async void InsertionInsertTableMenuItem_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (GetInsertionZone(sender) is not { } zone) return;
+        await InsertTableAsync(new NotesImageInsertionTarget.Boundary(zone.Tag as NoteBlock));
+    }
+
+    private async void TextBlockInsertTableMenuItem_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (GetContextTextBox(sender) is not { DataContext: TextNoteBlock block } contextEditor
+            || contextEditor is not INoteTextEditor textBox) return;
+        await InsertTableAsync(new NotesImageInsertionTarget.Text(
+            block, textBox.SelectionStart, textBox.SelectionLength));
+    }
+
+    /// <summary>Insert table: a new empty table at the target, with the keyboard in its first cell.</summary>
+    internal async Task<TableNoteBlock?> InsertTableAsync(NotesImageInsertionTarget target)
+    {
+        if (DataContext is not NotesToolViewModel viewModel) return null;
+        var table = await viewModel.InsertTableAsync(target);
+        if (table is null) return null;
+        UpdateLayout();
+        FindTableControl(table)?.FocusCell(0, 0);
+        return table;
+    }
+
+    internal Controls.NoteTable.NoteTableControl? FindTableControl(TableNoteBlock table) =>
+        FindDescendants<FrameworkElement>(NoteBlocksItemsControl).OfType<Controls.NoteTable.NoteTableControl>()
+            .FirstOrDefault(control => ReferenceEquals(control.Table, table));
 
     // ------------------------------------------------------------------ documents (N9)
 

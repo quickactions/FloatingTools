@@ -42,7 +42,7 @@ public sealed class NotesRichEditorViewTests(ITestOutputHelper output)
             Assert.Equal(2, editors.Count);
             Assert.All(editors, editor => Assert.IsType(rich ? typeof(NoteRichTextEditor) : typeof(NoteDirectionalTextBox), editor));
             // No second editor and no extra user-facing controls: the same block menu.
-            Assert.Equal(["Copy block", "Cut block", "Delete block", "Insert formula", "Capture image", "Add PDF…"],
+            Assert.Equal(["Copy block", "Cut block", "Delete block", "Insert formula", "Insert table", "Capture image", "Add PDF…"],
                 editors[0].ContextMenu!.Items.OfType<MenuItem>().Select(item => (string)item.Header));
             Assert.Equal(f.First.Text, ((INoteTextEditor)editors[0]).Text);
         }, rich, new TextNoteBlock { Text = "a $x^{2}$ b" }, Image(), new TextNoteBlock { Text = "after" });
@@ -684,7 +684,7 @@ public sealed class NotesRichEditorViewTests(ITestOutputHelper output)
     private static List<InlineMathInput>? InputsFor(string text) =>
         text.Contains("x^{2}", StringComparison.Ordinal) ? [new("x^{2}", "x^2")] : null;
 
-    private static ImageNoteBlock Image() => new() { AssetFileName = "missing-image.png" };
+    internal static ImageNoteBlock Image() => new() { AssetFileName = "missing-image.png" };
 
     private static string AutomationProperties(InlineFormulaElement element) =>
         System.Windows.Automation.AutomationProperties.GetName(element);

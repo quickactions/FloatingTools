@@ -227,7 +227,7 @@ public sealed class NoteAiAssistantTests
         var assistant = new NoteAiAssistant(new FakeNoteAiService());
         WpfTestApplication.Run(() =>
         {
-            var valid = assistant.ValidFormulas([@"E\left[X^{2}\right] - \left(E\left[X\right]\right)^{2}", @"\operatorname{Var}(X)", @"\frac{1}{", @"\sum_{k = 1}^{n} \frac{1}{k}"]);
+            var valid = assistant.ValidFormulas([@"E\left[X^{2}\right] - \left(E\left[X\right]\right)^{2}", @"\mathbb{R}^{n}", @"\frac{1}{", @"\sum_{k = 1}^{n} \frac{1}{k}"]);
             Assert.Equal([@"E\left[X^{2}\right] - \left(E\left[X\right]\right)^{2}", @"\sum_{k = 1}^{n} \frac{1}{k}"], valid.Select(formula => formula.Latex));
         });
     }
@@ -333,7 +333,12 @@ public sealed class NoteAiAssistantTests
             Assert.Equal(7, messages.Distinct().Count()); // Incomplete reads as an unusable reply
         }
 
-        Assert.Contains("OpenAI", NoteAiStrings.HebrewStrings.NotConfigured);
+        // Notes AI may be routed to any provider: the key messages name none, and point to Settings.
+        Assert.Contains("API", NoteAiStrings.HebrewStrings.NotConfigured);
+        Assert.Contains("בהגדרות", NoteAiStrings.HebrewStrings.NotConfigured);
+        Assert.Contains("Settings", NoteAiStrings.EnglishStrings.NotConfigured);
+        Assert.DoesNotContain("OpenAI", NoteAiStrings.EnglishStrings.NotConfigured);
+        Assert.DoesNotContain("OpenAI", NoteAiStrings.HebrewStrings.Unauthorized);
         Assert.Equal(["נסח", "תקן", "תרגם", "נוסחה", "אחר"],
             new[] { NoteAiAction.Rewrite, NoteAiAction.Correct, NoteAiAction.Translate, NoteAiAction.Formula, NoteAiAction.Custom }.Select(NoteAiStrings.HebrewStrings.Label));
     }

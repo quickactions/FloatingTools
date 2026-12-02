@@ -186,10 +186,8 @@ public partial class TranslationToolView : UserControl
     private void MoreActionsButton_OnClick(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { ContextMenu: { } menu } button) return;
-        menu.PlacementTarget = button;
-        menu.Placement = PlacementMode.Bottom;
         menu.DataContext = button.DataContext;
-        menu.IsOpen = true;
+        SharedUi.Controls.AnchoredMenu.Open(menu, button);
     }
 
     private void EntryTextBox_OnPreviewMouseDoubleClick(
@@ -277,31 +275,6 @@ public partial class TranslationToolView : UserControl
     {
         // The retained view must keep tracking results while the panel is hidden.
         SmoothWheelScrollBehavior.Cancel(FeedScrollViewer);
-    }
-
-    private void SaveApiKey_OnClick(object sender, RoutedEventArgs e)
-    {
-        if (_viewModel?.Settings.SaveApiKey(SettingsApiKeyPasswordBox.Password)
-            == true)
-        {
-            SettingsApiKeyPasswordBox.Clear();
-        }
-    }
-
-    private void CancelApiKey_OnClick(object sender, RoutedEventArgs e)
-    {
-        _viewModel?.Settings.CancelApiKeyEditCommand.Execute(null);
-        SettingsApiKeyPasswordBox.Clear();
-    }
-
-    private void SettingsApiKeyPasswordBox_OnIsVisibleChanged(
-        object sender,
-        DependencyPropertyChangedEventArgs e)
-    {
-        if (e.NewValue is false)
-        {
-            SettingsApiKeyPasswordBox.Clear();
-        }
     }
 
     private void UnsubscribeFromItems()

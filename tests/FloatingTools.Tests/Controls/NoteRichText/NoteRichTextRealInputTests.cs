@@ -163,6 +163,7 @@ public sealed class NoteRichTextRealInputTests(ITestOutputHelper output)
         A = 0x41, C = 0x43, V = 0x56, X = 0x58, Y = 0x59, Z = 0x5A, Space = 0x20, Enter = 0x0D, Escape = 0x1B, F2 = 0x71,
         Alt = 0x12, B = 0x42, I = 0x49, K = 0x4B, F10 = 0x79,
         F = 0x46, PageDown = 0x22, D0 = 0x30, OemPlus = 0xBB, OemMinus = 0xBD,
+        Tab = 0x09, Up = 0x26, Down = 0x28,
     }
 
     /// <summary>Sends input only while the test window is the foreground window under the pointer.</summary>
@@ -514,7 +515,7 @@ public sealed class NoteRichTextRealInputTests(ITestOutputHelper output)
             Keyboard = new KeyboardInput
             {
                 VirtualKey = key,
-                Flags = (up ? KeyUp : 0) | (key is (ushort)Key.End or (ushort)Key.Left or (ushort)Key.Right or (ushort)Key.Delete ? Extended : 0)
+                Flags = (up ? KeyUp : 0) | (key is (ushort)Key.End or (ushort)Key.Left or (ushort)Key.Right or (ushort)Key.Up or (ushort)Key.Down or (ushort)Key.Delete ? Extended : 0)
             }
         };
 

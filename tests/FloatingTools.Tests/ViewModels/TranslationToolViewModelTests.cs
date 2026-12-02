@@ -1,6 +1,6 @@
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
-using FloatingTools.App.Services.OpenAI;
+using FloatingTools.App.Services.Ai;
 using FloatingTools.App.ViewModels;
 using System.Windows;
 
@@ -71,11 +71,11 @@ public sealed class TranslationToolViewModelTests
     }
 
     [Fact]
-    public async Task MoreThanThirtyWords_IsNotSentAndKeepsComposerText()
+    public async Task MoreThanTheMaximumWords_IsNotSentAndKeepsComposerText()
     {
         var service = new RecordingTranslationService("unused");
         var viewModel = CreateViewModel(service);
-        var text = string.Join(' ', Enumerable.Repeat("word", 31));
+        var text = string.Join(' ', Enumerable.Repeat("word", TranslationInputLimits.MaximumWordCount + 1));
         viewModel.InputText = text;
 
         await viewModel.RequestTranslationAsync();
@@ -90,13 +90,13 @@ public sealed class TranslationToolViewModelTests
     }
 
     [Fact]
-    public void ReducingInputToThirtyWords_ClearsValidationAndEnablesSend()
+    public void ReducingInputToTheMaximum_ClearsValidationAndEnablesSend()
     {
         var viewModel = CreateViewModel(new RecordingTranslationService("Result"));
-        viewModel.InputText = string.Join(' ', Enumerable.Repeat("word", 31));
+        viewModel.InputText = string.Join(' ', Enumerable.Repeat("word", TranslationInputLimits.MaximumWordCount + 1));
         Assert.NotNull(viewModel.InputValidationMessage);
 
-        viewModel.InputText = string.Join(' ', Enumerable.Repeat("word", 30));
+        viewModel.InputText = string.Join(' ', Enumerable.Repeat("word", TranslationInputLimits.MaximumWordCount));
 
         Assert.Null(viewModel.InputValidationMessage);
         Assert.True(viewModel.SendCommand.CanExecute(null));
@@ -314,16 +314,17 @@ public sealed class TranslationToolViewModelTests
     }
 
     [Fact]
-    public void Constructor_RequiresExplicitOpenAiConfigurationProvider()
+    public void Constructor_RequiresATranslationService()
     {
+        // Provider configuration is no longer a constructor dependency: the shared AI client
+        // reads the route and key at send time.
         var exception = Assert.Throws<ArgumentNullException>(() =>
             new TranslationToolViewModel(
-                new UnconfiguredTranslationService(),
+                null!,
                 new InMemoryTranslationHistoryStore(),
-                new RecordingClipboardService(),
-                null!));
+                new RecordingClipboardService()));
 
-        Assert.Equal("configurationProvider", exception.ParamName);
+        Assert.Equal("translationService", exception.ParamName);
     }
 
     [Fact]
@@ -1090,7 +1091,8 @@ public sealed class TranslationToolViewModelTests
     [Fact]
     public void Menu_NavigatesDirectlyBetweenPagesAndPreservesPageState()
     {
-        var viewModel = CreateViewModel();
+        using var ai = TestAi.NoNetwork();
+        var viewModel = CreateViewModelWithAi(ai);
         viewModel.InputText = "composer draft";
         viewModel.SavedWords.SearchQuery = "repository";
         viewModel.FrequentWords.ToggleSortCommand.Execute(null);
@@ -1108,30 +1110,35 @@ public sealed class TranslationToolViewModelTests
 
         viewModel.ToggleAppMenuCommand.Execute(null);
         viewModel.OpenSettingsCommand.Execute(null);
-        viewModel.Settings.SelectedTranslationAiModel = OpenAiModelOptions.FastModel;
+        var terra = viewModel.Settings.TranslationRoute!.Options.Single(option => option.Model == OpenAiModelOptions.FastModel);
+        viewModel.Settings.TranslationRoute.Selected = terra;
         viewModel.ToggleAppMenuCommand.Execute(null);
         viewModel.OpenSavedWordsCommand.Execute(null);
 
         Assert.True(viewModel.IsSavedWordsPage);
         Assert.False(viewModel.IsAppMenuOpen);
-        Assert.Equal(OpenAiModelOptions.FastModel,
-            viewModel.Settings.SelectedTranslationAiModel);
+        Assert.Same(terra, viewModel.Settings.TranslationRoute.Selected);
+        Assert.Equal(OpenAiModelOptions.FastModel, ai.Client.Resolve(AiPurpose.Translation).Model);
     }
 
     [Fact]
     public void SelectingCurrentPage_OnlyClosesMenuWithoutResettingState()
     {
-        var viewModel = CreateViewModel();
+        using var ai = TestAi.NoNetwork();
+        var viewModel = CreateViewModelWithAi(ai);
         viewModel.OpenSettingsCommand.Execute(null);
-        viewModel.Settings.UseAppCredentials = false;
-        viewModel.Settings.BeginApiKeyEditCommand.Execute(null);
+        viewModel.Settings.Ai!.Providers[0].BeginEditCommand.Execute(null);
         viewModel.ToggleAppMenuCommand.Execute(null);
 
         viewModel.OpenSettingsCommand.Execute(null);
 
         Assert.True(viewModel.IsSettingsPage);
         Assert.False(viewModel.IsAppMenuOpen);
-        Assert.True(viewModel.Settings.IsApiKeyEditing);
+        Assert.True(viewModel.Settings.Ai.Providers[0].IsEditing);
+
+        // Leaving the settings page discards a key being typed.
+        viewModel.OpenSavedWordsCommand.Execute(null);
+        Assert.False(viewModel.Settings.Ai.Providers[0].IsEditing);
     }
 
     [Theory]
@@ -1402,8 +1409,31 @@ public sealed class TranslationToolViewModelTests
         new(
             translationService ?? new UnconfiguredTranslationService(),
             historyStore ?? new InMemoryTranslationHistoryStore(),
-            clipboardService ?? new RecordingClipboardService(),
-            new TestOpenAiConfigurationProvider());
+            clipboardService ?? new RecordingClipboardService());
+
+    private static TranslationToolViewModel CreateViewModelWithAi(TestAi ai)
+    {
+        var store = new InMemoryAppSettingsStore(ai.Settings);
+        var aiSettings = new AiSettingsViewModel(ai.Settings, store, ai.Routing, ai.Client, new ImmediateAiDispatcher());
+        return new TranslationToolViewModel(
+            new UnconfiguredTranslationService(),
+            new InMemoryTranslationHistoryStore(),
+            new RecordingClipboardService(),
+            new SavedWordsService(new InMemorySavedWordsStore()),
+            new NullSavedWordsExportService(),
+            new FrequentWordsService(new InMemoryFrequentWordsStore()),
+            appSettings: ai.Settings,
+            settingsStore: store,
+            ai: aiSettings,
+            translationRoute: aiSettings.RouteFor(AiPurpose.Translation));
+    }
+
+    private sealed class ImmediateAiDispatcher : IUiDispatcher
+    {
+        public bool CheckAccess() => true;
+
+        public void Invoke(Action action) => action();
+    }
 
     private static async Task<SavedWordsService> CreateSavedWordsServiceAsync()
     {
@@ -1427,8 +1457,7 @@ public sealed class TranslationToolViewModelTests
             new RecordingClipboardService(),
             savedWords,
             new NullSavedWordsExportService(),
-            frequentWords,
-            new TestOpenAiConfigurationProvider());
+            frequentWords);
         return (viewModel, frequentWords, savedWords);
     }
 
@@ -1440,8 +1469,6 @@ public sealed class TranslationToolViewModelTests
         var frequentWords = new FrequentWordsService(new InMemoryFrequentWordsStore());
         await frequentWords.InitializeAsync();
         var savedWords = await CreateSavedWordsServiceAsync();
-        var keyStore = new InMemorySecureApiKeyStore();
-        var configurationProvider = new TestOpenAiConfigurationProvider();
         return new TranslationToolViewModel(
             translationService,
             historyStore ?? new InMemoryTranslationHistoryStore(),
@@ -1449,11 +1476,8 @@ public sealed class TranslationToolViewModelTests
             savedWords,
             new NullSavedWordsExportService(),
             frequentWords,
-            configurationProvider,
             settings,
-            new InMemoryAppSettingsStore(settings),
-            keyStore,
-            new NullOpenAiConnectionTester());
+            new InMemoryAppSettingsStore(settings));
     }
 
     private static TranslationEntry CreateEntry(string source, string result)

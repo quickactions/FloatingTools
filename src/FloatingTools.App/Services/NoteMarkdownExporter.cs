@@ -119,11 +119,67 @@ public static class NoteMarkdownExporter
                 case DocumentNoteBlock document:
                     sections.Add(EscapeInline(NoteDocumentExport.Placeholder(document).Replace('\r', ' ').Replace('\n', ' ')));
                     break;
+
+                case TableNoteBlock table when table.Rows.Count > 0:
+                    sections.Add(TableMarkdown(table, options.DefaultPoints));
+                    break;
             }
         }
 
         return string.Join($"{Environment.NewLine}{Environment.NewLine}", sections)
             + Environment.NewLine;
+    }
+
+    /// <summary>
+    /// A table as a standard (GitHub-flavored) pipe table. Markdown tables always have a header
+    /// row: a table without one gets an empty header, so no cell is turned into a heading. A
+    /// cell is written like a paragraph (bold, italic, links, $formulas$), on one line: its own
+    /// line breaks become &lt;br&gt; (the one HTML element pipe tables are commonly read with)
+    /// and "|" is escaped.
+    /// </summary>
+    private static string TableMarkdown(TableNoteBlock table, double defaultPoints)
+    {
+        var columns = table.ColumnCount;
+        var rows = table.Rows.Select(row => Enumerable.Range(0, columns)
+            .Select(column => column < row.Cells.Count ? CellMarkdown(row.Cells[column], defaultPoints) : string.Empty)
+            .ToList()).ToList();
+        var header = table.HasHeaderRow ? rows[0] : Enumerable.Repeat(string.Empty, columns).ToList();
+        var body = table.HasHeaderRow ? rows.Skip(1) : rows;
+        var lines = new List<string>
+        {
+            Row(header),
+            "|" + string.Concat(Enumerable.Repeat(" --- |", columns))
+        };
+        lines.AddRange(body.Select(Row));
+        return string.Join(Environment.NewLine, lines);
+
+        static string Row(List<string> cells) => "| " + string.Join(" | ", cells) + " |";
+    }
+
+    private static string CellMarkdown(TextNoteBlock cell, double defaultPoints)
+    {
+        if (cell.Text.Length == 0) return string.Empty;
+        var formatting = TextBlockFormatting.Resolve(cell, out _);
+        var markdown = formatting.Marks.Any(IsMarkdownMark)
+            ? FormattedTextBlock(cell, formatting, defaultPoints)
+            : EscapeTextBlock(cell.Text, cell.MathEscapes);
+        var lines = markdown.Replace("\r\n", "\n").Split('\n')
+            .Select(line => line.TrimEnd().TrimStart('#', ' ')) // no heading markers inside a cell
+            .Where(line => line.Length > 0);
+        return EscapeBarePipes(string.Join("<br>", lines));
+    }
+
+    // Prose already writes "|" as "\|"; a bare one (in a $formula$, e.g. |A|) would end the cell.
+    private static string EscapeBarePipes(string cell)
+    {
+        var result = new StringBuilder(cell.Length + 4);
+        for (var index = 0; index < cell.Length; index++)
+        {
+            if (cell[index] == '|' && (index == 0 || cell[index - 1] != '\\')) result.Append('\\');
+            result.Append(cell[index]);
+        }
+
+        return result.ToString();
     }
 
     private static string EscapeTextBlock(string text, bool escapes)

@@ -20,8 +20,7 @@ public sealed class FocusSearchRuntimeTests
             var viewModel = new TranslationToolViewModel(
                 new UnconfiguredTranslationService(),
                 new InMemoryTranslationHistoryStore(),
-                new NullClipboardService(),
-                new TestOpenAiConfigurationProvider());
+                new NullClipboardService());
             viewModel.SavedWords.SearchQuery = "hello";
             var view = new TranslationToolView { DataContext = viewModel };
 

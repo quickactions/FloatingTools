@@ -14,6 +14,11 @@ public partial class TranslationToolViewModel
     /// <summary>The composer holds text and Notes and Quick Chat exist in this window.</summary>
     public bool CanHandOffComposer => _toolHandoff is not UnavailableToolHandoff && !string.IsNullOrWhiteSpace(InputText);
 
+    /// <summary>"Add to Notes" for the composer text (typed or recognized): kept as plain text, "$" stays text.</summary>
+    public INotesDestinationSource ComposerNotesDestination => field ??= new NotesDestinationSource(
+        _toolHandoff, () => InputText, NotesContentKind.PlainText,
+        result => ErrorMessage = result.Succeeded ? null : result.Message);
+
     [RelayCommand(AllowConcurrentExecutions = false)]
     private async Task AddComposerTextToNotesAsync()
     {

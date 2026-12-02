@@ -496,8 +496,7 @@ public sealed class QuickChatViewModelTests
         Assert.Equal(1, session.InstructionsUpdateCount);
         Assert.Equal("Updated instruction", session.AdditionalInstructions);
         Assert.DoesNotContain(
-            FloatingTools.App.Services.OpenAI
-                .QuickChatOpenAiRequestBuilder.ProductInstruction,
+            FloatingTools.App.Services.Ai.QuickChatRequestBuilder.ProductInstruction,
             viewModel.AdditionalInstructions);
     }
 

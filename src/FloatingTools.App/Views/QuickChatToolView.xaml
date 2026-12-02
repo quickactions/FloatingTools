@@ -4,6 +4,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="clr-namespace:FloatingTools.App.Controls"
              xmlns:converters="clr-namespace:FloatingTools.App.Converters"
+             xmlns:chatMarkdown="clr-namespace:FloatingTools.App.Controls.ChatMarkdown"
              xmlns:sharedControls="clr-namespace:FloatingTools.App.SharedUi.Controls"
              xmlns:direction="clr-namespace:FloatingTools.App.SharedUi.Direction"
              xmlns:textHistory="clr-namespace:FloatingTools.App.SharedUi.Text"
@@ -12,6 +13,7 @@
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
         <converters:LocalImagePathConverter x:Key="LocalImagePathConverter" />
+        <converters:AnyTrueConverter x:Key="AnyTrueConverter" />
         <Style x:Key="QuickChatSelectableMessageTextStyle" TargetType="{x:Type TextBox}">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
@@ -40,6 +42,16 @@
             <Setter Property="Padding" Value="9,4" />
             <Setter Property="Margin" Value="0,0,6,0" />
             <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceControl}" />
+        </Style>
+        <!-- Small text actions under a message (New note, Regenerate, Edit). -->
+        <Style x:Key="QuickChatMessageActionButtonStyle" TargetType="{x:Type Button}"
+               BasedOn="{StaticResource FloatingToolsSharedActionButtonStyle}">
+            <Setter Property="MinHeight" Value="22" />
+            <Setter Property="Padding" Value="6,1" />
+            <Setter Property="Margin" Value="2,0,0,0" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundMuted}" />
         </Style>
         <Style x:Key="QuickChatMenuItemButtonStyle" TargetType="{x:Type Button}"
                BasedOn="{StaticResource FloatingToolsSharedNavigationButtonStyle}">
@@ -212,9 +224,46 @@
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                             </ItemsControl>
-                                            <ItemsControl ItemsSource="{Binding Paragraphs}"
-                                                          HorizontalContentAlignment="Stretch"
-                                                          Visibility="{Binding HasText, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                            <!-- An answer: Markdown and math, rebuilt block by block while it streams. -->
+                                            <chatMarkdown:ChatMarkdownView x:Name="AnswerMarkdown"
+                                                                           Markdown="{Binding Text, Mode=OneWay}"
+                                                                           CopyCommand="{Binding DataContext.CopyTextCommand, ElementName=QuickChatRoot}"
+                                                                           TranslateCommand="{Binding DataContext.OpenTextInTranslationCommand, ElementName=QuickChatRoot}"
+                                                                           NotesDestinations="{Binding DataContext, ElementName=QuickChatRoot}"
+                                                                           AutomationProperties.Name="Answer text">
+                                                <chatMarkdown:ChatMarkdownView.Style>
+                                                    <Style TargetType="{x:Type chatMarkdown:ChatMarkdownView}">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <MultiDataTrigger>
+                                                                <MultiDataTrigger.Conditions>
+                                                                    <Condition Binding="{Binding IsAssistant}" Value="True" />
+                                                                    <Condition Binding="{Binding HasText}" Value="True" />
+                                                                </MultiDataTrigger.Conditions>
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </MultiDataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </chatMarkdown:ChatMarkdownView.Style>
+                                            </chatMarkdown:ChatMarkdownView>
+                                            <!-- A question: as it was typed (no Markdown), one paragraph per direction run. -->
+                                            <ItemsControl x:Name="QuestionParagraphs"
+                                                          ItemsSource="{Binding Paragraphs}"
+                                                          HorizontalContentAlignment="Stretch">
+                                                <ItemsControl.Style>
+                                                    <Style TargetType="{x:Type ItemsControl}">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <MultiDataTrigger>
+                                                                <MultiDataTrigger.Conditions>
+                                                                    <Condition Binding="{Binding IsUser}" Value="True" />
+                                                                    <Condition Binding="{Binding HasText}" Value="True" />
+                                                                </MultiDataTrigger.Conditions>
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </MultiDataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </ItemsControl.Style>
                                                 <ItemsControl.ItemContainerStyle>
                                                     <Style TargetType="{x:Type ContentPresenter}">
                                                         <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -239,14 +288,15 @@
                                             <TextBlock Text="{Binding ErrorMessage}" Margin="0,5,0,0" FontSize="11"
                                                        TextWrapping="Wrap" Foreground="{DynamicResource FloatingToolsBrushStatusError}"
                                                        Visibility="{Binding IsError, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                            <TextBlock Text="{Binding OmittedMessagesText}" Margin="0,4,0,0" FontSize="11"
+                                                       TextWrapping="Wrap" Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                                                       ToolTip="The oldest messages did not fit in the model's context and were not sent with this question."
+                                                       Visibility="{Binding HasOmittedMessages, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                            <!-- An answer's actions, shown while the pointer is over it. -->
                                             <Grid x:Name="MessageActionsArea" Height="24" Margin="0,3,0,0">
-                                                <Button HorizontalAlignment="Left" Width="24" Height="24" FontSize="12"
-                                                        Content="⧉" ToolTip="Copy" AutomationProperties.Name="Copy"
-                                                        Command="{Binding DataContext.CopyMessageCommand, ElementName=QuickChatRoot}"
-                                                        CommandParameter="{Binding}">
-                                                    <Button.Style>
-                                                        <Style TargetType="{x:Type Button}"
-                                                               BasedOn="{StaticResource FloatingToolsSharedIconButtonStyle}">
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                                                    <StackPanel.Style>
+                                                        <Style TargetType="{x:Type StackPanel}">
                                                             <Setter Property="Opacity" Value="0" />
                                                             <Setter Property="IsHitTestVisible" Value="False" />
                                                             <Style.Triggers>
@@ -254,7 +304,16 @@
                                                                     <MultiDataTrigger.Conditions>
                                                                         <Condition Binding="{Binding IsAssistant}" Value="True" />
                                                                         <Condition Binding="{Binding HasText}" Value="True" />
-                                                                        <Condition Binding="{Binding IsMouseOver, ElementName=MessageHoverArea}" Value="True" />
+                                                                        <!-- Hovered, or its destination menu is open: the row stays while the
+                                                                             menu is open, so the menu keeps its origin, and fades with it. -->
+                                                                        <Condition Value="True">
+                                                                            <Condition.Binding>
+                                                                                <MultiBinding Converter="{StaticResource AnyTrueConverter}">
+                                                                                    <Binding Path="IsMouseOver" ElementName="MessageHoverArea" />
+                                                                                    <Binding Path="(sharedControls:InteractionState.IsMenuOpen)" ElementName="AddToNotesButton" />
+                                                                                </MultiBinding>
+                                                                            </Condition.Binding>
+                                                                        </Condition>
                                                                     </MultiDataTrigger.Conditions>
                                                                     <Setter Property="Opacity" Value="1" />
                                                                     <Setter Property="IsHitTestVisible" Value="True" />
@@ -277,14 +336,68 @@
                                                                 </MultiDataTrigger>
                                                             </Style.Triggers>
                                                         </Style>
-                                                    </Button.Style>
-                                                </Button>
-                                                <Button HorizontalAlignment="Right" Style="{StaticResource QuickChatActionButtonStyle}"
-                                                        Padding="5,2" FontSize="11" Content="Retry"
-                                                        Command="{Binding DataContext.RetryCommand, ElementName=QuickChatRoot}"
-                                                        CommandParameter="{Binding}"
-                                                        Visibility="{Binding CanRetry, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                                    </StackPanel.Style>
+                                                    <Button Width="24" Height="24" FontSize="12"
+                                                            Style="{StaticResource FloatingToolsSharedIconButtonStyle}"
+                                                            Content="⧉" ToolTip="Copy" AutomationProperties.Name="Copy"
+                                                            Command="{Binding DataContext.CopyMessageCommand, ElementName=QuickChatRoot}"
+                                                            CommandParameter="{Binding}" />
+                                                    <Button x:Name="AddToNotesButton" Style="{StaticResource QuickChatMessageActionButtonStyle}"
+                                                            Content="Add to Notes" ToolTip="Add this answer to the last opened note or a new note"
+                                                            AutomationProperties.Name="Add answer to Notes"
+                                                            Click="AddToNotesButton_OnClick"
+                                                            Tag="{Binding Text}" />
+                                                    <Button Content="Regenerate" ToolTip="Ask again for a new answer (replaces this one)"
+                                                            AutomationProperties.Name="Regenerate answer"
+                                                            Command="{Binding DataContext.RegenerateCommand, ElementName=QuickChatRoot}"
+                                                            CommandParameter="{Binding}">
+                                                        <Button.Style>
+                                                            <Style TargetType="{x:Type Button}" BasedOn="{StaticResource QuickChatMessageActionButtonStyle}">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsLatest}" Value="True">
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                    <TextBlock Text="{Binding ModelText}" FontSize="10.5" VerticalAlignment="Center"
+                                                               Margin="0,0,4,0" FlowDirection="LeftToRight" TextTrimming="CharacterEllipsis"
+                                                               Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                                                               Visibility="{Binding HasModelText, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                                    <Button Style="{StaticResource QuickChatActionButtonStyle}"
+                                                            Padding="5,2" FontSize="11" Content="Retry"
+                                                            Command="{Binding DataContext.RetryCommand, ElementName=QuickChatRoot}"
+                                                            CommandParameter="{Binding}"
+                                                            Visibility="{Binding CanRetry, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                                </StackPanel>
                                             </Grid>
+                                            <!-- A sent question can be changed and asked again. -->
+                                            <Button x:Name="UserActionsArea" HorizontalAlignment="Right" Margin="0,3,-4,-3"
+                                                    Content="Edit" ToolTip="Change this question and ask again (later messages are replaced)"
+                                                    AutomationProperties.Name="Edit question"
+                                                    Command="{Binding DataContext.BeginEditMessageCommand, ElementName=QuickChatRoot}"
+                                                    CommandParameter="{Binding}">
+                                                <Button.Style>
+                                                    <Style TargetType="{x:Type Button}" BasedOn="{StaticResource QuickChatMessageActionButtonStyle}">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Setter Property="Opacity" Value="0" />
+                                                        <Setter Property="IsHitTestVisible" Value="False" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsMouseOver, ElementName=MessageHoverArea}" Value="True">
+                                                                <Setter Property="Opacity" Value="1" />
+                                                                <Setter Property="IsHitTestVisible" Value="True" />
+                                                            </DataTrigger>
+                                                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                                                <Setter Property="Opacity" Value="1" />
+                                                            </Trigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
                                         </StackPanel>
                                     </Border>
                                 </Grid>
@@ -295,6 +408,9 @@
                                         <Setter TargetName="MessageSurface" Property="Padding" Value="10,7" />
                                         <Setter TargetName="MessageSurface" Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceMessageUser}" />
                                         <Setter TargetName="MessageActionsArea" Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding CanEdit}" Value="True">
+                                        <Setter TargetName="UserActionsArea" Property="Visibility" Value="Visible" />
                                     </DataTrigger>
                                 </DataTemplate.Triggers>
                             </DataTemplate>
@@ -340,6 +456,25 @@
                     </Style>
                 </TextBlock.Style>
             </TextBlock>
+            <!-- The result of an action (a handoff, a conversation change); never message text. -->
+            <TextBlock x:Name="ComposerStatusText"
+                       Text="{Binding StatusMessage}"
+                       Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                       FontSize="12" Margin="8,4,6,0" TextWrapping="Wrap"
+                       Style="{StaticResource QuickChatOptionalStatusTextStyle}" />
+            <!-- Editing a sent question: Send asks it again and replaces what followed it. -->
+            <Border x:Name="EditBanner" Margin="8,4,6,0" Padding="8,3" CornerRadius="{StaticResource FloatingToolsRadiusControl}"
+                    Background="{DynamicResource FloatingToolsBrushSurfaceControl}"
+                    Visibility="{Binding IsEditingMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <DockPanel LastChildFill="True">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource QuickChatMessageActionButtonStyle}"
+                            Content="Cancel" Command="{Binding CancelEditCommand}"
+                            AutomationProperties.Name="Cancel editing" />
+                    <TextBlock Text="Editing a question: sending replaces the messages after it."
+                               FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"
+                               Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}" />
+                </DockPanel>
+            </Border>
             <Grid x:Name="ComposerTabHost">
                 <Grid.Style>
                     <Style TargetType="{x:Type Grid}">
@@ -418,6 +553,14 @@
                         <Button HorizontalAlignment="Left" Style="{StaticResource FloatingToolsSharedIconButtonStyle}"
                                 Content="+" IsEnabled="{Binding CanAttachImage}" Click="AttachImageButton_OnClick"
                                 ToolTip="Attach PNG or JPEG" AutomationProperties.Name="Attach image" />
+                        <!-- Who answers the next message; opens Quick Chat settings to change it. -->
+                        <Button x:Name="RouteChip" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="30,0,36,0"
+                                Style="{StaticResource QuickChatMessageActionButtonStyle}"
+                                Command="{Binding OpenSettingsCommand}"
+                                ToolTip="Model for Quick Chat (click to change)"
+                                AutomationProperties.Name="{Binding RouteText, StringFormat=Quick Chat model: {0}}">
+                            <TextBlock Text="{Binding RouteText}" TextTrimming="CharacterEllipsis" FlowDirection="LeftToRight" />
+                        </Button>
                         <Button HorizontalAlignment="Right" Content="↑" ToolTip="Send"
                                 AutomationProperties.Name="Send" Command="{Binding SendCommand}">
                             <Button.Style>
@@ -464,54 +607,31 @@
                                               BackAutomationName="Back to chat">
                 <StackPanel>
                     <TextBlock Text="AI" Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}" FontSize="11" Margin="0,2,0,8" />
-                    <CheckBox Content="Use app credentials" Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
-                              IsChecked="{Binding Settings.UseAppCredentials, Mode=TwoWay}" />
-                    <TextBlock Text="Model" Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}" Margin="0,10,0,3" />
+                    <!-- The same selector as Settings → AI → Model per tool → Quick Chat. -->
+                    <TextBlock Text="Model" Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}" Margin="0,0,0,3" />
                     <ComboBox Style="{StaticResource CompactFormComboBoxStyle}"
-                              ItemsSource="{Binding Settings.ModelOptions}"
-                              SelectedValuePath="Model"
-                              SelectedValue="{Binding Settings.SelectedModel, Mode=TwoWay}">
+                              ItemsSource="{Binding Settings.Route.Options}"
+                              SelectedItem="{Binding Settings.Route.Selected, Mode=TwoWay}"
+                              AutomationProperties.Name="Quick Chat model">
                         <ComboBox.ItemContainerStyle>
-                            <Style TargetType="{x:Type ComboBoxItem}" BasedOn="{StaticResource SettingsComboBoxItemStyle}">
+                            <Style TargetType="ComboBoxItem" BasedOn="{StaticResource SettingsComboBoxItemStyle}">
                                 <Setter Property="IsEnabled" Value="{Binding IsSelectable}" />
                             </Style>
                         </ComboBox.ItemContainerStyle>
                         <ComboBox.ItemTemplate>
-                            <DataTemplate><TextBlock Text="{Binding DisplayName}" /></DataTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding DisplayName}" FlowDirection="LeftToRight" TextTrimming="CharacterEllipsis" />
+                            </DataTemplate>
                         </ComboBox.ItemTemplate>
                     </ComboBox>
-                    <TextBlock Text="Using app credentials" Margin="0,7,0,2" Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}" FontSize="12"
-                               Visibility="{Binding Settings.UseAppCredentials, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                    <StackPanel Visibility="{Binding Settings.IsUsingCustomCredentials, Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <TextBlock Text="Provider" Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}" Margin="0,8,0,2" />
-                        <TextBlock Text="{Binding Settings.ProviderDisplayName}" Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}" FontSize="12" />
-                        <TextBlock Text="API Key" Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}" Margin="0,8,0,2" />
-                        <TextBlock Text="{Binding Settings.ApiKeyStatus}" Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}" FontSize="12" />
-                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0"
-                                    Visibility="{Binding Settings.IsApiKeyDisplayMode, Converter={StaticResource BooleanToVisibilityConverter}}">
-                            <Button Style="{StaticResource QuickChatActionButtonStyle}"
-                                    Command="{Binding Settings.BeginApiKeyEditCommand}" Content="Add / Replace" />
-                            <Button Style="{StaticResource QuickChatActionButtonStyle}"
-                                    Command="{Binding Settings.RemoveApiKeyCommand}" Content="Remove" />
-                        </StackPanel>
-                        <StackPanel Visibility="{Binding Settings.IsApiKeyEditing, Converter={StaticResource BooleanToVisibilityConverter}}">
-                            <PasswordBox x:Name="QuickChatApiKeyPasswordBox" Style="{StaticResource QuickChatPasswordBoxStyle}"
-                                         PasswordChar="●" IsVisibleChanged="QuickChatApiKeyPasswordBox_OnIsVisibleChanged" />
-                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                                <Button Style="{StaticResource QuickChatActionButtonStyle}" Click="SaveApiKey_OnClick" Content="Save" />
-                                <Button Style="{StaticResource QuickChatActionButtonStyle}" Click="CancelApiKey_OnClick" Content="Cancel" />
-                            </StackPanel>
-                        </StackPanel>
-                    </StackPanel>
-                    <Button Style="{StaticResource QuickChatActionButtonStyle}" Margin="0,9,0,0"
-                            HorizontalAlignment="Left" Command="{Binding Settings.TestConnectionCommand}"
-                            Content="Test connection" />
-                    <TextBlock Text="{Binding Settings.ConnectionStatusMessage}" Margin="0,3,0,0"
-                               TextWrapping="Wrap" Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}" FontSize="12"
-                               Style="{StaticResource QuickChatOptionalStatusTextStyle}" />
-                    <TextBlock Text="{Binding Settings.ErrorMessage}" Margin="0,3,0,0"
+                    <TextBlock Text="{Binding Settings.Route.ReadinessText}" Margin="0,3,0,0"
                                TextWrapping="Wrap" Foreground="{DynamicResource FloatingToolsBrushStatusError}" FontSize="12"
                                Style="{StaticResource QuickChatOptionalStatusTextStyle}" />
+                    <TextBlock Text="{Binding Settings.Route.ErrorMessage}" Margin="0,3,0,0"
+                               TextWrapping="Wrap" Foreground="{DynamicResource FloatingToolsBrushStatusError}" FontSize="12"
+                               Style="{StaticResource QuickChatOptionalStatusTextStyle}" />
+                    <TextBlock Text="{Binding Settings.KeysNote}" Margin="0,4,0,0"
+                               TextWrapping="Wrap" Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}" FontSize="12" />
                     <TextBlock Text="Additional instructions" Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}" Margin="0,14,0,6" />
                     <TextBox x:Name="AdditionalInstructionsTextBox"
                              MinHeight="70" MaxHeight="120" AcceptsReturn="True" TextWrapping="Wrap"
@@ -527,7 +647,7 @@
         </Grid>
 
         <Border x:Name="QuickChatHeaderExpandedContent" Grid.Row="1" VerticalAlignment="Top"
-                Background="{DynamicResource FloatingToolsBrushSurfaceHeader}" Panel.ZIndex="20"
+                Background="{DynamicResource FloatingToolsBrushSurfaceHeader}" Panel.ZIndex="30"
                 Visibility="{Binding IsHeaderExpanded, Converter={StaticResource BooleanToVisibilityConverter}}">
             <StackPanel Margin="0,5">
                 <Button Style="{StaticResource QuickChatMenuItemButtonStyle}"
@@ -536,6 +656,15 @@
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Width="15" Margin="0,0,8,0" Text="+" FontSize="17" TextAlignment="Center" />
                         <TextBlock Text="New Chat" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Button Style="{StaticResource QuickChatMenuItemButtonStyle}"
+                        sharedControls:InteractionState.IsNavigationActive="{Binding IsConversationListOpen}"
+                        Command="{Binding ToggleConversationListCommand}" ToolTip="Saved conversations"
+                        Visibility="{Binding SupportsConversations, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Width="15" Margin="0,0,8,0" Text="☰" FontSize="13" TextAlignment="Center" VerticalAlignment="Center" />
+                        <TextBlock Text="Chats" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
                 <Button Style="{StaticResource QuickChatMenuItemButtonStyle}"
@@ -550,6 +679,86 @@
                 </Button>
             </StackPanel>
         </Border>
+
+        <!-- Saved conversations: open one, or delete it (after a confirmation). -->
+        <Border x:Name="ConversationListPanel" Grid.Row="1" Panel.ZIndex="25"
+                Background="{DynamicResource FloatingToolsBrushSurfaceBase}"
+                Visibility="{Binding IsConversationListOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <DockPanel Margin="8,6,6,6">
+                <DockPanel DockPanel.Dock="Top" Margin="2,0,0,6" LastChildFill="False">
+                    <TextBlock Text="Chats" DockPanel.Dock="Left" VerticalAlignment="Center"
+                               FontWeight="SemiBold" Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
+                    <Button DockPanel.Dock="Right" Style="{StaticResource QuickChatMessageActionButtonStyle}"
+                            Content="Close" Command="{Binding ToggleConversationListCommand}"
+                            AutomationProperties.Name="Close chats" />
+                </DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="No saved chats yet." Margin="2,4,0,0" FontSize="12"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}">
+                    <TextBlock.Style>
+                        <Style TargetType="{x:Type TextBlock}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasConversations}" Value="False">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <ScrollViewer Style="{StaticResource FloatingToolsSharedScrollViewerStyle}"
+                              controls:SmoothWheelScrollBehavior.IsEnabled="True"
+                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl ItemsSource="{Binding Conversations}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid x:Name="ConversationRow" Margin="0,0,0,2">
+                                    <Button HorizontalContentAlignment="Stretch" Padding="8,4,30,4"
+                                            Style="{StaticResource QuickChatMenuItemButtonStyle}" Margin="0" Height="Auto"
+                                            sharedControls:InteractionState.IsNavigationActive="{Binding IsCurrent}"
+                                            Command="{Binding DataContext.SwitchConversationCommand, ElementName=QuickChatRoot}"
+                                            CommandParameter="{Binding}"
+                                            AutomationProperties.Name="{Binding AutomationName}">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"
+                                                       FlowDirection="{Binding TitleFlowDirection}" TextAlignment="{Binding TitleTextAlignment}"
+                                                       Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}" FontSize="13" />
+                                            <TextBlock Text="{Binding Subtitle}" FontSize="11"
+                                                       Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Margin="0,0,2,0"
+                                            Style="{StaticResource FloatingToolsSharedRemoveItemButtonStyle}"
+                                            ToolTip="Delete this chat…" AutomationProperties.Name="{Binding Title, StringFormat=Delete chat {0}}"
+                                            Command="{Binding DataContext.RequestDeleteConversationCommand, ElementName=QuickChatRoot}"
+                                            CommandParameter="{Binding}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <Grid Grid.RowSpan="2" Background="{DynamicResource FloatingToolsBrushScrim}" Panel.ZIndex="40"
+              Visibility="{Binding IsDeleteConversationConfirmationOpen, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <Border Width="250" Padding="16" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    Background="{DynamicResource FloatingToolsBrushSurfaceElevated}" CornerRadius="{StaticResource FloatingToolsRadiusOuter}">
+                <StackPanel>
+                    <TextBlock Text="Delete this chat?" Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}" FontWeight="SemiBold" />
+                    <TextBlock Text="{Binding PendingDeleteConversation.Title}" Margin="0,4,0,0" FontSize="12"
+                               TextTrimming="CharacterEllipsis" FlowDirection="{Binding PendingDeleteConversation.TitleFlowDirection}" TextAlignment="{Binding PendingDeleteConversation.TitleTextAlignment}"
+                               Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}" />
+                    <TextBlock Text="Its messages and images are removed from this computer. This cannot be undone."
+                               Margin="0,6,0,12" TextWrapping="Wrap" Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}" FontSize="12" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Style="{StaticResource QuickChatActionButtonStyle}"
+                                Command="{Binding CancelDeleteConversationCommand}" Content="Cancel" />
+                        <Button Style="{StaticResource QuickChatActionButtonStyle}" Margin="0"
+                                Command="{Binding ConfirmDeleteConversationCommand}" Content="Delete" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
 
         <Grid Grid.RowSpan="2" Background="{DynamicResource FloatingToolsBrushScrim}" Panel.ZIndex="40"
               Visibility="{Binding IsNewChatConfirmationOpen, Converter={StaticResource BooleanToVisibilityConverter}}">

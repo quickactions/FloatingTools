@@ -6,6 +6,7 @@ using FloatingTools.App.Models;
 using FloatingTools.App.Notes.Formatting;
 using FloatingTools.App.Notes.MathInput;
 using FloatingTools.App.Notes.Persistence;
+using FloatingTools.App.Notes.Tables;
 using FloatingTools.App.Services;
 
 namespace FloatingTools.App.Notes;
@@ -33,6 +34,9 @@ public sealed class ActiveNoteEditor
     private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync;
     private readonly HashSet<NoteDocument> _subscribedNotes = [];
     private readonly Dictionary<NoteBlock, NoteDocument> _blockOwners = [];
+    // Table cells: tracked for their edits, but never a note's own block (structural edits that
+    // split or remove a text block must not take a cell for one).
+    private readonly Dictionary<TextNoteBlock, NoteDocument> _cellOwners = [];
     private readonly Dictionary<Guid, List<NoteUndoRecord>> _undoHistories = [];
     private readonly Dictionary<Guid, List<NoteUndoRecord>> _redoHistories = [];
     private readonly Dictionary<Guid, long> _textRevisions = [];
@@ -139,16 +143,8 @@ public sealed class ActiveNoteEditor
     // undo snapshots and restores must never drop it.
     private static NoteBlock CloneBlockCore(NoteBlock block) => block switch
     {
-        TextNoteBlock text => new TextNoteBlock
-        {
-            Id = text.Id,
-            Text = text.Text,
-            PreserveBoundaryBefore = text.PreserveBoundaryBefore,
-            MathInputs = text.MathInputs?.ToList(),
-            MathEscapes = text.MathEscapes,
-            Formatting = text.Formatting, // immutable: shared
-            ExtensionData = NotesCompatibility.Copy(text.ExtensionData)
-        },
+        TextNoteBlock text => CopyText(text),
+        TableNoteBlock table => NoteTables.Copy(table),
         ImageNoteBlock image => new ImageNoteBlock
         {
             Id = image.Id,
@@ -490,6 +486,80 @@ public sealed class ActiveNoteEditor
         return new DocumentDeletionResult(document.AssetFileName, evictedAssets);
     }
 
+    // ------------------------------------------------------------------ tables
+
+    /// <summary>A table at a text caret or selection, splitting the text like an image.</summary>
+    public TableInsertionResult? InsertTableIntoText(
+        NoteDocument note,
+        TextNoteBlock target,
+        int selectionStart,
+        int selectionLength,
+        TableNoteBlock table,
+        int maximumUndoOperations)
+    {
+        if (!TryGetOwner(target, out var owner) || !ReferenceEquals(owner, note)) return null;
+        var (_, evictedAssets) = InsertBlockIntoText(note, target, selectionStart, selectionLength, table, maximumUndoOperations);
+        return new TableInsertionResult(table, evictedAssets);
+    }
+
+    /// <summary>A table at an insertion-zone boundary: before <paramref name="anchor"/>, or at the end when null.</summary>
+    public TableInsertionResult? InsertTableBeforeBlock(
+        NoteDocument note,
+        NoteBlock? anchor,
+        TableNoteBlock table,
+        int maximumUndoOperations)
+    {
+        var index = ResolveInsertionIndex(note, anchor);
+        if (index < 0) return null;
+        var (_, evictedAssets) = InsertBlockAt(note, index, table, maximumUndoOperations);
+        SealStructuralSnapshot(note);
+        return new TableInsertionResult(table, evictedAssets);
+    }
+
+    /// <summary>
+    /// A structural table edit (a row or column added or removed, the header changed) as one
+    /// undoable step: <paramref name="replacement"/> (from <see cref="NoteTables"/>) takes the
+    /// table's place. Null when nothing changed or the table is not in the note.
+    /// </summary>
+    public string[]? ReplaceTable(
+        NoteDocument note,
+        TableNoteBlock current,
+        TableNoteBlock replacement,
+        int maximumUndoOperations)
+    {
+        if (ReferenceEquals(current, replacement)) return null;
+        if (!TryGetOwner(current, out var owner) || !ReferenceEquals(owner, note)) return null;
+        var index = note.Blocks.IndexOf(current);
+        if (index < 0) return null;
+        var evictedAssets = PushUndoSnapshot(note, maximumUndoOperations);
+        using (SuppressChangeTracking()) note.Blocks[index] = replacement;
+        SealStructuralSnapshot(note);
+        return evictedAssets;
+    }
+
+    /// <summary>Removes a whole table as one undoable step (undo brings it back with its cells).</summary>
+    public string[]? DeleteTable(NoteDocument note, TableNoteBlock table, int maximumUndoOperations)
+    {
+        if (!TryGetOwner(table, out var owner) || !ReferenceEquals(owner, note)) return null;
+        var evictedAssets = PushUndoSnapshot(note, maximumUndoOperations);
+        using (SuppressChangeTracking())
+        {
+            var index = note.Blocks.IndexOf(table);
+            note.Blocks.RemoveAt(index);
+            // The table stood between two paragraphs (inserting it took their line break):
+            // they join as two lines again, not as one run of text.
+            if (index > 0 && index < note.Blocks.Count
+                && note.Blocks[index - 1] is TextNoteBlock { Text.Length: > 0 } previous
+                && note.Blocks[index] is TextNoteBlock { Text.Length: > 0 } next
+                && NotesCompatibility.CanJoin(previous, next))
+                note.Blocks.Insert(index, new TextNoteBlock { Text = "\n" });
+        }
+
+        NormalizeActiveTextBlocks(note);
+        SealStructuralSnapshot(note);
+        return evictedAssets;
+    }
+
     private ImageInsertionResult InsertImageAt(
         NoteDocument note,
         int index,
@@ -517,6 +587,41 @@ public sealed class ActiveNoteEditor
         var focusTarget = note.Blocks.Skip(index + 1).OfType<TextNoteBlock>().FirstOrDefault()
             ?? note.Blocks.OfType<TextNoteBlock>().Last();
         return (focusTarget, evictedAssets);
+    }
+
+    /// <summary>
+    /// Content from another tool at the end of <paramref name="note"/>, as one undoable step:
+    /// nothing existing changes (an automatic, never-used empty text block is the only thing
+    /// replaced), and the first new text block keeps its own boundary, so its direction and
+    /// formatting stay its own.
+    /// </summary>
+    public string[]? AppendBlocks(NoteDocument note, IReadOnlyList<NoteBlock> blocks, int maximumUndoOperations)
+    {
+        ArgumentNullException.ThrowIfNull(blocks);
+        if (blocks.Count == 0) return null;
+        var evictedAssets = PushUndoSnapshot(note, maximumUndoOperations);
+        using (SuppressChangeTracking())
+        {
+            if (note.Blocks.Count == 1 && note.Blocks[0] is TextNoteBlock { Text.Length: 0 } only
+                && AutomaticPlaceholders.TryGetValue(only, out _))
+            {
+                note.Blocks.RemoveAt(0);
+            }
+
+            var first = true;
+            foreach (var block in blocks)
+            {
+                if (block is TextNoteBlock text && (first || text.PreserveBoundaryBefore))
+                    text.PreserveBoundaryBefore = note.Blocks.Count > 0;
+                note.Blocks.Add(block);
+                first = false;
+            }
+
+            EnsureTextBlock(note);
+        }
+
+        SealStructuralSnapshot(note);
+        return evictedAssets;
     }
 
     public FormulaInsertionResult? InsertFormulaIntoText(
@@ -1025,6 +1130,9 @@ public sealed class ActiveNoteEditor
             .ToDictionary(image => image.Id, image => image.IsCollapsed);
         using (SuppressChangeTracking())
         {
+            // Clear() reports no removed items: release the replaced blocks (and their cells) here,
+            // or every undo would keep the previous blocks alive in the owner map.
+            foreach (var block in note.Blocks) UnsubscribeBlock(block);
             note.Blocks.Clear();
             foreach (var block in CloneBlocks(snapshot))
             {
@@ -1087,6 +1195,18 @@ public sealed class ActiveNoteEditor
         return new LinkListMutationResult(note, evictedAssets);
     }
 
+    /// <summary>A text block (a paragraph block or a table cell) with everything it carries.</summary>
+    internal static TextNoteBlock CopyText(TextNoteBlock text) => new()
+    {
+        Id = text.Id,
+        Text = text.Text,
+        PreserveBoundaryBefore = text.PreserveBoundaryBefore,
+        MathInputs = text.MathInputs?.ToList(),
+        MathEscapes = text.MathEscapes,
+        Formatting = text.Formatting, // immutable: shared
+        ExtensionData = NotesCompatibility.Copy(text.ExtensionData)
+    };
+
     private int ResolveInsertionIndex(NoteDocument note, NoteBlock? anchor)
     {
         if (anchor is null) return note.Blocks.Count;
@@ -1112,11 +1232,7 @@ public sealed class ActiveNoteEditor
 
         note.PropertyChanged -= OnNoteChanged;
         note.Blocks.CollectionChanged -= OnBlocksCollectionChanged;
-        foreach (var block in note.Blocks)
-        {
-            block.PropertyChanged -= OnBlockChanged;
-            _blockOwners.Remove(block);
-        }
+        foreach (var block in note.Blocks) UnsubscribeBlock(block);
     }
 
     public bool TryGetOwner(NoteBlock block, out NoteDocument owner) =>
@@ -1136,6 +1252,29 @@ public sealed class ActiveNoteEditor
     {
         _blockOwners[block] = note;
         block.PropertyChanged += OnBlockChanged;
+        // A table's cells are text blocks of the note: their edits are the note's edits.
+        if (block is TableNoteBlock table)
+        {
+            foreach (var cell in table.Cells)
+            {
+                _cellOwners[cell] = note;
+                cell.PropertyChanged += OnBlockChanged;
+            }
+        }
+    }
+
+    private void UnsubscribeBlock(NoteBlock block)
+    {
+        block.PropertyChanged -= OnBlockChanged;
+        _blockOwners.Remove(block);
+        if (block is TableNoteBlock table)
+        {
+            foreach (var cell in table.Cells)
+            {
+                cell.PropertyChanged -= OnBlockChanged;
+                _cellOwners.Remove(cell);
+            }
+        }
     }
 
     private void OnBlocksCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -1145,11 +1284,7 @@ public sealed class ActiveNoteEditor
 
         if (e.OldItems is not null)
         {
-            foreach (NoteBlock block in e.OldItems)
-            {
-                block.PropertyChanged -= OnBlockChanged;
-                _blockOwners.Remove(block);
-            }
+            foreach (NoteBlock block in e.OldItems) UnsubscribeBlock(block);
         }
 
         if (e.NewItems is not null)
@@ -1168,8 +1303,9 @@ public sealed class ActiveNoteEditor
             && e.PropertyName == nameof(TextNoteBlock.Text))
             AutomaticPlaceholders.Remove(text);
 
-        if (sender is not NoteBlock block
-            || !TryGetOwner(block, out var note)) return;
+        if (sender is not NoteBlock block) return;
+        if (!TryGetOwner(block, out var note)
+            && !(block is TextNoteBlock cell && _cellOwners.TryGetValue(cell, out note!))) return;
 
         // Formatting is content too: a structural undo snapshot taken before it changed is stale.
         if (block is TextNoteBlock && e.PropertyName is nameof(TextNoteBlock.Text) or nameof(TextNoteBlock.Formatting))
@@ -1250,6 +1386,7 @@ public sealed record DocumentInsertionResult(
     TextNoteBlock FocusTarget,
     string[] EvictedAssets);
 public sealed record DocumentDeletionResult(string AssetFileName, string[] EvictedAssets);
+public sealed record TableInsertionResult(TableNoteBlock Table, string[] EvictedAssets);
 public sealed record FormulaInsertionResult(
     NoteDocument Note,
     FormulaNoteBlock Block,

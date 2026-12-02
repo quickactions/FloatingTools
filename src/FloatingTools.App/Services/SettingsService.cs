@@ -112,6 +112,10 @@ public sealed class SettingsService : IAppSettingsStore
             : settings.Ai.DefaultModel;
         settings.Ai.Translation ??= new AiToolSettings();
         settings.Ai.QuickChat ??= new AiToolSettings();
+        if (!Ai.AiProviderCatalog.TryParse(settings.Ai.DefaultProvider, out var defaultProvider))
+            settings.Ai.DefaultProvider = "OpenAI";
+        else
+            settings.Ai.DefaultProvider = Ai.AiProviderCatalog.Get(defaultProvider).SettingsId;
         // A missing section, a font name Notes does not accept, an unusable size: each falls
         // back to the built-in Notes default on its own (Segoe UI, 11.25 pt, Auto).
         settings.Notes ??= new NotesSettings();
@@ -127,13 +131,17 @@ public sealed class SettingsService : IAppSettingsStore
             settings.Calendar.FirstDayOfWeek)
                 ? settings.Calendar.FirstDayOfWeek
                 : FirstDayOfWeekMode.System;
-        if (!settings.Ai.Translation.IsModelSelectionInitialized
+        if (settings.Ai.ConfigurationVersion is null
+            && !settings.Ai.Translation.IsModelSelectionInitialized
             && settings.Ai.Translation.UseAppCredentials
             && string.IsNullOrWhiteSpace(settings.Ai.Translation.Model))
         {
             settings.Ai.Translation.Model = settings.TranslationModel;
             settings.Ai.Translation.IsModelSelectionInitialized = true;
         }
+
+        // The shared AI platform: per-purpose overrides, each tool keeping the model it used.
+        Ai.AiRouting.Migrate(settings.Ai);
     }
 
     public bool Save(AppSettings settings)

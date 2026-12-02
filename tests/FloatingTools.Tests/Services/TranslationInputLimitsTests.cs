@@ -11,21 +11,36 @@ public sealed class TranslationInputLimitsTests
     }
 
     [Fact]
-    public void CountWords_ExactlyThirtyWords_IsWithinLimit()
+    public void CountWords_ExactlyTheMaximumWords_IsWithinLimit()
     {
-        var text = string.Join(' ', Enumerable.Repeat("word", 30));
+        var text = string.Join(' ', Enumerable.Repeat("word", TranslationInputLimits.MaximumWordCount));
 
-        Assert.Equal(30, TranslationInputLimits.CountWords(text));
+        Assert.Equal(400, TranslationInputLimits.CountWords(text));
         Assert.True(TranslationInputLimits.IsWithinWordLimit(text));
     }
 
     [Fact]
-    public void CountWords_ThirtyOneWords_ExceedsLimit()
+    public void CountWords_OneWordOverTheMaximum_ExceedsLimit()
     {
-        var text = string.Join(' ', Enumerable.Repeat("word", 31));
+        var text = string.Join(' ', Enumerable.Repeat("word", TranslationInputLimits.MaximumWordCount + 1));
 
-        Assert.Equal(31, TranslationInputLimits.CountWords(text));
+        Assert.Equal(401, TranslationInputLimits.CountWords(text));
         Assert.False(TranslationInputLimits.IsWithinWordLimit(text));
+    }
+
+    [Fact]
+    public void TextOverTheCharacterLimit_ExceedsLimit_EvenWithFewWords()
+    {
+        Assert.True(TranslationInputLimits.IsWithinWordLimit(new string('a', TranslationInputLimits.MaximumLength)));
+        Assert.False(TranslationInputLimits.IsWithinWordLimit(new string('a', TranslationInputLimits.MaximumLength + 1)));
+    }
+
+    [Fact]
+    public void TypedText_SharesTheCapturedTextLimit()
+    {
+        // Translation scales its output budget with the text, so typed text has no smaller limit.
+        Assert.Equal(FloatingTools.App.Services.Operations.TranslationOperations.CapturedTextMaximumWordCount, TranslationInputLimits.MaximumWordCount);
+        Assert.Equal(FloatingTools.App.Services.Operations.TranslationOperations.CapturedTextMaximumLength, TranslationInputLimits.MaximumLength);
     }
 
     [Fact]

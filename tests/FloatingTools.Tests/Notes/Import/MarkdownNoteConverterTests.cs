@@ -361,23 +361,24 @@ public sealed class MarkdownNoteConverterTests(ITestOutputHelper output)
     // ------------------------------------------------------------------ 16 tables
 
     [Fact]
-    public void F16_Table_IsOneLinePerRow_HeaderBold_NoCellLost()
+    public void F16_Table_IsANotesTable_HeaderRow_NoCellLost()
     {
-        var block = SingleText("""
+        // Pipe tables import as native tables (the full suite is NoteTableImportTests).
+        var table = Assert.IsType<TableNoteBlock>(Assert.Single(Import("""
             | Name | Qty | Note |
             |:-----|----:|------|
             | Apple | 3 | *fresh* |
             | **Pear** | | [site](https://pear.example.com) |
-            """);
+            """)));
 
-        Assert.Equal("Name | Qty | Note\nApple | 3 | fresh\nPear |  | site", Visible(block));
-        Assert.Equal(Bold, StyleOf(block, "Name"));
-        Assert.Equal(Bold, StyleOf(block, "Note"));
-        Assert.Equal(CharacterStyle.Plain, StyleOf(block, " | ", occurrence: 0));
-        Assert.Equal(CharacterStyle.Plain, StyleOf(block, "Apple"));
-        Assert.Equal(Italic, StyleOf(block, "fresh"));
-        Assert.Equal(Bold, StyleOf(block, "Pear"));
-        Assert.Equal(LinkTo("https://pear.example.com"), StyleOf(block, "site"));
+        Assert.True(table.HasHeaderRow);
+        Assert.Equal(
+            ["Name", "Qty", "Note", "Apple", "3", "fresh", "Pear", "", "site"],
+            table.Rows.SelectMany(row => row.Cells).Select(Visible));
+        Assert.Equal(CharacterStyle.Plain, StyleOf(table.Rows[1].Cells[0], "Apple"));
+        Assert.Equal(Italic, StyleOf(table.Rows[1].Cells[2], "fresh"));
+        Assert.Equal(Bold, StyleOf(table.Rows[2].Cells[0], "Pear"));
+        Assert.Equal(LinkTo("https://pear.example.com"), StyleOf(table.Rows[2].Cells[2], "site"));
     }
 
     // ------------------------------------------------------------------ 17 raw HTML
@@ -724,11 +725,18 @@ public sealed class MarkdownNoteConverterTests(ITestOutputHelper output)
         imported.Title = "Round trip";
 
         var exported = Encoding.UTF8.GetString(FloatingTools.App.Services.NoteMarkdownExporter.Create(imported, "round-trip", DefaultPoints).Content);
-        var again = Import(exported).Cast<TextNoteBlock>().ToList();
+        var againBlocks = Import(exported);
+        var again = againBlocks.OfType<TextNoteBlock>().ToList();
 
-        static string Whole(IEnumerable<TextNoteBlock> blocks) => string.Join("\n\n", blocks.Select(Visible));
-        var before = Whole(imported.Blocks.Cast<TextNoteBlock>());
-        var after = Whole(again);
+        static string Whole(IEnumerable<NoteBlock> blocks) => string.Join("\n\n", blocks.Select(block => block switch
+        {
+            TableNoteBlock table => string.Join("\n", table.Rows.Select(row => string.Join(" | ", row.Cells.Select(Visible)))),
+            TextNoteBlock text => Visible(text),
+            _ => block.GetType().Name
+        }));
+        var before = Whole(imported.Blocks);
+        var after = Whole(againBlocks);
+        Assert.Single(againBlocks.OfType<TableNoteBlock>()); // the table is a table again
         Assert.Equal(before, after); // the content only: no title line is added
         Assert.StartsWith("# Heading one", exported); // the heading is written back as a heading
 
@@ -740,7 +748,7 @@ public sealed class MarkdownNoteConverterTests(ITestOutputHelper output)
         Assert.Equal(NoteLinkPolicy.Normalize("https://example.com/rt"), StyleOf(block, "a link").Link);
         Assert.Contains("x^2", Formulas(block));
         var heading = again.First(text => Visible(text).Contains("Heading one", StringComparison.Ordinal));
-        var original = imported.Blocks.Cast<TextNoteBlock>().First(text => Visible(text).Contains("Heading one", StringComparison.Ordinal));
+        var original = imported.Blocks.OfType<TextNoteBlock>().First(text => Visible(text).Contains("Heading one", StringComparison.Ordinal));
         Assert.Equal(StyleOf(original, "Heading one"), StyleOf(heading, "Heading one")); // bold at the H1 size, as imported
         Assert.True(StyleOf(heading, "Heading one").Bold);
         var list = again.First(text => Visible(text).Contains("• second", StringComparison.Ordinal));

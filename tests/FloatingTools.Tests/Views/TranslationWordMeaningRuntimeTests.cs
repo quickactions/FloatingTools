@@ -176,7 +176,6 @@ public sealed class TranslationWordMeaningRuntimeTests
             new SavedWordsService(new InMemorySavedWordsStore()),
             new NullSavedWordsExportService(),
             new FrequentWordsService(new InMemoryFrequentWordsStore()),
-            new TestOpenAiConfigurationProvider(),
             appSettings: settings,
             languagePreferences: new LanguagePreferencesService(settings));
         viewModel.InputText = entryText;

@@ -276,9 +276,7 @@ public partial class NotePdfReaderView : UserControl
         ReaderFitWidthMenuItem.IsChecked = _viewModel.IsFitWidth;
         foreach (var item in menu.Items.OfType<MenuItem>())
             if (item.Tag is string tag) item.IsChecked = !_viewModel.IsFitWidth && Math.Abs(double.Parse(tag, CultureInfo.InvariantCulture) - _viewModel.Zoom) < 0.001;
-        menu.PlacementTarget = ReaderZoomButton;
-        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
-        menu.IsOpen = true;
+        SharedUi.Controls.AnchoredMenu.Open(menu, ReaderZoomButton); // under the button, shown open while the menu is
     }
 
     private void FitWidthMenuItem_OnClick(object sender, RoutedEventArgs e) => _viewModel?.FitWidth();

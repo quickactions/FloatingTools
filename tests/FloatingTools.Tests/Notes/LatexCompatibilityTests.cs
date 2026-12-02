@@ -27,6 +27,17 @@ public sealed class LatexCompatibilityTests
     [InlineData(@"a\bigm|b", @"a|b")]
     [InlineData(@"a\big. b", @"a b")]   // an empty delimiter goes with its size
     [InlineData(@"\dbinom{n}{r}=\dfrac{n!}{r!\,(n-r)!}", @"\binom{n}{r}=\frac{n!}{r!\,(n-r)!}")]
+    [InlineData(@"\cfrac{1}{x}", @"\frac{1}{x}")]
+    [InlineData(@"a,\ b", @"a,\;b")]                    // the control space
+    [InlineData(@"a~b", @"a\;b")]                       // a tie
+    [InlineData(@"a\>b\medspace c", @"a\:b\: c")]
+    [InlineData(@"a\thinspace b\thickspace c\enspace d\negthinspace e", @"a\, b\; c\;\;\, d\! e")]
+    [InlineData(@"\lvert x\rvert+\lVert v\rVert", @"| x|+\| v\|")]
+    [InlineData(@"1,\dots,n;\ 1+\dotsb+n", @"1,\ldots,n;\;1+\cdots+n")]
+    [InlineData(@"p\implies q\iff r\impliedby s", @"p\;\Rightarrow\; q\;\Leftrightarrow\; r\;\Leftarrow\; s")]
+    [InlineData(@"x\notin\varnothing", @"x\not\in\emptyset")]
+    [InlineData(@"\operatorname{Var}(X)+\operatorname*{arg\,max}_x f", @"\mathrm{Var}(X)+\mathrm{arg\,max}_x f")]
+    [InlineData(@"\displaystyle\int\limits_0^1 x\,dx\nonumber", @"\int_0^1 x\,dx")]
     public void KnownCommands_BecomeTheirEquivalents(string latex, string expected) =>
         Assert.Equal(expected, LatexCompatibility.ForRendering(latex));
 
@@ -40,6 +51,9 @@ public sealed class LatexCompatibilityTests
     [InlineData(@"\text{plain words}")]
     [InlineData(@"\text{a \textbf{שלום}}")] // not plain text: its order is not known
     [InlineData(@"20 \$ and \{x\}")]
+    [InlineData(@"a\,b\;c\:d\!e")]         // spaces WpfMath has
+    [InlineData(@"\text{a\~b}")]           // an escaped tie is not a tie
+    [InlineData(@"\dotsx \operatornamex")]  // other commands
     [InlineData(@"x^2")]
     [InlineData(@"\")]
     [InlineData("")]
@@ -98,6 +112,16 @@ public sealed class LatexCompatibilityTests
         @"\dfrac{\binom{6}{2}(2^4-2)}{6^4}=\dfrac{35}{216}",   // 16 nested
         @"P(A\cap B^C)=P(A)-P(A\cap B)\quad\text{(""A ולא B"")}",
         @"\tfrac{1}{2}+\tbinom{4}{2}",
+        // Quick Chat answers: integrals, logarithms, spacing and conditions as models write them.
+        @"\int \frac{1}{x}\,dx = \ln|x| + C,\ x \neq 0",
+        @"\int \frac{dx}{x\ln x} = \ln\left|\ln x\right| + C, \qquad x>0,\ x\neq 1",
+        @"\int \frac{1}{x}\, dx = \ln\lvert x\rvert + C \quad (x \neq 0)",
+        @"\log_a x = \frac{\ln x}{\ln a},\quad a>0,\; a\neq 1,\ x>0",
+        @"\int_{1}^{e} \frac{\ln x}{x}\,dx = \left.\frac{(\ln x)^2}{2}\right|_{1}^{e} = \tfrac{1}{2}",
+        @"f(x) = \frac{1}{x}~\text{for}~x \ne 0",
+        @"\displaystyle\int\limits_0^{\infty} e^{-x}\,\mathrm{d}x = 1",
+        @"x \notin \varnothing \implies P(x) \iff Q(x), \quad 1,\dots,n",
+        @"\operatorname{sgn}(x) = \frac{x}{\lvert x \rvert},\ x \neq 0",
     };
 
     [Theory]
@@ -127,7 +151,8 @@ public sealed class LatexCompatibilityTests
     });
 
     [Theory]
-    [InlineData(@"\operatorname{Var}(X)")]  // no known equivalent: not rewritten, still unsupported
+    [InlineData(@"\mathbb{R}")]              // no known equivalent: not rewritten, still unsupported
+    [InlineData(@"\begin{cases} a & b \end{cases}")]
     [InlineData(@"{n \choose r}")]
     [InlineData(@"\frac{a}{")]              // malformed
     [InlineData(@"\dfrac{a}{")]

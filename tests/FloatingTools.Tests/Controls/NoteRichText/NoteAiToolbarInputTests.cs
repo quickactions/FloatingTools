@@ -290,7 +290,7 @@ public sealed class NoteAiToolbarInputTests
         h.Service.Fails(NoteAiFailureKind.NotConfigured);
         NoteFormattingToolbarTests.Press(h.F, toolbar.AiRewriteButton);
         h.Finish();
-        Assert.Equal("כדי להשתמש ב-AI יש להוסיף מפתח OpenAI בהגדרות.", h.ResultText);
+        Assert.Equal("כדי להשתמש ב-AI יש להוסיף בהגדרות מפתח API לספק שנבחר.", h.ResultText);
         Assert.Equal("ניסיון נוסף", toolbar.AiRetryButton.Content);
         Assert.Equal("סגירה", toolbar.AiCloseButton.Content);
     }, text: "שלום עולם", language: ApplicationDisplayLanguage.Hebrew);

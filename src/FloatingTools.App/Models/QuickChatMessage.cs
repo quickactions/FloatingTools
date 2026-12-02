@@ -21,6 +21,15 @@ public sealed class QuickChatMessage
     public QuickChatMessageStatus? Status { get; set; }
 
     public string? ErrorMessage { get; set; }
+
+    /// <summary>The provider that wrote this reply (assistant messages; settings id such as "OpenAI").</summary>
+    public string? Provider { get; set; }
+
+    /// <summary>The model that wrote this reply.</summary>
+    public string? Model { get; set; }
+
+    /// <summary>Earlier messages not resent with the request for this reply (context budget).</summary>
+    public int? OmittedMessages { get; set; }
 }
 
 public enum QuickChatMessageRole

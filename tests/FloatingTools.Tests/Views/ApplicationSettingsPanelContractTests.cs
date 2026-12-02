@@ -66,31 +66,30 @@ public sealed class ApplicationSettingsPanelContractTests
     {
         var document = XDocument.Load(
             FindSourcePath("Views", "ApplicationSettingsView.xaml"));
+        var ai = XDocument.Load(FindSourcePath("Views", "AiSettingsView.xaml"));
 
-        Assert.Contains(document.Descendants(Presentation + "TextBlock"),
-            element => (string?)element.Attribute("Text") == "Application AI");
-        Assert.Contains(document.Descendants(Presentation + "TextBlock"),
-            element => (string?)element.Attribute("Text")
-                == "{Binding ApplicationProviderDisplayName}");
-        Assert.Contains(document.Descendants(Presentation + "Button"),
-            element => (string?)element.Attribute("Command")
-                == "{Binding BeginApplicationApiKeyEditCommand}");
-        Assert.Contains(document.Descendants(Presentation + "Button"),
-            element => (string?)element.Attribute("Command")
-                == "{Binding RemoveApplicationApiKeyCommand}");
-        Assert.Contains(document.Descendants(Presentation + "Button"),
-            element => (string?)element.Attribute("Command")
-                == "{Binding TestApplicationConnectionCommand}");
+        // Settings → AI is one shared surface, hosted by the application settings page.
+        var host = Assert.Single(document.Descendants(), element => element.Name.LocalName == "AiSettingsView");
+        Assert.Equal("{Binding Ai}", (string?)host.Attribute("DataContext"));
 
-        var model = document.Descendants(Presentation + "ComboBox")
+        Assert.Contains(ai.Descendants(Presentation + "TextBlock"),
+            element => (string?)element.Attribute("Text") == "AI");
+        var providers = ai.Descendants(Presentation + "ItemsControl")
+            .Single(element => (string?)element.Attribute("ItemsSource") == "{Binding Providers}");
+        Assert.Contains(providers.Descendants(Presentation + "TextBlock"),
+            element => (string?)element.Attribute("Text") == "{Binding DisplayName}");
+        foreach (var command in new[] { "{Binding BeginEditCommand}", "{Binding RemoveKeyCommand}", "{Binding TestCommand}" })
+        {
+            Assert.Contains(providers.Descendants(Presentation + "Button"),
+                element => (string?)element.Attribute("Command") == command);
+        }
+
+        var model = ai.Descendants(Presentation + "ComboBox")
             .Single(element => (string?)element.Attribute("ItemsSource")
-                == "{Binding ApplicationDefaultModelOptions}");
-        Assert.Equal(
-            "{Binding ApplicationDefaultModelOptions}",
-            (string?)model.Attribute("ItemsSource"));
+                == "{Binding DefaultModelOptions}");
         Assert.Equal("Model", (string?)model.Attribute("SelectedValuePath"));
         Assert.Equal(
-            "{Binding SelectedApplicationDefaultModel, Mode=TwoWay}",
+            "{Binding DefaultModelText, Mode=TwoWay}",
             (string?)model.Attribute("SelectedValue"));
         Assert.Equal(
             "{StaticResource CompactFormComboBoxStyle}",
@@ -99,6 +98,15 @@ public sealed class ApplicationSettingsPanelContractTests
             "{Binding DisplayName}",
             (string?)model.Descendants(Presentation + "TextBlock")
                 .Single().Attribute("Text"));
+        var provider = ai.Descendants(Presentation + "ComboBox")
+            .Single(element => (string?)element.Attribute("ItemsSource")
+                == "{Binding ProviderChoices}");
+        Assert.Equal(
+            "{Binding SelectedDefaultProvider, Mode=TwoWay}",
+            (string?)provider.Attribute("SelectedValue"));
+        Assert.Equal(
+            "{StaticResource CompactFormComboBoxStyle}",
+            (string?)provider.Attribute("Style"));
 
         var language = document.Descendants(Presentation + "ComboBox")
             .Single(element => (string?)element.Attribute("ItemsSource")

@@ -12,7 +12,7 @@ using FloatingTools.App.Controls.NoteRichText;
 using FloatingTools.App.Models;
 using FloatingTools.App.Notes.Ai;
 using FloatingTools.App.Services;
-using FloatingTools.App.Services.OpenAI;
+using FloatingTools.App.Services.Ai;
 using FloatingTools.App.Services.Pdf.Pdfium;
 using FloatingTools.App.ViewModels;
 using FloatingTools.App.Views;
@@ -262,7 +262,7 @@ public sealed class NotesMemoryProbeTests(ITestOutputHelper output)
         return new QuickChatViewModel(conversation, images);
     }
 
-    private sealed class SilentChat : IQuickChatOpenAiService
+    private sealed class SilentChat : IQuickChatAiService
     {
         public async IAsyncEnumerable<QuickChatStreamEvent> StreamResponseAsync(QuickChatConversationState conversation, [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {

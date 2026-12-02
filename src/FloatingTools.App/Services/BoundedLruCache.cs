@@ -58,6 +58,16 @@ public sealed class BoundedLruCache<TKey, TValue> where TKey : notnull
         }
     }
 
+    public bool Remove(TKey key)
+    {
+        lock (_gate)
+        {
+            if (!_entries.Remove(key, out var node)) return false;
+            _order.Remove(node);
+            return true;
+        }
+    }
+
     public void Clear()
     {
         lock (_gate)

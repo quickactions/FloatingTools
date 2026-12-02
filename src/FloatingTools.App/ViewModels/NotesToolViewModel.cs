@@ -268,6 +268,7 @@ public partial class NotesToolViewModel : ObservableObject
         || note.Blocks.OfType<LinkListNoteBlock>().Any(block => block.Items.Count > 0)
         || note.Blocks.OfType<FormulaNoteBlock>().Any(block => !string.IsNullOrWhiteSpace(block.Source))
         || note.Blocks.OfType<DocumentNoteBlock>().Any()
+        || note.Blocks.OfType<TableNoteBlock>().Any()
         // What a newer build wrote is content even when this build cannot see it.
         || NotesCompatibility.HasPreservedContent(note));
 
@@ -1572,6 +1573,7 @@ public partial class NotesToolViewModel : ObservableObject
             previous.IsActive = false;
         }
 
+        RememberOpened(previous, note);
         _activeNoteEditor.Subscribe(note);
         ActiveNote = note;
         note.IsActive = true;
@@ -1744,6 +1746,7 @@ public partial class NotesToolViewModel : ObservableObject
         || note.Blocks.OfType<LinkListNoteBlock>().Any(block => block.Items.Count > 0)
         || note.Blocks.OfType<FormulaNoteBlock>().Any(block => !string.IsNullOrWhiteSpace(block.Source))
         || note.Blocks.OfType<DocumentNoteBlock>().Any()
+        || note.Blocks.OfType<TableNoteBlock>().Any()
         || NotesCompatibility.HasPreservedContent(note);
 
     private HashSet<string> GetReferencedAssetNames(NoteDocument? excludedNote = null) =>

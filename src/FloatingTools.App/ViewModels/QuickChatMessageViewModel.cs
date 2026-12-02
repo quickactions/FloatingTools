@@ -53,6 +53,9 @@ public sealed class QuickChatMessageViewModel : ObservableObject
     private string? _errorMessage;
     private IReadOnlyList<QuickChatAttachmentPresentation> _attachments = [];
     private IReadOnlyList<QuickChatParagraphPresentation> _paragraphs = [];
+    private bool _isLatest;
+    private string? _modelText;
+    private int _omittedMessages;
 
     public QuickChatMessageViewModel(
         QuickChatMessage message,
@@ -142,6 +145,50 @@ public sealed class QuickChatMessageViewModel : ObservableObject
 
     public bool CanRetry => IsAssistant && IsError;
 
+    /// <summary>True for the last message of the conversation (only that answer can be regenerated).</summary>
+    public bool IsLatest
+    {
+        get => _isLatest;
+        set => SetProperty(ref _isLatest, value);
+    }
+
+    /// <summary>The provider and model that wrote this answer ("Anthropic · claude-opus-5-5"); null for questions.</summary>
+    public string? ModelText
+    {
+        get => _modelText;
+        private set
+        {
+            if (SetProperty(ref _modelText, value))
+            {
+                OnPropertyChanged(nameof(HasModelText));
+            }
+        }
+    }
+
+    public bool HasModelText => !string.IsNullOrEmpty(ModelText);
+
+    /// <summary>How many earlier messages did not fit the context budget and were not sent with this request.</summary>
+    public int OmittedMessages
+    {
+        get => _omittedMessages;
+        private set
+        {
+            if (SetProperty(ref _omittedMessages, value))
+            {
+                OnPropertyChanged(nameof(HasOmittedMessages));
+                OnPropertyChanged(nameof(OmittedMessagesText));
+            }
+        }
+    }
+
+    public bool HasOmittedMessages => OmittedMessages > 0;
+
+    public string OmittedMessagesText => OmittedMessages == 1
+        ? "1 earlier message was not sent (context limit)."
+        : $"{OmittedMessages} earlier messages were not sent (context limit).";
+
+    public bool CanEdit => IsUser && HasText;
+
     public void UpdateFrom(QuickChatMessage message)
     {
         ArgumentNullException.ThrowIfNull(message);
@@ -161,6 +208,8 @@ public sealed class QuickChatMessageViewModel : ObservableObject
 
         Status = message.Status;
         ErrorMessage = message.ErrorMessage;
+        ModelText = IsAssistant ? FormatModel(message.Provider, message.Model) : null;
+        OmittedMessages = IsAssistant ? Math.Max(0, message.OmittedMessages ?? 0) : 0;
         var attachments = message.Attachments
             .Select(attachment => new QuickChatAttachmentPresentation(
                 attachment.Id,
@@ -175,6 +224,15 @@ public sealed class QuickChatMessageViewModel : ObservableObject
         {
             Attachments = attachments;
         }
+    }
+
+    private static string? FormatModel(string? provider, string? model)
+    {
+        if (string.IsNullOrWhiteSpace(model)) return null;
+        var providerName = FloatingTools.App.Services.Ai.AiProviderCatalog.TryParse(provider, out var id)
+            ? FloatingTools.App.Services.Ai.AiProviderCatalog.Get(id).DisplayName
+            : provider;
+        return string.IsNullOrWhiteSpace(providerName) ? model : $"{providerName} · {model}";
     }
 
     private static IReadOnlyList<QuickChatParagraphPresentation> CreateLogicalParagraphs(

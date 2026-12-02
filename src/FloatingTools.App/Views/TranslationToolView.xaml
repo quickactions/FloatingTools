@@ -43,6 +43,10 @@
                                         Value="{DynamicResource FloatingToolsBrushSurfaceHover}" />
                                 <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
                             </Trigger>
+                            <Trigger Property="sharedControls:InteractionState.IsMenuOpen" Value="True">
+                                <Setter TargetName="ButtonBorder" Property="Background"
+                                        Value="{DynamicResource FloatingToolsBrushSurfaceSelected}" />
+                            </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="ButtonBorder"
                                         Property="Background"
@@ -92,6 +96,10 @@
                                 <Setter TargetName="ActionBorder"
                                         Property="Background"
                                         Value="{DynamicResource FloatingToolsBrushSurfaceControl}" />
+                            </Trigger>
+                            <Trigger Property="sharedControls:InteractionState.IsMenuOpen" Value="True">
+                                <Setter TargetName="ActionBorder" Property="Background"
+                                        Value="{DynamicResource FloatingToolsBrushSurfaceSelected}" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="0.4" />
@@ -227,45 +235,6 @@
                     <Setter Property="Opacity" Value="0.42" />
                     <Setter Property="Cursor" Value="Arrow" />
                 </Trigger>
-            </Style.Triggers>
-        </Style>
-
-        <Style x:Key="SettingsPasswordBoxStyle"
-               TargetType="{x:Type PasswordBox}">
-            <Setter Property="Height" Value="30" />
-            <Setter Property="Padding" Value="9,4" />
-            <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceInput}" />
-            <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
-            <Setter Property="CaretBrush" Value="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushBorderInput}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="{x:Type PasswordBox}">
-                        <Border x:Name="PasswordBorder"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="5">
-                            <ScrollViewer x:Name="PART_ContentHost"
-                                          Margin="{TemplateBinding Padding}" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                                <Setter TargetName="PasswordBorder"
-                                        Property="BorderBrush"
-                                        Value="{DynamicResource FloatingToolsBrushBorderFocus}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding IsTopDocked, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" Value="True">
-                    <Setter Property="Width" Value="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}, Converter={StaticResource TopDockInputWidthConverter}}" />
-                    <Setter Property="HorizontalAlignment" Value="Left" />
-                </DataTrigger>
             </Style.Triggers>
         </Style>
 
@@ -616,7 +585,7 @@
                                                               Command="{Binding CopySourceCommand}" />
                                                     <MenuItem Style="{StaticResource FloatingToolsSharedMenuItemStyle}"
                                                               Header="Add to Notes"
-                                                              Command="{Binding AddToNotesCommand}"
+                                                              sharedControls:NotesDestinationMenu.Source="{Binding NotesDestination}"
                                                               Visibility="{Binding CanHandOff, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                                     <MenuItem Style="{StaticResource FloatingToolsSharedMenuItemStyle}"
                                                               Header="Ask in Quick Chat"
@@ -795,7 +764,7 @@
                                 <ContextMenu Style="{StaticResource FloatingToolsSharedContextMenuStyle}">
                                     <MenuItem Style="{StaticResource FloatingToolsSharedMenuItemStyle}"
                                               Header="Add to Notes"
-                                              Command="{Binding AddComposerTextToNotesCommand}" />
+                                              sharedControls:NotesDestinationMenu.Source="{Binding ComposerNotesDestination}" />
                                     <MenuItem Style="{StaticResource FloatingToolsSharedMenuItemStyle}"
                                               Header="Ask in Quick Chat"
                                               Command="{Binding AskComposerTextInQuickChatCommand}" />
@@ -1305,168 +1274,52 @@
                                Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
                                FontSize="11"
                                Margin="0,4,0,7" />
-                    <CheckBox Style="{StaticResource SettingsCheckBoxStyle}"
-                              Content="Use app credentials"
-                              IsChecked="{Binding Settings.UseAppCredentials, Mode=TwoWay}" />
+                    <!-- The same selector as Settings → AI → Model per tool → Translation. -->
                     <TextBlock Text="Model"
                                Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
-                               FontSize="13"
-                               Margin="0,4,0,0" />
+                               FontSize="13" />
                     <ComboBox Margin="0,3,0,4"
                               Style="{StaticResource CompactFormComboBoxStyle}"
-                              ItemsSource="{Binding Settings.TranslationModelOptions}"
-                              SelectedValuePath="Model"
-                              SelectedValue="{Binding Settings.SelectedTranslationAiModel, Mode=TwoWay}">
+                              ItemsSource="{Binding Settings.TranslationRoute.Options}"
+                              SelectedItem="{Binding Settings.TranslationRoute.Selected, Mode=TwoWay}"
+                              AutomationProperties.Name="Translation model">
                         <ComboBox.ItemContainerStyle>
-                            <Style TargetType="{x:Type ComboBoxItem}"
-                                   BasedOn="{StaticResource SettingsComboBoxItemStyle}">
-                                <Setter Property="IsEnabled"
-                                        Value="{Binding IsSelectable}" />
+                            <Style TargetType="ComboBoxItem" BasedOn="{StaticResource SettingsComboBoxItemStyle}">
+                                <Setter Property="IsEnabled" Value="{Binding IsSelectable}" />
                             </Style>
                         </ComboBox.ItemContainerStyle>
                         <ComboBox.ItemTemplate>
                             <DataTemplate>
-                                <TextBlock Text="{Binding DisplayName}" />
+                                <TextBlock Text="{Binding DisplayName}"
+                                           FlowDirection="LeftToRight"
+                                           TextTrimming="CharacterEllipsis" />
                             </DataTemplate>
                         </ComboBox.ItemTemplate>
                     </ComboBox>
-
-                    <StackPanel Visibility="{Binding Settings.UseAppCredentials,
-                        Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <TextBlock Text="Using app credentials"
-                                   Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                                   FontSize="12"
-                                   Margin="0,3,0,4" />
-                        <Button Command="{Binding Settings.TestConnectionCommand}"
-                                Content="Test connection">
-                            <Button.Style>
-                                <Style TargetType="{x:Type Button}"
-                                       BasedOn="{StaticResource ActionButtonStyle}">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding Settings.HasApiKeyConfiguration}"
-                                                     Value="True">
-                                            <Setter Property="Visibility" Value="Visible" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                        </Button>
-                    </StackPanel>
-
-                    <StackPanel Visibility="{Binding Settings.IsUsingCustomCredentials,
-                        Converter={StaticResource BooleanToVisibilityConverter}}">
-                        <TextBlock Text="Provider"
-                                   Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
-                                   FontSize="13"
-                                   Margin="0,6,0,0" />
-                        <TextBlock Text="{Binding Settings.ProviderDisplayName}"
-                                   Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                                   FontSize="12"
-                                   Margin="0,3,0,6" />
-                        <TextBlock Text="API Key"
-                                   Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
-                                   FontSize="13" />
-                        <TextBlock Text="{Binding Settings.ApiKeyStatus}"
-                                   Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                                   FontSize="12"
-                                   Margin="0,3,0,4" />
-                        <Grid Visibility="{Binding Settings.IsApiKeyDisplayMode,
-                            Converter={StaticResource BooleanToVisibilityConverter}}">
-                            <StackPanel Orientation="Horizontal">
-                                <StackPanel.Style>
-                                    <Style TargetType="{x:Type StackPanel}">
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Settings.HasStoredApiKey}"
-                                                         Value="True">
-                                                <Setter Property="Visibility" Value="Collapsed" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </StackPanel.Style>
-                                <Button Style="{StaticResource ActionButtonStyle}"
-                                        Command="{Binding Settings.BeginApiKeyEditCommand}"
-                                        Content="Add API Key" />
-                                <Button Command="{Binding Settings.TestConnectionCommand}"
-                                        Content="Test connection">
-                                    <Button.Style>
-                                        <Style TargetType="{x:Type Button}"
-                                               BasedOn="{StaticResource ActionButtonStyle}">
-                                            <Setter Property="Visibility" Value="Collapsed" />
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Settings.HasApiKeyConfiguration}"
-                                                             Value="True">
-                                                    <Setter Property="Visibility" Value="Visible" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Button.Style>
-                                </Button>
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal">
-                                <StackPanel.Style>
-                                    <Style TargetType="{x:Type StackPanel}">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Settings.HasStoredApiKey}"
-                                                         Value="True">
-                                                <Setter Property="Visibility" Value="Visible" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </StackPanel.Style>
-                                <Button Style="{StaticResource ActionButtonStyle}"
-                                        Command="{Binding Settings.BeginApiKeyEditCommand}"
-                                        Content="Replace" />
-                                <Button Style="{StaticResource ActionButtonStyle}"
-                                        Command="{Binding Settings.RemoveApiKeyCommand}"
-                                        Content="Remove"
-                                        ToolTip="Remove the securely stored Translation API key" />
-                                <Button Style="{StaticResource ActionButtonStyle}"
-                                        Command="{Binding Settings.TestConnectionCommand}"
-                                        Content="Test connection" />
-                            </StackPanel>
-                        </Grid>
-                        <StackPanel Visibility="{Binding Settings.IsApiKeyEditing,
-                            Converter={StaticResource BooleanToVisibilityConverter}}">
-                            <PasswordBox x:Name="SettingsApiKeyPasswordBox"
-                                         Style="{StaticResource SettingsPasswordBoxStyle}"
-                                         PasswordChar="●"
-                                         IsVisibleChanged="SettingsApiKeyPasswordBox_OnIsVisibleChanged"
-                                         AutomationProperties.Name="New Translation OpenAI API key" />
-                            <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                                <Button Style="{StaticResource ActionButtonStyle}"
-                                        Click="SaveApiKey_OnClick"
-                                        Content="Save"
-                                        ToolTip="Securely save this Translation API key" />
-                                <Button Style="{StaticResource ActionButtonStyle}"
-                                        Click="CancelApiKey_OnClick"
-                                        Content="Cancel" />
-                            </StackPanel>
-                        </StackPanel>
-                    </StackPanel>
-                    <TextBlock x:Name="SettingsConnectionStatusText"
-                               Text="{Binding Settings.ConnectionStatusMessage}"
-                               Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                    <TextBlock x:Name="SettingsRouteStatusText"
+                               Text="{Binding Settings.TranslationRoute.ReadinessText}"
+                               Foreground="{DynamicResource FloatingToolsBrushStatusError}"
                                FontSize="12"
-                               Margin="0,3,0,0"
+                               Margin="0,2,0,0"
                                TextWrapping="Wrap">
                         <TextBlock.Style>
                             <Style TargetType="{x:Type TextBlock}">
-                                <Setter Property="Visibility" Value="Visible" />
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Settings.ConnectionStatusMessage}"
-                                                 Value="{x:Null}">
+                                    <DataTrigger Binding="{Binding Settings.TranslationRoute.ReadinessText}" Value="{x:Null}">
                                         <Setter Property="Visibility" Value="Collapsed" />
                                     </DataTrigger>
-                                    <DataTrigger Binding="{Binding Settings.ConnectionStatusMessage}"
-                                                 Value="">
+                                    <DataTrigger Binding="{Binding Settings.TranslationRoute.ReadinessText}" Value="">
                                         <Setter Property="Visibility" Value="Collapsed" />
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
+                    <TextBlock Text="API keys for every provider are in Settings → AI."
+                               Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                               FontSize="12"
+                               Margin="0,2,0,0"
+                               TextWrapping="Wrap" />
 
                     <TextBlock Text="Language"
                                Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"

@@ -1,6 +1,6 @@
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
-using FloatingTools.App.Services.OpenAI;
+using FloatingTools.App.Services.Ai;
 using FloatingTools.App.ViewModels;
 
 namespace FloatingTools.Tests.ViewModels;
@@ -154,8 +154,7 @@ public sealed class ContextualWordTranslationViewModelTests
         new(
             service,
             history ?? new InMemoryTranslationHistoryStore(),
-            new NullClipboardService(),
-            new TestOpenAiConfigurationProvider());
+            new NullClipboardService());
 
     private static async Task<TranslationToolViewModel> CreateConfiguredViewModelAsync(
         ITranslationService service,
@@ -173,7 +172,6 @@ public sealed class ContextualWordTranslationViewModelTests
             savedWords,
             new NullSavedWordsExportService(),
             frequentWords,
-            new TestOpenAiConfigurationProvider(),
             settings,
             new InMemoryAppSettingsStore(settings));
     }

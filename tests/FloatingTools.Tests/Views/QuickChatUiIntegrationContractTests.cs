@@ -62,13 +62,15 @@ public sealed class QuickChatUiIntegrationContractTests
                 == "QuickChatHeaderExpandedContent");
         var menuButtons = expanded.Descendants(Presentation + "Button").ToArray();
 
-        Assert.Equal(2, menuButtons.Length);
-        Assert.Equal(["New Chat", "Settings"],
+        Assert.Equal(3, menuButtons.Length);
+        Assert.Equal(["New Chat", "Chats", "Settings"],
             menuButtons.Select(element => (string?)element
                 .Descendants(Presentation + "TextBlock").Last().Attribute("Text")));
         Assert.Equal("{Binding NewChatCommand}",
             (string?)menuButtons[0].Attribute("Command"));
         Assert.Equal("{Binding OpenSettingsCommand}",
+            (string?)menuButtons[2].Attribute("Command"));
+        Assert.Equal("{Binding ToggleConversationListCommand}",
             (string?)menuButtons[1].Attribute("Command"));
 
         var settingsPage = view.Descendants(Presentation + "Grid")
@@ -79,7 +81,9 @@ public sealed class QuickChatUiIntegrationContractTests
             && (string?)element.Attribute("BackCommand") == "{Binding BackToChatCommand}");
         Assert.DoesNotContain(settingsPage.Descendants(Presentation + "Button"), element =>
             (string?)element.Attribute("Command") == "{Binding NewChatCommand}");
-        Assert.Contains("Settings.UseAppCredentials", settingsPage.ToString());
+        Assert.Contains("Settings.Route.Selected", settingsPage.ToString());
+        Assert.Contains("Settings.KeysNote", settingsPage.ToString());
+        Assert.DoesNotContain("PasswordBox", settingsPage.ToString());
         Assert.Contains("CommitAdditionalInstructionsCommand", settingsPage.ToString());
     }
 
@@ -144,13 +148,16 @@ public sealed class QuickChatUiIntegrationContractTests
             .Single(element => (string?)element.Attribute("ToolTip") == "Copy"
                 && (string?)element.Attribute("Command")
                     == "{Binding DataContext.CopyMessageCommand, ElementName=QuickChatRoot}");
-        var copyContract = copy.ToString();
+        // The answer actions (Copy, New note, Regenerate) appear together on hover.
+        var copyContract = ((XElement)copy.Parent!).Element(Presentation + "StackPanel.Style")!.ToString();
         Assert.Contains("Property=\"Opacity\" Value=\"0\"", copyContract);
         Assert.Contains("Property=\"IsHitTestVisible\" Value=\"False\"", copyContract);
         Assert.Contains("Binding=\"{Binding IsAssistant}\" Value=\"True\"", copyContract);
         Assert.Contains("Binding=\"{Binding HasText}\" Value=\"True\"", copyContract);
-        Assert.Contains("IsMouseOver", copyContract);
-        Assert.Contains("ElementName=MessageHoverArea", copyContract);
+        // Shown while the answer is hovered or while its Add to Notes menu is open (the menu keeps its origin).
+        Assert.Contains("Path=\"IsMouseOver\" ElementName=\"MessageHoverArea\"", copyContract);
+        Assert.Contains("Path=\"(sharedControls:InteractionState.IsMenuOpen)\" ElementName=\"AddToNotesButton\"", copyContract);
+        Assert.Contains("AnyTrueConverter", copyContract);
         Assert.Contains("Property=\"Opacity\" Value=\"1\"", copyContract);
         Assert.Contains("Duration=\"0:0:0.18\"", copyContract);
         Assert.Contains("Duration=\"0:0:0.30\"", copyContract);
@@ -403,15 +410,18 @@ public sealed class QuickChatUiIntegrationContractTests
         var view = File.ReadAllText(FindSourcePath("Views", "QuickChatToolView.xaml"));
         var settings = File.ReadAllText(
             FindSourcePath("ViewModels", "QuickChatSettingsViewModel.cs"));
+        var app = File.ReadAllText(FindSourcePath("App.xaml.cs"));
 
-        Assert.Contains("Settings.UseAppCredentials", view);
-        Assert.Contains("Settings.ModelOptions", view);
-        Assert.Contains("Settings.SelectedModel", view);
+        Assert.Contains("Settings.Route.Options", view);
+        Assert.Contains("Settings.Route.Selected", view);
+        Assert.Contains("Settings.Route.ReadinessText", view);
         Assert.Contains("CommitAdditionalInstructionsCommand", view);
         Assert.Contains("Save instructions", view);
         Assert.DoesNotContain("ProductInstruction", view);
-        Assert.Contains("_settings.Ai.QuickChat", settings);
-        Assert.DoesNotContain("_settings.Ai.Translation", settings);
+        // Quick Chat chooses only its own route; keys live once in Settings → AI.
+        Assert.Contains("RouteChoice(AiPurpose.QuickChat)", app);
+        Assert.DoesNotContain("AiPurpose.Translation", settings);
+        Assert.DoesNotContain("ApiKey", settings);
     }
 
     [Fact]
@@ -436,16 +446,20 @@ public sealed class QuickChatUiIntegrationContractTests
         var coordinator = File.ReadAllText(
             FindSourcePath("Services", "WindowCoordinator.cs"));
 
-        Assert.Contains("new JsonQuickChatStore()", app);
+        Assert.Contains("new JsonQuickChatLibrary()", app);
         Assert.Contains("new LocalQuickChatImageStore()", app);
-        Assert.Contains("AiToolId.QuickChat", app);
-        Assert.Contains("new OpenAiQuickChatService(", app);
+        Assert.Contains("new QuickChatSettingsViewModel(RouteChoice(AiPurpose.QuickChat))", app);
+        Assert.Contains("new QuickChatAiService(", app);
+        Assert.Contains("new QuickChatRequestBuilder(", app);
         Assert.Contains("new ActiveQuickChatConversation(", app);
         Assert.Contains("new WindowsClipboardImageProvider()", app);
         Assert.Contains("new SynchronizationContextUiDispatcher()", app);
-        Assert.Contains("new OpenAiTranslationService(", app);
-        Assert.Contains("new AiOpenAiConfigurationProvider(\n            aiConfigurationResolver);",
-            app.Replace("\r\n", "\n", StringComparison.Ordinal));
+        // Every tool shares one client, routed per purpose, with one DPAPI key per provider.
+        Assert.Contains("new AiTranslationService(aiClient)", app);
+        Assert.Contains("new AiNoteService(aiClient)", app);
+        Assert.Contains("AiClient.Create(aiRouting, aiCredentials, aiModels)", app);
+        Assert.Contains("new AiCredentialVault(credentialDirectory)", app);
+        Assert.Contains("aiCredentials.PromoteLegacyOpenAiKey(", app);
         Assert.Contains("_activeQuickChatConversation.PrepareForExitAsync()", coordinator);
         Assert.Contains("_notesToolViewModel.PrepareForExitAsync()", coordinator);
     }

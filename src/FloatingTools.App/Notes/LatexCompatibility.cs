@@ -4,22 +4,35 @@ using System.Text;
 namespace FloatingTools.App.Notes;
 
 /// <summary>
-/// N8A: the LaTeX Notes hands WpfMath 2.1.0 for a formula written with a few common commands
-/// it does not know — same mathematical meaning, only presentation spelled the way WpfMath
-/// draws it. Rendering only: a formula's own source is never changed (it is saved, shown in
-/// the Formula Inspector and exported exactly as written).
+/// N8A: the LaTeX Notes hands WpfMath 2.1.0 for a formula written with common commands it does
+/// not know — same mathematical meaning, only presentation spelled the way WpfMath draws it.
+/// Rendering only: a formula's own source is never changed (it is saved, shown in the Formula
+/// Inspector, copied and exported exactly as written). Notes and Quick Chat answers share it.
 ///
-/// - <c>\dfrac</c>, <c>\tfrac</c> → <c>\frac</c>; <c>\dbinom</c>, <c>\tbinom</c> → <c>\binom</c>:
-///   the display/text-style forms of the same fraction and coefficient;
-/// - <c>\quad</c>, <c>\qquad</c> → <c>\;\;\;\,</c> (18 mu, one em) and twice that: spacing
-///   of the same width, from the spaces WpfMath has;
-/// - <c>\big</c> … <c>\Bigg</c> (and their l/r/m forms) are left out: they only enlarge the
-///   delimiter after them, which stays (<c>\big.</c>, an empty delimiter, goes with them);
+/// The spellings form a small, closed set of kinds, each an exact presentation equivalent; a
+/// command outside them is passed through and, when WpfMath cannot draw it, the formula is
+/// shown as its source:
+///
+/// - fraction and coefficient styles: <c>\dfrac</c>, <c>\tfrac</c>, <c>\cfrac</c> → <c>\frac</c>;
+///   <c>\dbinom</c>, <c>\tbinom</c> → <c>\binom</c>;
+/// - spacing, from the spaces WpfMath has: <c>\quad</c>, <c>\qquad</c> → <c>\;\;\;\,</c> (18 mu,
+///   one em) and twice that; the control space <c>\ </c> and the tie <c>~</c> (interword spaces)
+///   → <c>\;</c>; <c>\&gt;</c> and <c>\medspace</c> → <c>\:</c>; <c>\thinspace</c> → <c>\,</c>;
+///   <c>\thickspace</c> → <c>\;</c>; <c>\enspace</c> → <c>\;\;\,</c>; <c>\negthinspace</c> → <c>\!</c>;
+/// - delimiter spellings: <c>\lvert</c>, <c>\rvert</c> → <c>|</c>; <c>\lVert</c>, <c>\rVert</c> →
+///   <c>\|</c>; <c>\big</c> … <c>\Bigg</c> (and their l/r/m forms) are left out: they only enlarge
+///   the delimiter after them, which stays (<c>\big.</c>, an empty delimiter, goes with them);
+/// - named symbols: <c>\dots</c>, <c>\dotsc</c>, <c>\dotso</c> → <c>\ldots</c>; <c>\dotsb</c>,
+///   <c>\dotsm</c> → <c>\cdots</c>; <c>\implies</c>, <c>\impliedby</c>, <c>\iff</c> → the double
+///   arrow between thick spaces; <c>\notin</c> → <c>\not\in</c>; <c>\varnothing</c> → <c>\emptyset</c>;
+/// - operator names: <c>\operatorname{…}</c> and <c>\operatorname*{…}</c> → <c>\mathrm{…}</c>;
+/// - switches that change nothing WpfMath draws: <c>\displaystyle</c>, <c>\textstyle</c>,
+///   <c>\limits</c>, <c>\nolimits</c>, <c>\nonumber</c>, <c>\notag</c> are left out;
 /// - right-to-left text inside <c>\text{…}</c> is given in visual order: WpfMath lays every
 ///   character out left to right, so Hebrew would otherwise read backwards.
 ///
-/// Anything else is passed through exactly as written. The scanner reads LaTeX tokens, so a
-/// line break <c>\\</c> before letters, or a longer command (<c>\dfracx</c>), is never touched.
+/// The scanner reads LaTeX tokens, so a line break <c>\\</c> before letters, an escaped
+/// <c>\~</c>, or a longer command (<c>\dfracx</c>) is never touched.
 /// </summary>
 public static class LatexCompatibility
 {
@@ -27,12 +40,50 @@ public static class LatexCompatibility
 
     private static readonly Dictionary<string, string> Replacements = new(StringComparer.Ordinal)
     {
+        // Fraction and coefficient styles.
         ["dfrac"] = @"\frac",
         ["tfrac"] = @"\frac",
+        ["cfrac"] = @"\frac",
         ["dbinom"] = @"\binom",
         ["tbinom"] = @"\binom",
+        // Spacing.
         ["quad"] = Quad,
         ["qquad"] = Quad + Quad,
+        ["enspace"] = @"\;\;\,",
+        ["thinspace"] = @"\,",
+        ["medspace"] = @"\:",
+        ["thickspace"] = @"\;",
+        ["negthinspace"] = @"\!",
+        // Delimiter spellings.
+        ["lvert"] = "|",
+        ["rvert"] = "|",
+        ["lVert"] = @"\|",
+        ["rVert"] = @"\|",
+        // Named symbols.
+        ["dots"] = @"\ldots",
+        ["dotsc"] = @"\ldots",
+        ["dotso"] = @"\ldots",
+        ["dotsb"] = @"\cdots",
+        ["dotsm"] = @"\cdots",
+        ["implies"] = @"\;\Rightarrow\;",
+        ["impliedby"] = @"\;\Leftarrow\;",
+        ["iff"] = @"\;\Leftrightarrow\;",
+        ["notin"] = @"\not\in",
+        ["varnothing"] = @"\emptyset",
+        // Switches that change nothing WpfMath draws.
+        ["displaystyle"] = string.Empty,
+        ["textstyle"] = string.Empty,
+        ["limits"] = string.Empty,
+        ["nolimits"] = string.Empty,
+        ["nonumber"] = string.Empty,
+        ["notag"] = string.Empty,
+    };
+
+    // Control symbols (a backslash and one non-letter) WpfMath does not know: both are spaces.
+    private static readonly Dictionary<char, string> ControlSymbols = new()
+    {
+        [' '] = @"\;", // the control space: an interword space
+        ['>'] = @"\:", // a medium space
     };
 
     private static readonly HashSet<string> DelimiterSizes = BuildDelimiterSizes();
@@ -41,12 +92,21 @@ public static class LatexCompatibility
     public static string ForRendering(string latex)
     {
         ArgumentNullException.ThrowIfNull(latex);
-        if (!latex.Contains('\\')) return latex;
+        if (!latex.Contains('\\') && !latex.Contains('~')) return latex;
         StringBuilder? output = null;
         var copied = 0; // latex[..copied] is in output (or unchanged so far)
         var index = 0;
         while (index < latex.Length)
         {
+            if (latex[index] == '~')
+            {
+                // A tie: an interword space that does not break.
+                output ??= new StringBuilder(latex.Length + 16);
+                output.Append(latex, copied, index - copied).Append(@"\;");
+                copied = ++index;
+                continue;
+            }
+
             if (latex[index] != '\\' || index + 1 >= latex.Length)
             {
                 index++;
@@ -55,7 +115,15 @@ public static class LatexCompatibility
 
             if (!char.IsAsciiLetter(latex[index + 1]))
             {
-                index += 2; // a control symbol (\, \{ \\ …): one token
+                // A control symbol (\, \{ \\ …): one token, replaced only when WpfMath lacks it.
+                if (ControlSymbols.TryGetValue(latex[index + 1], out var symbol))
+                {
+                    output ??= new StringBuilder(latex.Length + 16);
+                    output.Append(latex, copied, index - copied).Append(symbol);
+                    copied = index + 2;
+                }
+
+                index += 2;
                 continue;
             }
 
@@ -74,6 +142,12 @@ public static class LatexCompatibility
                 var delimiter = end;
                 while (delimiter < latex.Length && latex[delimiter] == ' ') delimiter++;
                 if (delimiter < latex.Length && latex[delimiter] == '.') next = delimiter + 1;
+            }
+            else if (name == "operatorname")
+            {
+                // \operatorname{name} and \operatorname*{name}: an upright name.
+                replacement = @"\mathrm";
+                if (next < latex.Length && latex[next] == '*') next++;
             }
             else if (name == "text" && TextArgument(latex, end) is { } argument && ContainsRightToLeft(latex, argument.Start, argument.End))
             {

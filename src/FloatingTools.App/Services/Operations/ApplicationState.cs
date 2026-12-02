@@ -43,4 +43,14 @@ public sealed record ApplicationOperations(
     TranslationOperations Translation,
     ScreenTextOperations ScreenText,
     IToolHandoff Tools,
-    IApplicationStateReader State);
+    IApplicationStateReader State)
+{
+    /// <summary>Quick Chat (null where the composition has none, for example in tests).</summary>
+    public QuickChatOperations? QuickChat { get; init; }
+
+    /// <summary>AI routes, key presence and model choice (never a credential).</summary>
+    public AiOperations? Ai { get; init; }
+
+    /// <summary>Shows a tool's panel.</summary>
+    public Func<ToolId, OperationResult<bool>>? OpenTool { get; init; }
+}

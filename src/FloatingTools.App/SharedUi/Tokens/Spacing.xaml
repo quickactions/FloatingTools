@@ -3,6 +3,9 @@
                     xmlns:system="clr-namespace:System;assembly=System.Runtime">
     <system:Double x:Key="FloatingToolsSizeIconButton">30</system:Double>
     <system:Double x:Key="FloatingToolsSizeActionButtonHeight">28</system:Double>
+    <!-- A list row's own action (delete a chat): a 26 px hit target around a 9 px glyph. -->
+    <system:Double x:Key="FloatingToolsSizeRowActionButton">26</system:Double>
+    <system:Double x:Key="FloatingToolsSizeRowActionGlyph">9</system:Double>
     <system:Double x:Key="FloatingToolsSizeMenuItemHeight">34</system:Double>
     <system:Double x:Key="FloatingToolsSizeMenuItemMinWidth">92</system:Double>
     <system:Double x:Key="FloatingToolsSizeInputHeight">30</system:Double>
