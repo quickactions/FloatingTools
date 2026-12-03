@@ -13,7 +13,7 @@ using FloatingTools.App.Views;
 
 namespace FloatingTools.App.Services;
 
-public sealed class WindowCoordinator
+public sealed class WindowCoordinator : FloatingTools.App.Services.Operations.IWindowControl
 {
     internal const int ShowHideHotkeyId = 1;
     internal const int ExtractTextHotkeyId = 2;
@@ -100,6 +100,9 @@ public sealed class WindowCoordinator
         }
         _exitWorkflow = new ExitWorkflow(
             [
+                // No controller request starts once exit has begun.
+                new("Controller endpoint", () =>
+                    StopExternalControl?.Invoke() ?? Task.CompletedTask),
                 // Deletions still undoable become final first: retained files are removed while
                 // every store is still open.
                 new("Item history cleanup", () =>
@@ -178,11 +181,67 @@ public sealed class WindowCoordinator
     /// <summary>The shared item history; its undoable deletions become final at exit.</summary>
     public ApplicationHistory? History { get; set; }
 
+    /// <summary>Stops the Controller endpoint (the first exit step).</summary>
+    public Func<Task>? StopExternalControl { get; set; }
+
     /// <summary>The shortcut registry (global shortcuts are registered with its current keys).</summary>
     public ShortcutRegistry? Shortcuts { get; set; }
 
     /// <summary>Saves the settings when the app is next idle (and at exit at the latest).</summary>
     public void RequestSettingsSave() => ScheduleSettingsSave();
+
+    // ------------------------------------------------------------------ window control (operations)
+
+    bool FloatingTools.App.Services.Operations.IWindowControl.IsStopping => IsStopping;
+
+    public bool IsCaptureActive => _captureSuspended;
+
+    public bool IsDragActive => _panelDragSession.IsDragActive;
+
+    public bool IsApplicationHidden => _visibilitySession.IsHidden;
+
+    public bool IsToolbarReady => ToolbarWindow.CanUseNormalPlacement;
+
+    public bool IsPanelVisible => PanelWindow.IsVisible;
+
+    public DockSide? CurrentDockSide => _settings.WindowPlacement?.DockSide;
+
+    /// <summary>Shows the app the way the Show/Hide shortcut does (also restores a minimized toolbar).</summary>
+    public void ShowApplication()
+    {
+        if (IsStopping) return;
+        if (_visibilitySession.IsHidden || !ToolbarWindow.CanUseNormalPlacement) RestoreApplicationVisibility();
+    }
+
+    /// <summary>Hides the app the way the Show/Hide shortcut does.</summary>
+    public void HideApplication()
+    {
+        if (IsStopping || _visibilitySession.IsHidden) return;
+        HideApplicationVisibility();
+    }
+
+    /// <summary>Docks to a side through the same placement as the dock shortcut clicks.</summary>
+    public void DockTo(DockSide side)
+    {
+        if (!CanPlaceAtDock) return;
+        PlaceAtDock(side, _placementService.ResolveTopOpeningDirection());
+    }
+
+    /// <summary>Writes the settings now (a pending idle save is replaced). False when the file could not be written.</summary>
+    public bool SaveSettingsNow()
+    {
+        if (_pendingSettingsSave?.Status == DispatcherOperationStatus.Pending) _pendingSettingsSave.Abort();
+        _pendingSettingsSave = null;
+        return _settingsService.Save(_settings);
+    }
+
+    /// <summary>A second launch asked this instance to show itself.</summary>
+    public void ShowForSecondLaunch()
+    {
+        if (IsStopping) return;
+        ShowApplication();
+        if (ToolbarWindow.IsVisible) ToolbarWindow.Activate();
+    }
 
     public PanelWindow PanelWindow { get; }
 
@@ -898,18 +957,20 @@ public sealed class WindowCoordinator
             ShowPanel();
     }
 
+    private bool CanPlaceAtDock => !IsStopping && !_panelDragSession.IsDragActive && !_captureSuspended
+        && !_visibilitySession.IsHidden && ToolbarWindow.CanUseNormalPlacement;
+
     private void OnDockShortcutRequested(DockShortcutClick click)
     {
-        if (IsStopping || _panelDragSession.IsDragActive || _captureSuspended
-            || _visibilitySession.IsHidden || !ToolbarWindow.CanUseNormalPlacement)
-            return;
+        if (!CanPlaceAtDock) return;
         var current = _settings.WindowPlacement?.DockSide ?? DockSide.Right;
         var opening = _placementService.ResolveTopOpeningDirection();
-        var destination = DockShortcutPlacementCalculator.Destination(
-            current, click, opening);
+        PlaceAtDock(DockShortcutPlacementCalculator.Destination(current, click, opening), opening);
+    }
+
+    private void PlaceAtDock(DockSide destination, TopOpeningDirection opening) =>
         ApplyShortcutPlacement(destination, opening,
             _viewModel.ActiveToolPanelSize, _viewModel.PanelZoomPercentage);
-    }
 
     private void ApplyShortcutPlacement(
         DockSide destination,

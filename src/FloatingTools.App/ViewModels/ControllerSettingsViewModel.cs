@@ -1,0 +1,113 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using FloatingTools.App.Models;
+using FloatingTools.App.Services;
+using FloatingTools.App.Services.Controller;
+
+namespace FloatingTools.App.ViewModels;
+
+public sealed record ControllerAccessChoice(bool Value, string DisplayName);
+
+/// <summary>
+/// Settings → AI Menu control: whether Adaptive AI Menu may control FloatingTools, the state of
+/// the connection and the last request (its kind and result only, never its content).
+/// </summary>
+public sealed partial class ControllerSettingsViewModel : ObservableObject
+{
+    private readonly AppSettings _settings;
+    private readonly IAppSettingsStore _store;
+    private readonly ControllerHost _host;
+    private ControllerActivity? _lastActivity;
+
+    [ObservableProperty]
+    private string? _errorMessage;
+
+    public ControllerSettingsViewModel(AppSettings settings, IAppSettingsStore store, ControllerHost host)
+    {
+        _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _store = store ?? throw new ArgumentNullException(nameof(store));
+        _host = host ?? throw new ArgumentNullException(nameof(host));
+        _host.StateChanged += (_, _) => OnPropertyChanged(nameof(StatusText));
+    }
+
+    public IReadOnlyList<ControllerAccessChoice> AccessChoices { get; } =
+    [
+        new(false, "Off"),
+        new(true, "On")
+    ];
+
+    /// <summary>On: AI Menu may control FloatingTools. Saved first; the endpoint follows.</summary>
+    public bool IsEnabled
+    {
+        get => _settings.Controller.Enabled;
+        set
+        {
+            if (value == _settings.Controller.Enabled) return;
+            _settings.Controller.Enabled = value;
+            if (!_store.Save(_settings))
+            {
+                _settings.Controller.Enabled = !value;
+                ErrorMessage = "Could not save settings.";
+                OnPropertyChanged();
+                return;
+            }
+
+            ErrorMessage = null;
+            if (!value) _lastActivity = null;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(StatusText));
+            _ = _host.ApplyAsync(value);
+        }
+    }
+
+    public string StatusText => _host.State switch
+    {
+        ControllerEndpointState.Listening when _lastActivity is { } activity =>
+            $"Connected. Last request: {Describe(activity.Operation)} at {activity.At:HH:mm} ({DescribeStatus(activity)}).",
+        ControllerEndpointState.Listening => "On. Waiting for AI Menu.",
+        ControllerEndpointState.NameTaken => "Another program already answers AI Menu, so this FloatingTools does not.",
+        ControllerEndpointState.Failed => "The connection for AI Menu could not start.",
+        _ when _settings.Controller.Enabled => "Starting…",
+        _ => "Off. AI Menu cannot see or change FloatingTools."
+    };
+
+    /// <summary>Called (on the UI thread) after each request that reached an operation.</summary>
+    public void Record(ControllerActivity activity)
+    {
+        _lastActivity = activity;
+        OnPropertyChanged(nameof(StatusText));
+    }
+
+    private static string DescribeStatus(ControllerActivity activity) => activity.Status switch
+    {
+        ControllerStatus.Succeeded => activity.Changed ? "done" : "nothing to change",
+        ControllerStatus.Busy => "busy",
+        ControllerStatus.Conflict => "changed since, not undone",
+        ControllerStatus.Denied => "refused",
+        ControllerStatus.Unavailable => "unavailable",
+        ControllerStatus.NothingToDo => "nothing to do",
+        _ => "failed"
+    };
+
+    private static string Describe(string operation) => operation switch
+    {
+        ControllerOperations.Hello => "connect",
+        ControllerOperations.StateRead => "read the state",
+        ControllerOperations.Activate => "open a tool",
+        ControllerOperations.Next => "next tool",
+        ControllerOperations.Previous => "previous tool",
+        ControllerOperations.ReturnToPrevious => "return to the previous tool",
+        ControllerOperations.PanelOpen => "open the panel",
+        ControllerOperations.PanelClose => "close the panel",
+        ControllerOperations.AppShow => "show FloatingTools",
+        ControllerOperations.AppHide => "hide FloatingTools",
+        ControllerOperations.Dock => "dock",
+        ControllerOperations.AppearanceSet => "appearance",
+        ControllerOperations.PanelSetSize => "panel size",
+        ControllerOperations.PanelZoom => "zoom",
+        ControllerOperations.OrderMove => "move a tool",
+        ControllerOperations.OrderReset => "reset the tool order",
+        ControllerOperations.HistoryUndo => "undo",
+        ControllerOperations.HistoryRedo => "redo",
+        _ => "request"
+    };
+}

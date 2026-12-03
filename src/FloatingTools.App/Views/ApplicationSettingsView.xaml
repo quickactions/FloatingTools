@@ -378,6 +378,63 @@
                     </Style>
                 </TextBlock.Style>
             </TextBlock>
+
+            <!-- AI Menu control: whether Adaptive AI Menu may control FloatingTools (docs/controller.md). -->
+            <StackPanel x:Name="ControllerSection"
+                        DataContext="{Binding Controller}">
+                <StackPanel.Style>
+                    <Style TargetType="{x:Type StackPanel}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <TextBlock Text="AI Menu control"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                           FontSize="11"
+                           Margin="0,14,0,4" />
+                <TextBlock Text="Lets Adaptive AI Menu open tools, dock, change the appearance, size and tool order, and undo those changes. It cannot read your notes or chats, delete, or send anything."
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,4" />
+                <ComboBox x:Name="ControllerAccessComboBox"
+                          Margin="0,3,0,4"
+                          Style="{StaticResource CompactFormComboBoxStyle}"
+                          ItemsSource="{Binding AccessChoices}"
+                          SelectedValuePath="Value"
+                          SelectedValue="{Binding IsEnabled, Mode=TwoWay}"
+                          AutomationProperties.Name="AI Menu control">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding DisplayName}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <TextBlock x:Name="ControllerStatusText"
+                           Text="{Binding StatusText}"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite" />
+                <TextBlock Text="{Binding ErrorMessage}"
+                           Foreground="{DynamicResource FloatingToolsBrushStatusError}"
+                           FontSize="12"
+                           Margin="0,4,0,0"
+                           TextWrapping="Wrap">
+                    <TextBlock.Style>
+                        <Style TargetType="{x:Type TextBlock}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ErrorMessage}" Value="{x:Null}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </StackPanel>
         </StackPanel>
     </sharedControls:SettingsPageShell>
 </UserControl>

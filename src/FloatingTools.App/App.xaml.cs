@@ -10,6 +10,7 @@ using FloatingTools.App.Platform.Windows;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services.Ai;
 using FloatingTools.App.Services;
+using FloatingTools.App.Services.Controller;
 using FloatingTools.App.Services.Languages;
 using FloatingTools.App.Services.Operations;
 using FloatingTools.App.Services.History;
@@ -27,10 +28,12 @@ public partial class App : Application
     private ILocalOcrService? _localOcrService;
     private PdfiumEngine? _pdfEngine;
     private JsonNotesReaderStateStore? _notesReaderState;
+    private SingleInstanceGuard? _instance;
+    private ControllerHost? _controllerHost;
 
     /// <summary>
-    /// The application operations the GUI uses, gathered in one place for a future controller
-    /// (nothing listens for one: there is no IPC). Null until startup has built the tools.
+    /// The application operations the GUI uses, gathered in one place; the Controller endpoint
+    /// (docs/controller.md) calls them when AI Menu control is on. Null until startup has built the tools.
     /// </summary>
     internal ApplicationOperations? Operations { get; private set; }
 
@@ -38,10 +41,19 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        var settingsPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "FloatingTools",
-            "settings.json");
+        // One FloatingTools per user and data folder: a second launch shows the running one and
+        // exits before it reads or writes anything.
+        _instance = SingleInstanceGuard.Acquire(AppDataLocation.IsolationScope);
+        if (!_instance.IsFirstInstance)
+        {
+            _instance.SignalFirstInstance();
+            _instance.Dispose();
+            _instance = null;
+            Shutdown();
+            return;
+        }
+
+        var settingsPath = AppDataLocation.PathOf("settings.json");
         var settingsService = new SettingsService(settingsPath);
         var settings = settingsService.Load();
         // N7: the Notes formatting defaults are live from the first frame (Notes views bind to them).
@@ -60,9 +72,7 @@ public partial class App : Application
             appAppearanceResolver,
             new WindowsThemeWatcher(),
             Resources);
-        var credentialDirectory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "FloatingTools");
+        var credentialDirectory = AppDataLocation.Root;
         // The shared AI platform: one DPAPI key per provider, routing from settings, one client.
         var aiCredentials = new AiCredentialVault(credentialDirectory);
         // Earlier versions could keep a Translation or Quick Chat key of their own; when the
@@ -90,37 +100,19 @@ public partial class App : Application
             placementService,
             new WindowsScreenRegionCaptureService(),
             _localOcrService);
-        var translationHistoryStore = new JsonTranslationHistoryStore(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "FloatingTools",
-            "translation-history.json"));
-        var savedWordsPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "FloatingTools",
-            "saved-words.json");
+        var translationHistoryStore = new JsonTranslationHistoryStore(AppDataLocation.PathOf("translation-history.json"));
+        var savedWordsPath = AppDataLocation.PathOf("saved-words.json");
         var savedWordsService = new SavedWordsService(
             new JsonSavedWordsStore(savedWordsPath));
         await savedWordsService.InitializeAsync();
-        var frequentWordsPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "FloatingTools",
-            "frequent-words.json");
+        var frequentWordsPath = AppDataLocation.PathOf("frequent-words.json");
         var frequentWordsService = new FrequentWordsService(
             new JsonFrequentWordsStore(frequentWordsPath));
         await frequentWordsService.InitializeAsync();
-        var notesPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "FloatingTools",
-            "notes.json");
+        var notesPath = AppDataLocation.PathOf("notes.json");
         // The user's own names for math words, read when formulas are typed (created on first use).
-        MathAliasFile.Configure(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "FloatingTools",
-            MathAliasFile.FileName));
-        var notesAssetsPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "FloatingTools",
-            "notes-assets");
+        MathAliasFile.Configure(AppDataLocation.PathOf(MathAliasFile.FileName));
+        var notesAssetsPath = AppDataLocation.PathOf("notes-assets");
         // N9: one Notes asset store for every file a note owns (images, captures, documents).
         var notesAssets = new NotesAssetStore(notesAssetsPath);
         // Notes AI: the assistant of selected text. Its actions use the Notes editing, Formula and
@@ -140,10 +132,7 @@ public partial class App : Application
             documentService: new WindowsNoteDocumentService(),
             // N10–N13: the internal PDF reader. Nothing native starts until a document is read.
             pdfEngine: _pdfEngine = new PdfiumEngine(),
-            readerState: _notesReaderState = new JsonNotesReaderStateStore(Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "FloatingTools",
-                "notes-reader-state.json")),
+            readerState: _notesReaderState = new JsonNotesReaderStateStore(AppDataLocation.PathOf("notes-reader-state.json")),
             clipboardService: new WindowsClipboardService(),
             linkLauncher: new WindowsNoteLinkLauncher(),
             exportService: new WindowsNoteExportService(),
@@ -336,6 +325,7 @@ public partial class App : Application
             if (id.Length == 0 || ShortcutCatalog.Find(id)?.Scope == ShortcutScope.Global) coordinator.RefreshGlobalHotkeys();
         };
 
+        var windowOperations = new WindowOperations(coordinator, viewModel);
         Operations = new ApplicationOperations(
             translationToolViewModel.Translation,
             translationToolViewModel.ScreenText,
@@ -359,22 +349,45 @@ public partial class App : Application
                 },
                 configurationProblem: () => aiClient.CheckReady(aiClient.Resolve(AiPurpose.QuickChat))?.Message),
             Ai = new AiOperations(aiClient, settings, settingsService, aiRouting),
-            OpenTool = tool =>
-            {
-                viewModel.SelectToolCommand.Execute(tool);
-                return OperationResult<bool>.Success(true);
-            },
-            Navigation = new NavigationOperations(viewModel, toolOrderService),
-            // No approver: there is no controller, so no operation can delete items on its own.
+            Navigation = new NavigationOperations(viewModel, toolOrderService) { Window = windowOperations },
+            Window = windowOperations,
+            Appearance = new AppearanceOperations(
+                translationToolViewModel.Settings,
+                () => themeService.CurrentMode,
+                () => themeService.CurrentAppliedTheme),
+            // No approver: no operation can delete items on its own (the Controller has no delete operation).
             Items = new ItemOperations(history, notesToolViewModel, quickChatViewModel, translationToolViewModel, calendarToolViewModel)
         };
 
+        // AI Menu control (docs/controller.md): the endpoint exists only while the user has it on.
+        var controllerDispatcher = new ControllerDispatcher(
+            Operations,
+            () => translationToolViewModel.Settings.SelectedApplicationLanguage,
+            () => settings.Controller.Enabled,
+            typeof(App).Assembly.GetName().Version?.ToString() ?? "0");
+        var controllerPipeName = ControllerProtocol.PipeName(AppDataLocation.InstanceHash(AppDataLocation.IsolationScope));
+        var uiDispatcher = Dispatcher;
+        _controllerHost = new ControllerHost(() => new ControllerPipeServer(
+            controllerPipeName,
+            request => uiDispatcher.InvokeAsync(() => controllerDispatcher.ExecuteAsync(request)).Task.Unwrap()));
+        var controllerSettings = new ControllerSettingsViewModel(settings, settingsService, _controllerHost);
+        controllerDispatcher.Activity += controllerSettings.Record;
+        translationToolViewModel.Settings.Controller = controllerSettings;
+        var controllerHost = _controllerHost;
+        coordinator.StopExternalControl = () => controllerHost.ApplyAsync(false);
+        _instance?.ListenForActivation(() => uiDispatcher.BeginInvoke(coordinator.ShowForSecondLaunch));
+
         MainWindow = toolbarWindow;
         coordinator.ShowToolbar();
+        _ = _controllerHost.ApplyAsync(settings.Controller.Enabled);
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        // Normally stopped by the exit workflow already; nothing listens after this point.
+        _ = _controllerHost?.ApplyAsync(false);
+        _instance?.Dispose();
+        _instance = null;
         // After the exit workflow saved the reading position: close any open PDF, then PDFium.
         _pdfEngine?.Dispose();
         _notesReaderState?.Dispose();

@@ -32,10 +32,7 @@ public sealed class JsonCalendarStore : ICalendarStore
     public string StoragePath => _storagePath;
 
     public static string GetDefaultStoragePath() =>
-        Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "FloatingTools",
-            StorageFileName);
+        AppDataLocation.PathOf(StorageFileName);
 
     public async Task<CalendarState> LoadAsync(
         CancellationToken cancellationToken = default)

@@ -15,8 +15,10 @@ public sealed record NavigationState(
 
 /// <summary>
 /// Moving between tools and changing their order, as operations with validated input and
-/// structured results: the same paths the header arrows, the shortcuts and Settings use. A
-/// future controller would call these; nothing outside the app can reach them today.
+/// structured results: the same paths the header arrows, the shortcuts and Settings use.
+/// With <see cref="Window"/> (the app's composition), moving to a tool refuses up front when the
+/// windows cannot show it (hidden, capturing, being dragged) and succeeds only once the tool's
+/// panel is really shown; nothing is reported for a command that was merely issued.
 /// </summary>
 public sealed class NavigationOperations
 {
@@ -29,6 +31,9 @@ public sealed class NavigationOperations
         _order = order ?? throw new ArgumentNullException(nameof(order));
     }
 
+    /// <summary>The windows (null in tests without windows: then only the state is checked).</summary>
+    public WindowOperations? Window { get; init; }
+
     public NavigationState ReadState() => new(
         _toolbar.ActiveTool,
         _toolbar.PanelState,
@@ -36,35 +41,50 @@ public sealed class NavigationOperations
         _toolbar.OrderedTools,
         ToolOrder.IsDefault(_toolbar.OrderedTools));
 
-    public OperationResult<ToolId> Activate(ToolId tool)
-    {
-        if (!ToolOrder.All.Contains(tool))
-            return OperationResult<ToolId>.Failure(OperationStatus.InvalidInput, "There is no such tool.");
-        _toolbar.SelectToolCommand.Execute(tool);
-        return OperationResult<ToolId>.Success(_toolbar.ActiveTool);
-    }
+    /// <summary>Opens a tool's panel.</summary>
+    public Task<OperationResult<ToolId>> ActivateAsync(ToolId tool) =>
+        ToolOrder.All.Contains(tool)
+            ? OpenAsync(tool, () => _toolbar.SelectToolCommand.Execute(tool))
+            : Task.FromResult(OperationResult<ToolId>.Failure(OperationStatus.InvalidInput, "There is no such tool."));
 
-    public OperationResult<ToolId> Next()
-    {
-        _toolbar.NextToolCommand.Execute(null);
-        return OperationResult<ToolId>.Success(_toolbar.ActiveTool);
-    }
+    /// <summary>Opens the tool after the current one in the order (wrapping around).</summary>
+    public Task<OperationResult<ToolId>> NextAsync() =>
+        OpenAsync(ToolOrder.Step(_toolbar.OrderedTools, _toolbar.ActiveTool, 1), () => _toolbar.NextToolCommand.Execute(null));
 
-    public OperationResult<ToolId> Previous()
-    {
-        _toolbar.PreviousToolCommand.Execute(null);
-        return OperationResult<ToolId>.Success(_toolbar.ActiveTool);
-    }
+    /// <summary>Opens the tool before the current one in the order (wrapping around).</summary>
+    public Task<OperationResult<ToolId>> PreviousAsync() =>
+        OpenAsync(ToolOrder.Step(_toolbar.OrderedTools, _toolbar.ActiveTool, -1), () => _toolbar.PreviousToolCommand.Execute(null));
 
     /// <summary>Returns to the tool used before the current one (opens the current tool when there was none).</summary>
-    public OperationResult<ToolId> ReturnToPrevious()
+    public Task<OperationResult<ToolId>> ReturnToPreviousAsync()
     {
-        _toolbar.ReturnToPreviousToolCommand.Execute(null);
+        var target = _toolbar.PanelState == PanelState.ActiveTool && _toolbar.PreviouslyActiveTool is { } previous
+            ? previous
+            : _toolbar.ActiveTool;
+        return OpenAsync(target, () => _toolbar.ReturnToPreviousToolCommand.Execute(null));
+    }
+
+    private async Task<OperationResult<ToolId>> OpenAsync(ToolId target, Action open)
+    {
+        if (Window?.Blocker() is { } code)
+            return OperationResult<ToolId>.Failure(OperationStatus.Unavailable, WindowOperations.BlockerMessage(code), code);
+        open();
+        bool Shown() => _toolbar.ActiveTool == target && _toolbar.PanelState == PanelState.ActiveTool
+            && (Window is null || Window.IsPanelShown);
+        if (Window is not null ? !await Window.WaitUntilAsync(Shown) : !Shown())
+            return OperationResult<ToolId>.Failure(OperationStatus.Failed,
+                "FloatingTools did not show the tool in time.", WindowBlockers.NotShown);
         return OperationResult<ToolId>.Success(_toolbar.ActiveTool);
     }
 
     public IReadOnlyList<ToolId> GetOrder() => _toolbar.OrderedTools;
 
+    /// <summary>Moves one tool to a 1-based position. Undoable (Settings, Ctrl+Z) like a change made there.</summary>
+    public OperationResult<IReadOnlyList<ToolId>> Move(ToolId tool, int position) =>
+        position < 1 || position > ToolOrder.All.Count
+            ? OperationResult<IReadOnlyList<ToolId>>.Failure(OperationStatus.InvalidInput,
+                $"Choose a position from 1 to {ToolOrder.All.Count}.")
+            : _order.Move(tool, position - 1);
     /// <summary>Sets the order (every tool exactly once). Undoable from Settings (Ctrl+Z) like a change made there.</summary>
     public OperationResult<IReadOnlyList<ToolId>> SetOrder(IReadOnlyList<ToolId> order) => _order.SetOrder(order);
 

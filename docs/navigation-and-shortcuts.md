@@ -1,6 +1,6 @@
 # Navigation, shortcuts and item management
 
-Moving between tools, ordering them, keyboard shortcuts (one registry, customizable), selecting and deleting items, and the operations a future controller would use. How deletion, Undo and Redo work is in [item-history.md](item-history.md).
+Moving between tools, ordering them, keyboard shortcuts (one registry, customizable), selecting and deleting items, and the operations the Controller uses ([controller.md](controller.md)). How deletion, Undo and Redo work is in [item-history.md](item-history.md).
 
 ## Moving between tools
 
@@ -29,7 +29,7 @@ The order is saved as `ToolOrder` in the settings file.
 - A saved order is normalized when loaded:
   - Unknown names are ignored and duplicates are dropped.
   - A tool missing from it (for example one added in a later version) is placed after the tool that comes before it in the default order. The user's order for the other tools is kept.
-- The future Controller is not part of the order and is not shown anywhere.
+- Controller is not part of the order yet. AI Menu can move tools through `order.move` and `order.reset`, recorded in the same tool-order history as a change in Settings ([controller.md](controller.md)).
 
 ## Keyboard shortcuts
 
@@ -125,9 +125,9 @@ The guide, the undo notice and the selection bar follow one set of rules:
 - Esc closes them, and so does a click outside where it applies.
 - Focus returns to where it was.
 
-## Operations for a future controller
+## Operations used by the Controller
 
-The Controller is a **future** feature: no Controller, no inter-process communication and no model-driven control exist in this build. What exists is the boundary it would call, in `Services/Operations/NavigationOperations.cs`. These operations validate their input and return a structured `OperationResult`: a status, a value, a message and a failure code.
+The Controller ([controller.md](controller.md)) lets Adaptive AI Menu call a closed set of these operations over a current-user named pipe while **AI Menu control** is on. It uses navigation, tool order and the tool-order and item Undo, but never deletion. The operations are in `Services/Operations/NavigationOperations.cs`; window and appearance operations are in `WindowOperations.cs` and `AppearanceOperations.cs`. These operations validate their input and return a structured `OperationResult`: a status, a value, a message and a failure code.
 
 - **`NavigationOperations`**
   - Open a tool, next, previous and last tool.

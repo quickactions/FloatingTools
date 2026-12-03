@@ -11,4 +11,8 @@ public sealed partial class SettingsViewModel
     /// <summary>Settings → Keyboard shortcuts (absent in tests that build Settings alone).</summary>
     [ObservableProperty]
     private ShortcutSettingsViewModel? _shortcuts;
+
+    /// <summary>Settings → AI Menu control (absent in tests that build Settings alone).</summary>
+    [ObservableProperty]
+    private ControllerSettingsViewModel? _controller;
 }

@@ -32,7 +32,7 @@ public sealed class CompactSettingsFormRuntimeTests
             {
                 window.Show();
                 window.UpdateLayout();
-                var combos = Descendants(view).OfType<ComboBox>().ToArray();
+                var combos = Descendants(view).OfType<ComboBox>().Where(combo => combo.IsVisible).ToArray(); // AI Menu control is hidden without a controller
                 Assert.Equal(12, combos.Length); // Language, My language, Second language, Appearance, Default provider, Default model, six per-tool models
                 foreach (var combo in combos)
                 {

@@ -1,0 +1,300 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using Microsoft.Win32.SafeHandles;
+using System.Security.Principal;
+using System.Text.Json;
+
+namespace FloatingTools.App.Services.Controller;
+
+/// <summary>
+/// The local Controller endpoint: a named pipe that only the current Windows user can open, and
+/// never from another computer or through the network path (PIPE_REJECT_REMOTE_CLIENTS, and the
+/// NETWORK logon is denied). One request per connection: a 4-byte little-endian length, then
+/// that many bytes of UTF-8 JSON; the answer is framed the same way.
+///
+/// The first pipe instance is created with FILE_FLAG_FIRST_PIPE_INSTANCE, so if any process
+/// already owns the name the server does not start (it never shares a name with another
+/// endpoint). The server keeps one instance listening while it answers, so the name stays owned
+/// for as long as it runs.
+/// </summary>
+public sealed class ControllerPipeServer : IAsyncDisposable
+{
+    private readonly string _pipeName;
+    private readonly Func<ParsedControllerRequest, Task<ControllerResponse>> _execute;
+    private readonly CancellationTokenSource _stop = new();
+    private readonly List<Task> _connections = [];
+    private Task? _acceptLoop;
+
+    public ControllerPipeServer(string pipeName, Func<ParsedControllerRequest, Task<ControllerResponse>> execute)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(pipeName);
+        _pipeName = pipeName;
+        _execute = execute ?? throw new ArgumentNullException(nameof(execute));
+    }
+
+    public string PipeName => _pipeName;
+
+    /// <summary>
+    /// Starts listening. False when the name is already owned (another FloatingTools, or anything
+    /// else): then nothing listens and <paramref name="problem"/> says why.
+    /// </summary>
+    public bool TryStart(out string? problem)
+    {
+        if (_acceptLoop is not null) throw new InvalidOperationException("The Controller endpoint is already running.");
+        NamedPipeServerStream first;
+        try
+        {
+            first = CreateInstance(firstInstance: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            problem = "Another program already answers on the Controller endpoint.";
+            return false;
+        }
+
+        _acceptLoop = Task.Run(() => AcceptLoopAsync(first, _stop.Token));
+        problem = null;
+        return true;
+    }
+
+    /// <summary>Stops listening and waits for requests in progress to finish answering.</summary>
+    public async Task StopAsync()
+    {
+        if (_stop.IsCancellationRequested) return;
+        _stop.Cancel();
+        if (_acceptLoop is { } loop)
+        {
+            try { await loop.ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
+        }
+
+        Task[] pending;
+        lock (_connections) pending = _connections.ToArray();
+        await Task.WhenAll(pending).ConfigureAwait(false);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await StopAsync().ConfigureAwait(false);
+        _stop.Dispose();
+    }
+
+    /// <summary>Only the current user, never over the network.</summary>
+    internal static PipeSecurity CreateSecurity()
+    {
+        var user = WindowsIdentity.GetCurrent().User
+            ?? throw new InvalidOperationException("The current Windows user has no SID.");
+        var security = new PipeSecurity();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        security.AddAccessRule(new PipeAccessRule(user,
+            PipeAccessRights.ReadWrite | PipeAccessRights.CreateNewInstance | PipeAccessRights.Synchronize,
+            AccessControlType.Allow));
+        security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null),
+            PipeAccessRights.FullControl, AccessControlType.Deny));
+        return security;
+    }
+
+    /// <summary>
+    /// Creates one pipe instance with CreateNamedPipe directly: .NET's own pipe server does not set
+    /// PIPE_REJECT_REMOTE_CLIENTS, and without it a client on the same computer could still connect
+    /// through the network path (\\127.0.0.1\pipe\…), as the endpoint tests showed.
+    /// </summary>
+    private NamedPipeServerStream CreateInstance(bool firstInstance)
+    {
+        var descriptor = CreateSecurity().GetSecurityDescriptorBinaryForm();
+        var pinned = GCHandle.Alloc(descriptor, GCHandleType.Pinned);
+        SafePipeHandle handle;
+        try
+        {
+            var attributes = new SecurityAttributes
+            {
+                Length = Marshal.SizeOf<SecurityAttributes>(),
+                SecurityDescriptor = pinned.AddrOfPinnedObject(),
+                InheritHandle = 0
+            };
+            handle = CreateNamedPipe(
+                @"\\.\pipe\" + _pipeName,
+                PipeAccessDuplex | FileFlagOverlapped | (firstInstance ? FileFlagFirstPipeInstance : 0),
+                PipeTypeByte | PipeReadModeByte | PipeWait | PipeRejectRemoteClients,
+                ControllerProtocol.MaximumConnections,
+                outBufferSize: 0,
+                inBufferSize: 0,
+                defaultTimeout: 0,
+                ref attributes);
+        }
+        finally
+        {
+            pinned.Free();
+        }
+
+        if (handle.IsInvalid)
+        {
+            var error = Marshal.GetLastPInvokeError();
+            handle.Dispose();
+            // ERROR_ACCESS_DENIED: the name is owned already (first instance); ERROR_PIPE_BUSY: all instances in use.
+            throw new IOException($"The Controller pipe could not be created (Win32 error {error}).", error);
+        }
+
+        return new NamedPipeServerStream(PipeDirection.InOut, isAsync: true, isConnected: false, handle);
+    }
+
+    private const uint PipeAccessDuplex = 0x00000003;
+    private const uint FileFlagOverlapped = 0x40000000;
+    private const uint FileFlagFirstPipeInstance = 0x00080000;
+    private const uint PipeTypeByte = 0x00000000;
+    private const uint PipeReadModeByte = 0x00000000;
+    private const uint PipeWait = 0x00000000;
+    private const uint PipeRejectRemoteClients = 0x00000008;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SecurityAttributes
+    {
+        public int Length;
+        public IntPtr SecurityDescriptor;
+        public int InheritHandle;
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "CreateNamedPipeW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafePipeHandle CreateNamedPipe(
+        string name,
+        uint openMode,
+        uint pipeMode,
+        int maxInstances,
+        int outBufferSize,
+        int inBufferSize,
+        uint defaultTimeout,
+        ref SecurityAttributes securityAttributes);
+
+    private async Task AcceptLoopAsync(NamedPipeServerStream first, CancellationToken cancellationToken)
+    {
+        NamedPipeServerStream? listening = first;
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                await listening!.WaitForConnectionAsync(cancellationToken).ConfigureAwait(false);
+                Track(AnswerAsync(listening, cancellationToken));
+                listening = null;
+                // Keep the name owned: listen again as soon as an instance is free. While every
+                // instance is busy, waiting clients queue in Windows (ERROR_PIPE_BUSY) until one
+                // of the answers finishes; nothing is answered on this loop, so a slow answer never
+                // delays listening once capacity is back.
+                while (listening is null && !cancellationToken.IsCancellationRequested)
+                {
+                    try
+                    {
+                        listening = CreateInstance(firstInstance: false);
+                    }
+                    catch (IOException)
+                    {
+                        await WhenAnyAnswerFinishesAsync(cancellationToken).ConfigureAwait(false);
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+        {
+            Trace.TraceWarning($"FloatingTools Controller endpoint stopped: {exception.GetType().Name}");
+        }
+        finally
+        {
+            listening?.Dispose();
+        }
+    }
+
+    private async Task WhenAnyAnswerFinishesAsync(CancellationToken cancellationToken)
+    {
+        Task[] active;
+        lock (_connections) active = [.. _connections.Where(task => !task.IsCompleted)];
+        // An instance can also be released a moment after its answer completes; poll briefly as a backstop.
+        var backstop = Task.Delay(25, cancellationToken);
+        await Task.WhenAny([.. active, backstop]).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    private void Track(Task connection)
+    {
+        lock (_connections)
+        {
+            _connections.RemoveAll(task => task.IsCompleted);
+            _connections.Add(connection);
+        }
+    }
+
+    private async Task AnswerAsync(NamedPipeServerStream pipe, CancellationToken stopping)
+    {
+        await using (pipe.ConfigureAwait(false))
+        {
+            ControllerResponse response;
+            try
+            {
+                using var read = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+                read.CancelAfter(ControllerProtocol.RequestReadTimeout);
+                var request = await ReadFrameAsync(pipe, ControllerProtocol.MaximumRequestBytes, read.Token).ConfigureAwait(false);
+                response = request is null
+                    ? ControllerRequestParser.Error(null, ControllerStatus.InvalidInput, "request_size", "The request is empty or too large.")
+                    : ControllerRequestParser.TryParse(request, out var parsed) ?? await _execute(parsed!).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!stopping.IsCancellationRequested)
+            {
+                response = ControllerRequestParser.Error(null, ControllerStatus.InvalidInput, "request_timeout", "The request did not arrive in time.");
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (IOException)
+            {
+                return; // the client went away
+            }
+            catch (Exception exception)
+            {
+                // Never let one request stop the endpoint; never log its content.
+                Trace.TraceError($"FloatingTools Controller request failed: {exception.GetType().Name}");
+                response = ControllerRequestParser.Error(null, ControllerStatus.Failed, "internal_error", "FloatingTools could not complete the request.");
+            }
+
+            try
+            {
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(response, ControllerProtocol.Json);
+                if (bytes.Length > ControllerProtocol.MaximumResponseBytes)
+                    bytes = JsonSerializer.SerializeToUtf8Bytes(ControllerRequestParser.Error(response.RequestId,
+                        ControllerStatus.Failed, "response_too_large", "The answer was too large."), ControllerProtocol.Json);
+                await WriteFrameAsync(pipe, bytes, CancellationToken.None).ConfigureAwait(false);
+                pipe.WaitForPipeDrain();
+            }
+            catch (IOException)
+            {
+                // The client stopped waiting; the request may still have completed (it reports "unknown").
+            }
+        }
+    }
+
+    /// <summary>Reads one frame; null when its declared length is zero or above <paramref name="maximum"/>.</summary>
+    public static async Task<byte[]?> ReadFrameAsync(Stream stream, int maximum, CancellationToken cancellationToken)
+    {
+        var header = new byte[4];
+        await stream.ReadExactlyAsync(header, cancellationToken).ConfigureAwait(false);
+        var length = BinaryPrimitives.ReadInt32LittleEndian(header);
+        if (length <= 0 || length > maximum) return null;
+        var body = new byte[length];
+        await stream.ReadExactlyAsync(body, cancellationToken).ConfigureAwait(false);
+        return body;
+    }
+
+    public static async Task WriteFrameAsync(Stream stream, byte[] body, CancellationToken cancellationToken)
+    {
+        var header = new byte[4];
+        BinaryPrimitives.WriteInt32LittleEndian(header, body.Length);
+        await stream.WriteAsync(header, cancellationToken).ConfigureAwait(false);
+        await stream.WriteAsync(body, cancellationToken).ConfigureAwait(false);
+        await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+    }
+}

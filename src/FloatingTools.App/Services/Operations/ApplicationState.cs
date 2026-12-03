@@ -36,8 +36,8 @@ public sealed class ApplicationStateReader(
 }
 
 /// <summary>
-/// Every application operation in one object: what the GUI calls, and what a future
-/// controller would call, with the same validation and results.
+/// Every application operation in one object: what the GUI calls, and what the
+/// Controller (docs/controller.md) calls, with the same validation and results.
 /// </summary>
 public sealed record ApplicationOperations(
     TranslationOperations Translation,
@@ -51,11 +51,14 @@ public sealed record ApplicationOperations(
     /// <summary>AI routes, key presence and model choice (never a credential).</summary>
     public AiOperations? Ai { get; init; }
 
-    /// <summary>Shows a tool's panel.</summary>
-    public Func<ToolId, OperationResult<bool>>? OpenTool { get; init; }
-
-    /// <summary>Moving between tools and their order.</summary>
+    /// <summary>Opening tools (verified: a tool counts as open once its panel shows), moving between them, their order.</summary>
     public NavigationOperations? Navigation { get; init; }
+
+    /// <summary>Showing, hiding, docking and sizing the windows.</summary>
+    public WindowOperations? Window { get; init; }
+
+    /// <summary>The appearance (System, Dark, Light).</summary>
+    public AppearanceOperations? Appearance { get; init; }
 
     /// <summary>Approved item deletion and the item history (undo, redo).</summary>
     public ItemOperations? Items { get; init; }

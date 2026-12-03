@@ -97,7 +97,7 @@ The menu is a floating overlay anchored to the button that opened it (`AnchoredM
 
 ## Operations
 
-`AiOperations` and `QuickChatOperations` (in `Services/Operations`) give a future controller the same validated paths the GUI uses. There is no controller, IPC or command execution yet.
+`AiOperations` and `QuickChatOperations` (in `Services/Operations`) are validated paths shared by the GUI and future Controller operations. The first Controller batch ([controller.md](controller.md)) does not expose them: AI Menu cannot send anything to an AI provider through FloatingTools and never uses FloatingTools' keys.
 
 | Operation | Notes |
 |---|---|

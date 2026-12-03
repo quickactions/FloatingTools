@@ -259,6 +259,9 @@ public partial class FloatingToolbarViewModel : ObservableObject
     private void ResetZoom() =>
         SetPanelZoomPercentage(PanelZoomCalculator.DefaultPercentage);
 
+    /// <summary>Sets one zoom step directly (an Undo puts a zoom back); refused like the zoom buttons when it does not fit.</summary>
+    public void TrySetPanelZoomPercentage(double percentage) => SetPanelZoomPercentage(percentage);
+
     private void SetPanelZoomPercentage(double percentage)
     {
         var normalized = PanelZoomCalculator.NormalizePercentage(

@@ -58,4 +58,14 @@ public sealed class AppSettings
     public LanguageSettings? Languages { get; set; }
 
     public int HistoryLimit { get; set; } = HistoryLimitOptions.Default;
+
+    /// <summary>Whether AI Menu may control FloatingTools (off until the user turns it on; see docs/controller.md).</summary>
+    public ControllerSettings Controller { get; set; } = new();
+}
+
+/// <summary>Settings → AI Menu control.</summary>
+public sealed class ControllerSettings
+{
+    /// <summary>Off by default: while off, no Controller endpoint exists.</summary>
+    public bool Enabled { get; set; }
 }

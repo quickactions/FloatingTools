@@ -120,6 +120,7 @@ public sealed class SettingsService : IAppSettingsStore
         // back to the built-in Notes default on its own (Segoe UI, 11.25 pt, Auto).
         settings.Notes ??= new NotesSettings();
         settings.Notes.Set(settings.Notes.ToDefaults());
+        settings.Controller ??= new ControllerSettings();
         settings.Calendar ??= new CalendarSettings();
         settings.Calendar.Language = Enum.IsDefined(settings.Calendar.Language)
             ? settings.Calendar.Language

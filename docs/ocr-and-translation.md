@@ -70,7 +70,7 @@ GUI commands and any future controller call the same operations. Each validates 
 | `IToolHandoff` | Notes (a new note, or the end of the note opened last, chosen from **Add to Notes**; recognized and translated text is kept as plain text, so a "$" never becomes a formula), a Quick Chat draft (never sent), or Translation composer text (never sent). |
 | `IApplicationStateReader` | Active tool, panel visibility, capture and translation state, languages, OCR engine loaded. |
 
-`App.Operations` exposes all of them. There is no Controller, no IPC and no remote access; the [roadmap](../README.md#roadmap) lists the planned Controller boundary.
+`App.Operations` exposes all of them. The first Controller batch ([controller.md](controller.md)) does not expose translation, OCR or handoffs; they remain GUI-only until the content and approval rules for them exist. There is no remote access.
 
 ## Reliability
 

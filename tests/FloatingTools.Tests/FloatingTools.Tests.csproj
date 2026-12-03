@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <None Update="Services\Pdf\RenderPdf.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Services\Controller\Fixtures\controller-protocol-v1.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

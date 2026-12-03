@@ -23,10 +23,7 @@ public sealed class LocalQuickChatImageStore : IQuickChatImageStore
     public string AssetsDirectory => _assetsDirectory;
 
     public static string GetDefaultAssetsDirectory() =>
-        Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "FloatingTools",
-            AssetDirectoryName);
+        AppDataLocation.PathOf(AssetDirectoryName);
 
     public async Task<ManagedQuickChatImage> ImportFileAsync(
         string sourcePath,

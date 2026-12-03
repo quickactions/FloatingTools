@@ -28,10 +28,7 @@ public sealed class JsonQuickChatStore : IQuickChatStore
     public string StoragePath => _storagePath;
 
     public static string GetDefaultStoragePath() =>
-        Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "FloatingTools",
-            StorageFileName);
+        AppDataLocation.PathOf(StorageFileName);
 
     public async Task<QuickChatConversationState> LoadAsync(
         CancellationToken cancellationToken = default)
