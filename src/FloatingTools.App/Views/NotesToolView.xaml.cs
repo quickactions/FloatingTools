@@ -73,6 +73,11 @@ public partial class NotesToolView : UserControl
         // Notes AI: the toolbar of this page's editors finds the assistant through the tree.
         DataContextChanged += (_, e) => NoteFormattingToolbar.SetAssistant(this, (e.NewValue as NotesToolViewModel)?.Ai);
         DataContextChanged += (_, e) => ObserveReader(e.OldValue as NotesToolViewModel, e.NewValue as NotesToolViewModel);
+        DataContextChanged += (_, e) =>
+        {
+            if (e.OldValue is NotesToolViewModel old) old.FormulaGuideRequested -= OnFormulaGuideRequested;
+            if (e.NewValue is NotesToolViewModel next) next.FormulaGuideRequested += OnFormulaGuideRequested;
+        };
         Loaded += (_, _) => ObserveImageMetadataOwner();
         Unloaded += (_, _) =>
         {
@@ -531,9 +536,15 @@ public partial class NotesToolView : UserControl
 
     // The guide opens and closes under its button; it stays as it was while Settings is open.
     // It opens in the app's language; its own switch changes only the guide, while it stays open.
-    private void FormulaGuideButton_OnClick(object sender, RoutedEventArgs e)
+    private void FormulaGuideButton_OnClick(object sender, RoutedEventArgs e) =>
+        SetFormulaGuideOpen(FormulaGuide.Visibility != Visibility.Visible);
+
+    private void OnFormulaGuideRequested(object? sender, EventArgs e) =>
+        // After the settings page has been laid out, so the guide can be brought into view.
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => SetFormulaGuideOpen(true));
+
+    private void SetFormulaGuideOpen(bool open)
     {
-        var open = FormulaGuide.Visibility != Visibility.Visible;
         if (open && DataContext is NotesToolViewModel viewModel) FormulaGuide.GuideLanguage = viewModel.ApplicationLanguage;
         FormulaGuide.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         FormulaGuideButton.Content = open ? "Hide formula shortcuts" : "Formula shortcuts guide";

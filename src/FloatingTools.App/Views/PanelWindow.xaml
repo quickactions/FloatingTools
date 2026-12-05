@@ -138,6 +138,16 @@
                             Margin="2"
                             Style="{StaticResource FloatingToolsSharedToolTileButtonStyle}"
                             Command="{Binding SelectToolCommand}"
+                            CommandParameter="{x:Static models:ToolId.Controller}"
+                            ToolTip="Controller"
+                            AutomationProperties.Name="Controller">
+                        <ContentControl ContentTemplate="{StaticResource ControllerIconTemplate}" />
+                    </Button>
+                    <Button Width="44"
+                            Height="44"
+                            Margin="2"
+                            Style="{StaticResource FloatingToolsSharedToolTileButtonStyle}"
+                            Command="{Binding SelectToolCommand}"
                             CommandParameter="{x:Static models:ToolId.Translation}"
                             ToolTip="Translation"
                             AutomationProperties.Name="Translation">
@@ -348,6 +358,27 @@
                          first time that host becomes visible, then keeps it alive
                          so switching back is instant and preserves its state.
                          Visibility still drives everything, exactly as before. -->
+                    <ContentControl x:Name="ControllerTool"
+                                    HorizontalContentAlignment="Stretch"
+                                    VerticalContentAlignment="Stretch"
+                                    IsVisibleChanged="ToolHost_OnIsVisibleChanged">
+                        <ContentControl.Style>
+                            <Style TargetType="{x:Type ContentControl}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding DataContext.PanelState, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                                       Value="{x:Static models:PanelState.ActiveTool}" />
+                                            <Condition Binding="{Binding DataContext.ActiveTool, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                                       Value="{x:Static models:ToolId.Controller}" />
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </MultiDataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ContentControl.Style>
+                    </ContentControl>
                     <ContentControl x:Name="TranslationTool"
                                     HorizontalContentAlignment="Stretch"
                                     VerticalContentAlignment="Stretch"

@@ -153,7 +153,7 @@ public sealed class ApplicationSettingsPanelContractTests
             FindSourcePath("Views", "PanelWindow.xaml.cs"));
         var panel = XDocument.Load(FindSourcePath("Views", "PanelWindow.xaml"));
 
-        Assert.Contains("notesToolViewModel,\n            quickChatViewModel,\n            calendarToolViewModel,\n            translationToolViewModel.Settings);",
+        Assert.Contains("notesToolViewModel,\n            quickChatViewModel,\n            calendarToolViewModel,\n            translationToolViewModel.Settings,\n            controllerToolViewModel);",
             NormalizeLineEndings(app));
         // The panel still receives and owns the existing settings view model; it
         // now applies it when the lazily hosted settings view is first created.
@@ -169,6 +169,7 @@ public sealed class ApplicationSettingsPanelContractTests
             .ToArray();
         Assert.Equal(
             [
+                "{x:Static models:ToolId.Controller}",
                 "{x:Static models:ToolId.Translation}",
                 "{x:Static models:ToolId.Notes}",
                 "{x:Static models:ToolId.QuickChat}",

@@ -36,7 +36,7 @@ public sealed partial class PanelVisibilityRuntimeTests
             var previous = (Button)harness.Panel.FindName("PreviousToolButton");
             Assert.True(next.IsVisible && previous.IsVisible);
             Assert.Equal("Next tool: Notes (Alt+PageDown)", next.ToolTip);
-            Assert.Equal("Previous tool: Calendar (Alt+PageUp)", previous.ToolTip);
+            Assert.Equal("Previous tool: Controller (Alt+PageUp)", previous.ToolTip);
             Assert.StartsWith("Next tool: Notes", AutomationProperties.GetName(next));
             var bounds = (harness.Panel.Left, harness.Panel.Top, harness.Panel.ActualWidth, harness.Panel.ActualHeight);
             var openings = 0;
@@ -47,9 +47,11 @@ public sealed partial class PanelVisibilityRuntimeTests
             Invoke(next);
             Invoke(next);
             Invoke(next);
-            Assert.Equal(ToolId.Translation, harness.ViewModel.ActiveTool); // circular
+            Assert.Equal(ToolId.Controller, harness.ViewModel.ActiveTool); // circular
+            Invoke(next);
+            Assert.Equal(ToolId.Translation, harness.ViewModel.ActiveTool);
             Invoke(previous);
-            Assert.Equal(ToolId.Calendar, harness.ViewModel.ActiveTool);
+            Assert.Equal(ToolId.Controller, harness.ViewModel.ActiveTool);
 
             Assert.Equal(0, openings);                                    // never closed and reopened
             Assert.Equal(PanelState.ActiveTool, harness.ViewModel.PanelState);

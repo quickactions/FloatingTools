@@ -65,6 +65,21 @@ public sealed class ChatMarkdownView : RichTextBox
     public static readonly DependencyProperty NotesDestinationsProperty = DependencyProperty.Register(
         nameof(NotesDestinations), typeof(INotesDestinationProvider), typeof(ChatMarkdownView));
 
+    /// <summary>
+    /// False: no menu of its own, so the host's menu shows (the Controller's message menu). Set
+    /// here rather than ContextMenu="{x:Null}", which a template cannot apply over the menu the
+    /// constructor sets.
+    /// </summary>
+    public static readonly DependencyProperty ShowsOwnContextMenuProperty = DependencyProperty.Register(
+        nameof(ShowsOwnContextMenu), typeof(bool), typeof(ChatMarkdownView),
+        new PropertyMetadata(true, (d, e) => ((ChatMarkdownView)d).ContextMenu = (bool)e.NewValue ? new ContextMenu() : null));
+
+    public bool ShowsOwnContextMenu
+    {
+        get => (bool)GetValue(ShowsOwnContextMenuProperty);
+        set => SetValue(ShowsOwnContextMenuProperty, value);
+    }
+
     // The rendered top-level blocks: each Markdown block's kind and source, and what it became.
     private readonly List<(string Key, Block Rendered)> _rendered = [];
 
@@ -635,7 +650,11 @@ public sealed class ChatMarkdownView : RichTextBox
 
     // ------------------------------------------------------------------ context menu
 
-    private void OnContextMenuOpening(object sender, ContextMenuEventArgs e) => BuildContextMenu();
+    // Without a menu of its own (ShowsOwnContextMenu false) the host's menu shows.
+    private void OnContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (ContextMenu is not null) BuildContextMenu();
+    }
 
     /// <summary>The menu for the current selection: offers, never runs, a handoff.</summary>
     internal void BuildContextMenu()

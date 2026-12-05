@@ -45,6 +45,18 @@ public sealed class ControllerSettingsRuntimeTests
                 Assert.Equal(muted.Color, ((SolidColorBrush)status.Foreground).Color);
                 Assert.True(status.ActualHeight > 0);
                 Assert.True(status.ActualWidth <= section.ActualWidth + 1);
+
+                // Permissions: one row per category; a shared compact select where the owner can choose,
+                // theme text everywhere (never the default black).
+                var list = (ItemsControl)view.FindName("ControllerPermissionsList");
+                Assert.Equal(ControllerPermissions.Categories.Count, list.Items.Count);
+                var selects = Descendants(list).OfType<ComboBox>().Where(box => box.IsVisible).ToArray();
+                Assert.Equal(6, selects.Length); // content disclosure and destructive are not offered
+                Assert.All(selects, box => Assert.Same(view.FindResource("CompactFormComboBoxStyle"), box.Style.BasedOn));
+                var primary = (SolidColorBrush)view.FindResource("FloatingToolsBrushForegroundPrimary");
+                Assert.All(Descendants(list).OfType<TextBlock>().Where(block => block.IsVisible && block.TemplatedParent is null && block.FontSize == 12),
+                    block => Assert.Equal(primary.Color, ((SolidColorBrush)block.Foreground).Color));
+                Assert.All(selects, box => Assert.True(box.TransformToAncestor(section).TransformBounds(new Rect(box.RenderSize)).Right <= section.ActualWidth + 1));
             }
             finally
             {
@@ -103,7 +115,10 @@ public sealed class ControllerSettingsRuntimeTests
         var name = "FloatingTools.Controller-Ui" + Guid.NewGuid().ToString("N")[..12].ToUpperInvariant();
         var host = new ControllerHost(() => new ControllerPipeServer(name, request =>
             Task.FromResult(ControllerRequestParser.Error(request.RequestId, ControllerStatus.Succeeded, null!, null!))));
-        var controller = new ControllerSettingsViewModel(settings, new NoOpStore(), host);
+        var controller = new ControllerSettingsViewModel(settings, new NoOpStore(), host)
+        {
+            Permissions = new ControllerPermissions(settings.Controller, () => { }),
+        };
         var view = new ApplicationSettingsView
         {
             FlowDirection = flow,
@@ -129,6 +144,16 @@ public sealed class ControllerSettingsRuntimeTests
         }
 
         Assert.True(condition());
+    }
+
+    private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+    {
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
+        {
+            var child = VisualTreeHelper.GetChild(root, index);
+            yield return child;
+            foreach (var descendant in Descendants(child)) yield return descendant;
+        }
     }
 
     private static void Drain() =>

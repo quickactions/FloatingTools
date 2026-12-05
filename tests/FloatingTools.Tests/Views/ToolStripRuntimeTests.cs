@@ -54,7 +54,7 @@ public sealed partial class ToolStripRuntimeTests
                 (string?)element.Element(p + "Button.Style")?.Element(p + "Style")?
                     .Attribute("BasedOn"));
         }
-        Assert.Equal(4, document.Descendants(p + "Button").Count(element =>
+        Assert.Equal(5, document.Descendants(p + "Button").Count(element =>
             (string?)element.Attribute("Style") == "{StaticResource ToolStripTileStyle}"));
     }
 
@@ -69,10 +69,10 @@ public sealed partial class ToolStripRuntimeTests
         IntPtr window, int attribute, out int value, int valueSize);
 
     [Theory]
-    [InlineData(DockSide.Left, TopOpeningDirection.Right, 80, 48, 80, 240)]
-    [InlineData(DockSide.Right, TopOpeningDirection.Right, 80, 48, 80, 240)]
-    [InlineData(DockSide.Top, TopOpeningDirection.Right, 48, 80, 240, 80)]
-    [InlineData(DockSide.Top, TopOpeningDirection.Left, 48, 80, 240, 80)]
+    [InlineData(DockSide.Left, TopOpeningDirection.Right, 80, 48, 80, 288)]
+    [InlineData(DockSide.Right, TopOpeningDirection.Right, 80, 48, 80, 288)]
+    [InlineData(DockSide.Top, TopOpeningDirection.Right, 48, 80, 288, 80)]
+    [InlineData(DockSide.Top, TopOpeningDirection.Left, 48, 80, 288, 80)]
     public void ChevronOpensMutuallyExclusiveToolMenu(
         DockSide dock, TopOpeningDirection opening,
         double closedWidth, double closedHeight, double expandedWidth, double expandedHeight)
@@ -106,13 +106,13 @@ public sealed partial class ToolStripRuntimeTests
                 Assert.IsType<SolidColorBrush>(toolbar.FindResource("FloatingToolsBrushSurfaceSelected")).Color,
                 Assert.IsType<SolidColorBrush>(
                     ((Border)selected.Template.FindName("ButtonBorder", selected)).Background).Color);
-            var layout = ToolStripLayoutCalculator.Calculate(dock, opening, true, 4);
+            var layout = ToolStripLayoutCalculator.Calculate(dock, opening, true, 5);
             var main = (Grid)toolbar.FindName("CubeShadowClip");
             Assert.Equal((layout.MainCell.X, layout.MainCell.Y),
                 (Canvas.GetLeft(main), Canvas.GetTop(main)));
             Assert.Equal((layout.ChevronCell.X, layout.ChevronCell.Y),
                 (Canvas.GetLeft(chevron), Canvas.GetTop(chevron)));
-            foreach (var name in new[] { "TranslationTileButton", "NotesTileButton",
+            foreach (var name in new[] { "ControllerTileButton", "TranslationTileButton", "NotesTileButton",
                          "QuickChatTileButton", "CalendarTileButton" })
                 Assert.Equal(Visibility.Visible, ((Button)toolbar.FindName(name)).Visibility);
             var outerRadius = ((CornerRadius)toolbar.FindResource("FloatingToolsRadiusOuter")).TopLeft;
@@ -123,6 +123,7 @@ public sealed partial class ToolStripRuntimeTests
             {
                 var button = toolCell.Tool switch
                 {
+                    ToolId.Controller => (Button)toolbar.FindName("ControllerTileButton"),
                     ToolId.Translation => (Button)toolbar.FindName("TranslationTileButton"),
                     ToolId.Notes => (Button)toolbar.FindName("NotesTileButton"),
                     ToolId.QuickChat => (Button)toolbar.FindName("QuickChatTileButton"),

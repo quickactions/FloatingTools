@@ -205,14 +205,14 @@ public partial class ToolbarWindow : Window
     {
         if (_settings.WindowPlacement?.DockSide != DockSide.Top) return;
         var previousLayout = ToolStripLayoutCalculator.Calculate(
-            DockSide.Top, previousOpening, _isToolStripExpanded, 4);
+            DockSide.Top, previousOpening, _isToolStripExpanded, StripToolCount);
         var bounds = CanUseNormalPlacement
             ? _placementService.GetWindowBounds(_windowHandle) : default;
         ApplyDockVisuals(DockSide.Top);
         if (!_isToolStripExpanded || !CanUseNormalPlacement) return;
 
         var currentLayout = ToolStripLayoutCalculator.Calculate(DockSide.Top,
-            _settings.WindowPlacement.TopOpeningDirection, true, 4);
+            _settings.WindowPlacement.TopOpeningDirection, true, StripToolCount);
         var monitor = WindowPlacementCalculator.SelectMonitor(bounds,
             _placementService.GetMonitors());
         var scale = monitor.DpiScale > 0 ? monitor.DpiScale : 1;
@@ -567,7 +567,7 @@ public partial class ToolbarWindow : Window
         var monitors = _placementService.GetMonitors();
         var nearest = _placementService.CalculateNearestDockPlacement(bounds, monitors);
         var layout = ToolStripLayoutCalculator.Calculate(nearest.DockSide,
-            nearest.TopOpeningDirection, _isToolStripExpanded, 4);
+            nearest.TopOpeningDirection, _isToolStripExpanded, StripToolCount);
         // The scale WPF applies when ApplyDockVisuals sets Width/Height.
         var scale = System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX;
         var width = ToWindowPixels(layout.Width, scale);
@@ -716,9 +716,9 @@ public partial class ToolbarWindow : Window
         var previousBounds = _windowHandle != IntPtr.Zero
             ? _placementService.GetWindowBounds(_windowHandle) : default;
         var previousLayout = ToolStripLayoutCalculator.Calculate(
-            dockSide, opening, _isToolStripExpanded, 4);
+            dockSide, opening, _isToolStripExpanded, StripToolCount);
         var currentLayout = ToolStripLayoutCalculator.Calculate(
-            dockSide, opening, expanded, 4);
+            dockSide, opening, expanded, StripToolCount);
         MonitorWorkArea? monitor = null;
         if (_windowHandle != IntPtr.Zero && CanUseNormalPlacement)
         {
@@ -782,7 +782,7 @@ public partial class ToolbarWindow : Window
         MainTileButton.Effect = topDocked ? _toolbarShadow : null;
         var layout = ToolStripLayoutCalculator.Calculate(dockSide,
             _settings.WindowPlacement?.TopOpeningDirection ?? TopOpeningDirection.Right,
-            _isToolStripExpanded, 4, CurrentToolOrder);
+            _isToolStripExpanded, StripToolCount, CurrentToolOrder);
         Width = ShellRoot.Width = ToolbarBlock.Width = layout.Width;
         Height = ShellRoot.Height = ToolbarBlock.Height = layout.Height;
         PlaceStripElement(CubeShadowClip, layout.MainCell);
@@ -798,8 +798,7 @@ public partial class ToolbarWindow : Window
         _layoutExpanded = _isToolStripExpanded;
         _connectorPresent = ComputeConnectorPresent();
         InteractionState.SetIsPresent(ToolsMenuButton, _connectorPresent);
-        var buttons = new[] { TranslationTileButton, NotesTileButton,
-            QuickChatTileButton, CalendarTileButton };
+        var buttons = ToolTileButtons;
         foreach (var button in buttons)
         {
             button.Visibility = _isToolStripExpanded ? Visibility.Visible : Visibility.Collapsed;
@@ -858,8 +857,7 @@ public partial class ToolbarWindow : Window
             DesignRadius.Outer(this), _connectorPresent, _panelConnectedEdge);
         if (layout.ToolCells.Count > 0)
         {
-            foreach (var button in new[] { TranslationTileButton, NotesTileButton,
-                         QuickChatTileButton, CalendarTileButton })
+            foreach (var button in ToolTileButtons)
             {
                 SetButtonCornerRadius(button, corners.Tools[IndexOfTool(layout, (ToolId)button.Tag)]);
             }
@@ -867,6 +865,13 @@ public partial class ToolbarWindow : Window
         SetButtonCornerRadius(MainTileButton, corners.Main);
         SetButtonCornerRadius(ToolsMenuButton, corners.Chevron);
     }
+
+    // Every tool has a strip tile: size, clamping and drawing all use this one count.
+    private static int StripToolCount => Services.Navigation.ToolOrder.All.Count;
+
+    // Every tool's strip tile (their order on screen comes from the layout, not from this list).
+    private Button[] ToolTileButtons =>
+        [ControllerTileButton, TranslationTileButton, NotesTileButton, QuickChatTileButton, CalendarTileButton];
 
     // The user's tool order (the view model owns it); the default order before a view model is set.
     private IReadOnlyList<ToolId> CurrentToolOrder =>
@@ -909,8 +914,7 @@ public partial class ToolbarWindow : Window
     private void RefreshSelectedTiles()
     {
         if (DataContext is not FloatingTools.App.ViewModels.FloatingToolbarViewModel viewModel) return;
-        foreach (var button in new[] { TranslationTileButton, NotesTileButton,
-                     QuickChatTileButton, CalendarTileButton })
+        foreach (var button in ToolTileButtons)
             InteractionState.SetIsSelected(button,
                 (ToolId)button.Tag == viewModel.ActiveTool);
     }

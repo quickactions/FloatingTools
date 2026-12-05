@@ -224,6 +224,48 @@ public sealed class TranslationCaptureWorkflowTests
         Assert.Equal(TranslationLanguageMode.EnglishToHebrew, context.AppSettings.LanguageMode);
     }
 
+    // ------------------------------------------------------------------ the Controller's translation
+
+    [Fact]
+    public async Task ControllerTranslation_SendsTheComposerOnce_IntoTheLanguageAsked()
+    {
+        var context = await CreateAsync(Captures());
+        context.ViewModel.InputText = "Beautiful";
+
+        var refusal = await context.ViewModel.TranslateComposerAsync("he");
+
+        Assert.Null(refusal);
+        var request = Assert.Single(context.Service.Requests);
+        Assert.Equal(("Beautiful", "he"), (request.Text, request.TargetLanguage));
+        Assert.Equal("[he] Beautiful", context.ViewModel.Items[^1].MainTranslation);
+        Assert.Equal(string.Empty, context.ViewModel.InputText);
+    }
+
+    [Fact]
+    public async Task ControllerTranslation_OfTheSameTextAgain_IsTranslatedAgain()
+    {
+        var context = await CreateAsync(Captures());
+
+        context.ViewModel.InputText = "Beautiful";
+        await context.ViewModel.TranslateComposerAsync("he");
+        context.ViewModel.InputText = "Beautiful";
+        await context.ViewModel.TranslateComposerAsync("fr");
+
+        Assert.Equal(["he", "fr"], context.Service.Requests.Select(request => request.TargetLanguage));
+    }
+
+    [Fact]
+    public async Task ControllerTranslation_OfNothing_IsRefused_WithoutARequest()
+    {
+        var context = await CreateAsync(Captures());
+        context.ViewModel.InputText = "   ";
+
+        var refusal = await context.ViewModel.TranslateComposerAsync(null);
+
+        Assert.NotNull(refusal);
+        Assert.Empty(context.Service.Requests);
+    }
+
     // ------------------------------------------------------------------ helpers
 
     private static QueueCapture Captures(params string[] texts) =>

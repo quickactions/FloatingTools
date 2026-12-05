@@ -68,4 +68,10 @@ public sealed class ControllerSettings
 {
     /// <summary>Off by default: while off, no Controller endpoint exists.</summary>
     public bool Enabled { get; set; }
+
+    /// <summary>The owner's policy per Controller permission category (null or missing: the default; see ControllerPermissions).</summary>
+    public Dictionary<string, string>? Permissions { get; set; }
+
+    /// <summary>The AI Menu program "Always allow" was granted to. Another program is asked again.</summary>
+    public string? AlwaysAllowClientPath { get; set; }
 }

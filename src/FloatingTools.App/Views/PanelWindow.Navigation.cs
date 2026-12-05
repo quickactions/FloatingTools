@@ -111,6 +111,9 @@ public partial class PanelWindow
                 ToolId.QuickChat => HistoryContext.QuickChat,
                 ToolId.Translation => HistoryContext.Translation,
                 ToolId.Calendar => HistoryContext.Calendar,
+                // No item history of its own: its changes are undone through AI Menu's receipts
+                // (the Undo on each answer), never through a competing history.
+                ToolId.Controller => null,
                 _ => null
             },
             _ => null
@@ -185,6 +188,13 @@ public partial class PanelWindow
     // ------------------------------------------------------------------ the shortcut guide
 
     /// <summary>Shows the shortcut guide over the panel's content (F1). The panel opens first when it is closed.</summary>
+    /// <summary>Brings a section of Settings into view once Settings is shown and laid out (the Controller's page.open).</summary>
+    internal void ShowSettingsSection(Services.Controller.ControllerPage page) =>
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
+        {
+            if (ApplicationSettings.Content is ApplicationSettingsView view) view.BringSectionIntoView(page);
+        });
+
     internal void ShowShortcutGuide()
     {
         if (_shortcuts is null) return;

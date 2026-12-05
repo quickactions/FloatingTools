@@ -219,6 +219,22 @@
         </Style.Triggers>
     </Style>
 
+    <!-- An icon action that stays quiet until its row is pointed at (copying one message of a
+         conversation): the same reveal as the remove X above, on the shared icon button. -->
+    <Style x:Key="FloatingToolsSharedRevealIconButtonStyle"
+           TargetType="{x:Type Button}"
+           BasedOn="{StaticResource FloatingToolsSharedIconButtonStyle}">
+        <Setter Property="Opacity" Value="0" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType={x:Type ContentPresenter}}}" Value="True">
+                <Setter Property="Opacity" Value="1" />
+            </DataTrigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter Property="Opacity" Value="1" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
     <!-- A row's selected state while a list is selecting: a small square that fills with the
          accent and a check. A click on it selects or deselects the row's item through
          ItemSelectionBehavior.Check (the box never toggles itself); it is never a tab stop, the

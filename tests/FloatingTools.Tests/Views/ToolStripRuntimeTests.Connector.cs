@@ -110,11 +110,11 @@ public sealed partial class ToolStripRuntimeTests
 
             CornerRadius MainCorners(bool connectorPresent, bool expanded = false) =>
                 ToolStripCornerCalculator.Calculate(dock,
-                    ToolStripLayoutCalculator.Calculate(dock, opening, expanded, 4),
+                    ToolStripLayoutCalculator.Calculate(dock, opening, expanded, 5),
                     radius, connectorPresent, null).Main;
             CornerRadius ChevronCorners(bool expanded = false) =>
                 ToolStripCornerCalculator.Calculate(dock,
-                    ToolStripLayoutCalculator.Calculate(dock, opening, expanded, 4),
+                    ToolStripLayoutCalculator.Calculate(dock, opening, expanded, 5),
                     radius, true, null).Chevron;
 
             // IDLE: invisible but laid out; MAIN keeps its exposed rounding.
@@ -167,7 +167,7 @@ public sealed partial class ToolStripRuntimeTests
             var openMain = probe.MainLayout;
             var openRendered = probe.RenderedChevron;
             Assert.Equal(
-                ToolStripLayoutCalculator.Calculate(dock, opening, true, 4).ChevronCell.X, openLayout.X);
+                ToolStripLayoutCalculator.Calculate(dock, opening, true, 5).ChevronCell.X, openLayout.X);
             Assert.Equal(openLayout.X - openMain.X, layout.X - mainLayout.X);
             Assert.Equal(openLayout.Y - openMain.Y, layout.Y - mainLayout.Y);
             Assert.Equal(0, Gap(probe.RenderedMain, probe.RenderedChevron), 3);
@@ -234,7 +234,7 @@ public sealed partial class ToolStripRuntimeTests
             toolbar.UpdateLayout();
             var probe = new ConnectorProbe(new ToolbarWindowHandle(toolbar));
             var radius = RadiusOf(toolbar);
-            var layout = ToolStripLayoutCalculator.Calculate(dock, opening, false, 4);
+            var layout = ToolStripLayoutCalculator.Calculate(dock, opening, false, 5);
             var idleMain = ToolStripCornerCalculator.Calculate(dock, layout, radius, false, null).Main;
             var presentMain = ToolStripCornerCalculator.Calculate(dock, layout, radius, true, null).Main;
 

@@ -7,7 +7,7 @@ using FloatingTools.App.Services.Controller;
 namespace FloatingTools.Tests.Services.Controller;
 
 /// <summary>
-/// The Controller protocol v1 contract against the golden fixtures that Adaptive AI Menu shares
+/// The Controller protocol v3 contract against the golden fixtures that Adaptive AI Menu shares
 /// byte for byte: endpoint names, which requests are accepted or refused (and how), and the
 /// canonical response shape.
 /// </summary>
@@ -38,15 +38,15 @@ public sealed class ControllerProtocolTests
 
     /// <summary>
     /// Adaptive AI Menu keeps a copy of this fixture (tests/AiMenu.Tests/Core/Fixtures/
-    /// floatingtools-controller-protocol-v1.json) and pins the same hash, so a change on either side
+    /// floatingtools-controller-protocol-v3.json) and pins the same hash, so a change on either side
     /// shows up as a failing test in both until the copies agree again.
     /// </summary>
     [Fact]
     public void Fixtures_AreTheCopySharedWithAdaptiveAiMenu()
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "Services", "Controller", "Fixtures", "controller-protocol-v1.json");
+        var path = Path.Combine(AppContext.BaseDirectory, "Services", "Controller", "Fixtures", "controller-protocol-v3.json");
         var text = File.ReadAllText(path).ReplaceLineEndings("\n");
-        Assert.Equal("DC76E0BC104E814C02B59564D96C939AD6B7FE64E3DA663A7EFE21ABE495BDD0",
+        Assert.Equal("2233C20C989373058D981598D7F03AD61E67531A9D3136795AF37B5893DFA335",
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text))));
     }
 
@@ -88,7 +88,8 @@ public sealed class ControllerProtocolTests
             Assert.Null(error);
             Assert.NotNull(parsed);
             Assert.Equal((string)fixture["wire"]!["operation"]!, parsed!.Operation);
-            Assert.IsType(ControllerOperations.Arguments[parsed.Operation], parsed.Arguments);
+            // A batch is parsed into its steps (each a complete request of its own).
+            Assert.IsType(parsed.Operation == ControllerOperations.BatchRun ? typeof(ParsedBatch) : ControllerOperations.Arguments[parsed.Operation], parsed.Arguments);
             return;
         }
 
@@ -197,13 +198,13 @@ public sealed class ControllerProtocolTests
     }
 
     private static string Envelope(string operation, string arguments, string id = "req-1") =>
-        $"{{\"protocol\":\"floatingtools.controller\",\"version\":1,\"request_id\":\"{id}\",\"operation\":\"{operation}\",\"arguments\":{arguments}}}";
+        $"{{\"protocol\":\"floatingtools.controller\",\"version\":3,\"request_id\":\"{id}\",\"operation\":\"{operation}\",\"arguments\":{arguments}}}";
 
     private static string Wire(ControllerStatus status) => JsonSerializer.Serialize(status, ControllerProtocol.Json).Trim('"');
 
     private static JsonObject LoadFixtures()
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "Services", "Controller", "Fixtures", "controller-protocol-v1.json");
+        var path = Path.Combine(AppContext.BaseDirectory, "Services", "Controller", "Fixtures", "controller-protocol-v3.json");
         return JsonNode.Parse(File.ReadAllText(path))!.AsObject();
     }
 }

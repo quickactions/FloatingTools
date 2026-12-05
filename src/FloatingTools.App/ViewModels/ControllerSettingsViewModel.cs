@@ -17,6 +17,7 @@ public sealed partial class ControllerSettingsViewModel : ObservableObject
     private readonly IAppSettingsStore _store;
     private readonly ControllerHost _host;
     private ControllerActivity? _lastActivity;
+    private ControllerPermissions? _permissions;
 
     [ObservableProperty]
     private string? _errorMessage;
@@ -28,6 +29,33 @@ public sealed partial class ControllerSettingsViewModel : ObservableObject
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _host.StateChanged += (_, _) => OnPropertyChanged(nameof(StatusText));
     }
+
+    /// <summary>The owner's permission per kind of operation (docs/controller-permissions.md).</summary>
+    public ControllerPermissions? Permissions
+    {
+        get => _permissions;
+        init
+        {
+            _permissions = value;
+            if (value is null) return;
+            PermissionRows = ControllerPermissions.Categories.Select(category => new ControllerPermissionRowViewModel(value, category)).ToArray();
+            value.Changed += (_, _) =>
+            {
+                foreach (var row in PermissionRows) row.Refresh();
+                OnPropertyChanged(nameof(BoundClientText));
+            };
+        }
+    }
+
+    public IReadOnlyList<ControllerPermissionRowViewModel> PermissionRows { get; private set; } = [];
+
+    /// <summary>Which AI Menu program "Always allow" belongs to.</summary>
+    public string BoundClientText => _permissions?.BoundClientPath is { } path
+        ? "Always allow applies to AI Menu at " + path + ". Another program is asked again."
+        : "Always allow applies to the first AI Menu that uses it; another program is then asked again.";
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void ResetPermissions() => _permissions?.ResetAll();
 
     public IReadOnlyList<ControllerAccessChoice> AccessChoices { get; } =
     [
@@ -77,9 +105,15 @@ public sealed partial class ControllerSettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(StatusText));
     }
 
-    private static string DescribeStatus(ControllerActivity activity) => activity.Status switch
+    private static string DescribeStatus(ControllerActivity activity) =>
+        activity.Status == ControllerStatus.Succeeded ? activity.Changed ? "done" : "nothing to change"
+        : activity.Code is { } code ? Plain(activity.Status) + ": " + code.Replace('_', ' ')
+        : Plain(activity.Status);
+
+    // The code is FloatingTools' own (never request text), so the line helps find a recurring failure.
+    private static string Plain(ControllerStatus status) => status switch
     {
-        ControllerStatus.Succeeded => activity.Changed ? "done" : "nothing to change",
+        ControllerStatus.Succeeded => "done",
         ControllerStatus.Busy => "busy",
         ControllerStatus.Conflict => "changed since, not undone",
         ControllerStatus.Denied => "refused",
@@ -108,6 +142,25 @@ public sealed partial class ControllerSettingsViewModel : ObservableObject
         ControllerOperations.OrderReset => "reset the tool order",
         ControllerOperations.HistoryUndo => "undo",
         ControllerOperations.HistoryRedo => "redo",
+        ControllerOperations.BatchRun => "several steps",
+        ControllerOperations.CapabilitiesRead => "read capabilities",
+        ControllerOperations.SettingsRead => "read settings",
+        ControllerOperations.PageOpen => "open a page",
+        ControllerOperations.ShortcutSet => "shortcut",
+        ControllerOperations.NotesOpen => "open a note",
+        ControllerOperations.NotesCreate => "create a note",
+        ControllerOperations.NotesAppend => "add to a note",
+        ControllerOperations.NotesRead => "read a note",
+        ControllerOperations.CalendarShowDate => "show a date",
+        ControllerOperations.CalendarAddEvent => "add an event",
+        ControllerOperations.CalendarRead => "read events",
+        ControllerOperations.QuickChatNew => "new Quick Chat conversation",
+        ControllerOperations.QuickChatDraft => "Quick Chat draft",
+        ControllerOperations.TranslationPrepare => "put text in Translation",
+        ControllerOperations.TranslationTranslate => "translate",
+        ControllerOperations.TextCaptureStart => "start a capture",
+        ControllerOperations.ConversationCopy => "copy the conversation",
+        ControllerOperations.ConversationToNote => "conversation to a note",
         _ => "request"
     };
 }

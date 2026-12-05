@@ -154,6 +154,24 @@
         </Viewbox>
     </DataTemplate>
 
+    <!-- Controller: a command line (a prompt and the start of a typed instruction). -->
+    <DataTemplate x:Key="ControllerIconTemplate">
+        <Viewbox Width="22" Height="22">
+            <Grid Width="24" Height="24">
+                <Path Data="M3,5 L21,5 L21,19 L3,19 Z"
+                      Stroke="{DynamicResource FloatingToolsBrushForegroundPrimary}"
+                      StrokeThickness="1.7"
+                      StrokeLineJoin="Round" />
+                <Path Data="M7,9.5 L10.5,12 L7,14.5 M12.5,15 L17,15"
+                      Stroke="{DynamicResource FloatingToolsBrushForegroundPrimary}"
+                      StrokeThickness="1.6"
+                      StrokeLineJoin="Round"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round" />
+            </Grid>
+        </Viewbox>
+    </DataTemplate>
+
     <DataTemplate x:Key="TranslationIconTemplate">
         <Viewbox Width="22" Height="22">
             <Grid Width="24" Height="24">
@@ -246,6 +264,9 @@
         <Setter Property="Focusable" Value="False" />
         <Setter Property="IsTabStop" Value="False" />
         <Style.Triggers>
+            <DataTrigger Binding="{Binding Tool}" Value="Controller">
+                <Setter Property="ContentTemplate" Value="{StaticResource ControllerIconTemplate}" />
+            </DataTrigger>
             <DataTrigger Binding="{Binding Tool}" Value="Translation">
                 <Setter Property="ContentTemplate" Value="{StaticResource TranslationIconTemplate}" />
             </DataTrigger>

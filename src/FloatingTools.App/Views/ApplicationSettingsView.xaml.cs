@@ -20,6 +20,21 @@ public partial class ApplicationSettingsView : UserControl
         InitializeComponent();
     }
 
+    /// <summary>Scrolls a section of Settings into view (the Controller's page.open settings_*).</summary>
+    internal void BringSectionIntoView(Services.Controller.ControllerPage page)
+    {
+        FrameworkElement section = page switch
+        {
+            Services.Controller.ControllerPage.SettingsAi => AiSection,
+            Services.Controller.ControllerPage.SettingsToolOrder => ToolOrderSection,
+            Services.Controller.ControllerPage.SettingsShortcuts => ShortcutsSection,
+            Services.Controller.ControllerPage.SettingsController => ControllerSection,
+            _ => GeneralSection,
+        };
+        // The section's top first: a tall section is shown from its heading.
+        section.BringIntoView(new Rect(0, 0, Math.Max(1, section.ActualWidth), Math.Min(Math.Max(1, section.ActualHeight), 120)));
+    }
+
     private ToolOrderSettingsViewModel? ToolOrder => ToolOrderSection.DataContext as ToolOrderSettingsViewModel;
 
     private ShortcutSettingsViewModel? Shortcuts => ShortcutsSection.DataContext as ShortcutSettingsViewModel;

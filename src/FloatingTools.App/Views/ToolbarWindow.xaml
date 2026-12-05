@@ -275,6 +275,11 @@
                                         <Setter Property="ContentTemplate"
                                                 Value="{StaticResource CalendarIconTemplate}" />
                                     </DataTrigger>
+                                    <DataTrigger Binding="{Binding LastUsedTool}"
+                                                 Value="{x:Static models:ToolId.Controller}">
+                                        <Setter Property="ContentTemplate"
+                                                Value="{StaticResource ControllerIconTemplate}" />
+                                    </DataTrigger>
                                     <!-- Settings is a panel state rather than a tool,
                                          so it must win over the LastUsedTool icon
                                          above while the settings page is open. -->
@@ -290,6 +295,11 @@
                 </Button>
             </Grid>
 
+            <Button x:Name="ControllerTileButton" Style="{StaticResource ToolStripTileStyle}"
+                    Tag="{x:Static models:ToolId.Controller}" ToolTip="Controller"
+                    AutomationProperties.Name="Controller" Click="ToolTileButton_OnClick">
+                <ContentControl ContentTemplate="{StaticResource ControllerIconTemplate}" />
+            </Button>
             <Button x:Name="TranslationTileButton" Style="{StaticResource ToolStripTileStyle}"
                     Tag="{x:Static models:ToolId.Translation}" ToolTip="Translation"
                     AutomationProperties.Name="Translation" Click="ToolTileButton_OnClick">

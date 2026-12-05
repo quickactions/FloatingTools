@@ -12,7 +12,7 @@ public sealed class ToolbarWindowKeyboardShortcutContractTests
         "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
 
     /// <summary>
-    /// Ctrl+1…4 now come from the shortcut registry (one route for the toolbar and the panel,
+    /// Ctrl+1…5 (one per tool) come from the shortcut registry (one route for the toolbar and the panel,
     /// customizable, following the configured tool order), so no window keeps its own copy.
     /// </summary>
     [Fact]
@@ -35,13 +35,16 @@ public sealed class ToolbarWindowKeyboardShortcutContractTests
     internal static void AssertCtrlDigitsSelectTheDefaultOrder()
     {
         var registry = new ShortcutRegistry();
-        var expected = new[] { ToolId.Translation, ToolId.Notes, ToolId.QuickChat, ToolId.Calendar };
-        for (var position = 1; position <= 4; position++)
+        var expected = new[] { ToolId.Controller, ToolId.Translation, ToolId.Notes, ToolId.QuickChat, ToolId.Calendar };
+        Assert.Equal(expected, ToolOrder.Default);
+        for (var position = 1; position <= expected.Length; position++)
         {
             var key = (Key)((int)Key.D0 + position);
             Assert.Equal(ShortcutIds.ToolAt(position), registry.ResolveApplication(new ShortcutGesture(key, ModifierKeys.Control)));
-            Assert.Equal(expected[position - 1], ToolOrder.Default[position - 1]);
         }
+
+        // One position per tool: Ctrl+6 is not a tool shortcut.
+        Assert.Null(registry.ResolveApplication(new ShortcutGesture(Key.D6, ModifierKeys.Control)));
     }
 
     private static XDocument LoadView() =>

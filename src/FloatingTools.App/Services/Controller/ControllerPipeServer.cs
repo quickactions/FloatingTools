@@ -24,12 +24,18 @@ namespace FloatingTools.App.Services.Controller;
 public sealed class ControllerPipeServer : IAsyncDisposable
 {
     private readonly string _pipeName;
-    private readonly Func<ParsedControllerRequest, Task<ControllerResponse>> _execute;
+    private readonly Func<ParsedControllerRequest, ControllerPeer, Task<ControllerResponse>> _execute;
     private readonly CancellationTokenSource _stop = new();
     private readonly List<Task> _connections = [];
     private Task? _acceptLoop;
 
     public ControllerPipeServer(string pipeName, Func<ParsedControllerRequest, Task<ControllerResponse>> execute)
+        : this(pipeName, execute is null ? null! : (request, _) => execute(request))
+    {
+    }
+
+    /// <summary>Answers with the client process as Windows reports it (instruction binding uses it).</summary>
+    public ControllerPipeServer(string pipeName, Func<ParsedControllerRequest, ControllerPeer, Task<ControllerResponse>> execute)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pipeName);
         _pipeName = pipeName;
@@ -240,7 +246,7 @@ public sealed class ControllerPipeServer : IAsyncDisposable
                 var request = await ReadFrameAsync(pipe, ControllerProtocol.MaximumRequestBytes, read.Token).ConfigureAwait(false);
                 response = request is null
                     ? ControllerRequestParser.Error(null, ControllerStatus.InvalidInput, "request_size", "The request is empty or too large.")
-                    : ControllerRequestParser.TryParse(request, out var parsed) ?? await _execute(parsed!).ConfigureAwait(false);
+                    : ControllerRequestParser.TryParse(request, out var parsed) ?? await _execute(parsed!, PipePeers.Client(pipe)).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!stopping.IsCancellationRequested)
             {
@@ -297,4 +303,54 @@ public sealed class ControllerPipeServer : IAsyncDisposable
         await stream.WriteAsync(body, cancellationToken).ConfigureAwait(false);
         await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
     }
+}
+
+/// <summary>
+/// The process on the other end of a local pipe, as Windows reports it: its id and full image
+/// path. This identifies a running process; it does not prove what that program is (a process of
+/// the same user can be replaced or driven), see docs/controller-permissions.md.
+/// </summary>
+public static class PipePeers
+{
+    public static ControllerPeer Client(PipeStream pipe) =>
+        GetNamedPipeClientProcessId(pipe.SafePipeHandle, out var id) && id > 0 ? new((int)id, ImageOf(id)) : ControllerPeer.Unknown;
+
+    public static ControllerPeer Server(PipeStream pipe) =>
+        GetNamedPipeServerProcessId(pipe.SafePipeHandle, out var id) && id > 0 ? new((int)id, ImageOf(id)) : ControllerPeer.Unknown;
+
+    private static string? ImageOf(uint processId)
+    {
+        const uint QueryLimitedInformation = 0x1000;
+        var process = OpenProcess(QueryLimitedInformation, false, processId);
+        if (process == IntPtr.Zero) return null;
+        try
+        {
+            var buffer = new char[1024];
+            var length = buffer.Length;
+            return QueryFullProcessImageName(process, 0, buffer, ref length) ? new string(buffer, 0, length) : null;
+        }
+        finally
+        {
+            CloseHandle(process);
+        }
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out uint processId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint processId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint access, bool inheritHandle, uint processId);
+
+    [DllImport("kernel32.dll", EntryPoint = "QueryFullProcessImageNameW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryFullProcessImageName(IntPtr process, uint flags, char[] name, ref int size);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr handle);
 }

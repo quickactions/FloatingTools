@@ -15,7 +15,8 @@
                                       IsBackVisible="False"
                                       BodyMargin="18,12,2,18">
         <StackPanel>
-            <TextBlock Text="Application"
+            <TextBlock x:Name="GeneralSection"
+                       Text="Application"
                        Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
                        FontSize="11"
                        Margin="0,4,0,7" />
@@ -87,7 +88,7 @@
             </ComboBox>
 
             <!-- Settings → AI: keys, default and per-tool models, usage (absent in tests without AI). -->
-            <local:AiSettingsView DataContext="{Binding Ai}">
+            <local:AiSettingsView x:Name="AiSection" DataContext="{Binding Ai}">
                 <local:AiSettingsView.Style>
                     <Style TargetType="{x:Type local:AiSettingsView}">
                         <Style.Triggers>
@@ -395,7 +396,7 @@
                            Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
                            FontSize="11"
                            Margin="0,14,0,4" />
-                <TextBlock Text="Lets Adaptive AI Menu open tools, dock, change the appearance, size and tool order, and undo those changes. It cannot read your notes or chats, delete, or send anything."
+                <TextBlock Text="Lets Adaptive AI Menu work in FloatingTools within the permissions below. It never deletes anything, and it does not read your notes, chats or events."
                            Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
                            FontSize="12"
                            TextWrapping="Wrap"
@@ -419,6 +420,93 @@
                            FontSize="12"
                            TextWrapping="Wrap"
                            AutomationProperties.LiveSetting="Polite" />
+                <TextBlock Text="Permissions"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                           FontSize="11"
+                           Margin="0,12,0,2" />
+                <ItemsControl x:Name="ControllerPermissionsList"
+                              ItemsSource="{Binding PermissionRows}"
+                              Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,4,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                                    <TextBlock Text="{Binding Title}"
+                                               Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
+                                               FontSize="12"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Description}"
+                                               Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                                               FontSize="11"
+                                               TextWrapping="Wrap">
+                                        <TextBlock.Style>
+                                            <Style TargetType="{x:Type TextBlock}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding HasDescription}" Value="False">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </StackPanel>
+                                <ComboBox Grid.Column="1"
+                                          MinWidth="118"
+                                          VerticalAlignment="Center"
+                                          ItemsSource="{Binding Choices}"
+                                          SelectedValuePath="Value"
+                                          SelectedValue="{Binding Policy, Mode=TwoWay}"
+                                          AutomationProperties.Name="{Binding AutomationName}">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding DisplayName}" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                    <ComboBox.Style>
+                                        <Style TargetType="{x:Type ComboBox}" BasedOn="{StaticResource CompactFormComboBoxStyle}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding CanChoose}" Value="False">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ComboBox.Style>
+                                </ComboBox>
+                                <TextBlock Grid.Column="1"
+                                           Text="Off"
+                                           VerticalAlignment="Center"
+                                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                                           FontSize="12">
+                                    <TextBlock.Style>
+                                        <Style TargetType="{x:Type TextBlock}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding CanChoose}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock Text="{Binding BoundClientText}"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                           FontSize="11"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,0" />
+                <Button x:Name="ControllerResetPermissionsButton"
+                        Content="Reset permissions"
+                        HorizontalAlignment="Left"
+                        Margin="0,6,0,0"
+                        Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                        Command="{Binding ResetPermissionsCommand}"
+                        AutomationProperties.Name="Reset AI Menu permissions to their defaults" />
                 <TextBlock Text="{Binding ErrorMessage}"
                            Foreground="{DynamicResource FloatingToolsBrushStatusError}"
                            FontSize="12"

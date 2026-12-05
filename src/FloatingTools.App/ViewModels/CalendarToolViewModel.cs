@@ -3,6 +3,7 @@ using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FloatingTools.App.Models;
+using FloatingTools.App.Services.Operations;
 using FloatingTools.App.Services;
 
 namespace FloatingTools.App.ViewModels;
@@ -695,6 +696,66 @@ public partial class CalendarToolViewModel : ObservableObject
             () => RestoreEventAsync(deleted, index),
             () => DeleteEventAgainAsync(deleted.Id)));
         return true;
+    }
+
+    /// <summary>Shows and selects a day in the calendar page (the Controller's calendar.show_date).</summary>
+    public OperationResult<bool> ShowDate(DateOnly date)
+    {
+        if (!CalendarSupportedDateRange.Contains(date))
+            return OperationResult<bool>.Failure(OperationStatus.InvalidInput, OutOfRangeText(), "date_out_of_range");
+        CurrentPage = CalendarPage.Calendar;
+        SelectDate(date);
+        return OperationResult<bool>.Success(true);
+    }
+
+    /// <summary>
+    /// Adds an event to a day exactly as Add event does (the same limits and save), shows it, and
+    /// records it in the Calendar history: Undo removes it again unless it was edited since.
+    /// </summary>
+    public async Task<OperationResult<Guid>> AddEventAsync(DateOnly date, string text, CancellationToken cancellationToken = default)
+    {
+        text = text.Trim();
+        if (text.Length == 0)
+            return OperationResult<Guid>.Failure(OperationStatus.InvalidInput, "There is no text for the event.", "empty_text");
+        if (!CalendarSupportedDateRange.Contains(date))
+            return OperationResult<Guid>.Failure(OperationStatus.InvalidInput, OutOfRangeText(), "date_out_of_range");
+        if (!HasEntryCapacity(date))
+            return OperationResult<Guid>.Failure(OperationStatus.Unavailable, EventLimitText(), "day_full");
+        var added = new CalendarEntry { Date = date, Text = text };
+        var next = _entries.Select(CloneEntry).ToList();
+        next.Add(added);
+        if (!await TryPersistEntriesAsync(next, cancellationToken))
+            return OperationResult<Guid>.Failure(OperationStatus.Failed, "The calendar could not be saved. Nothing was added.", "not_saved");
+        CurrentPage = CalendarPage.Calendar;
+        NavigateAndSelect(date);
+        EntryVisibilityRequested?.Invoke(added.Id);
+        var index = _entries.FindIndex(item => item.Id == added.Id);
+        History?.Record(new Services.History.ReversibleAction(
+            Services.History.HistoryContext.Calendar,
+            "Event added",
+            () => RemoveAddedEventAsync(added.Id, text),
+            () => RestoreEventAsync(CloneEntry(added), index)));
+        return OperationResult<Guid>.Success(added.Id);
+    }
+
+    // Undo of an added event: only while it is still the event that was added.
+    private async Task<Services.History.HistoryResult> RemoveAddedEventAsync(Guid id, string text)
+    {
+        if (_entries.FirstOrDefault(item => item.Id == id) is not { } entry)
+            return Services.History.HistoryResult.Conflict("That event is no longer in the calendar.");
+        if (!string.Equals(entry.Text, text, StringComparison.Ordinal))
+            return Services.History.HistoryResult.Conflict("The event was edited since. Nothing was removed.");
+        var next = _entries.Where(item => item.Id != id).Select(CloneEntry).ToList();
+        if (!await TryPersistEntriesAsync(next, CancellationToken.None))
+            return Services.History.HistoryResult.Failed("Could not remove: the calendar could not be saved.");
+        if (HighlightedEntryId == id)
+        {
+            HighlightedEntryId = null;
+            RefreshPresentation();
+        }
+
+        if (EditingEntryId == id) CancelEventEditor();
+        return Services.History.HistoryResult.Done("Event removed");
     }
 
     /// <summary>The events' identities and texts (for operations that find an event to delete).</summary>

@@ -355,6 +355,16 @@ public partial class NotesToolViewModel : ObservableObject
         CurrentPage = NotesPage.Settings;
     }
 
+    /// <summary>Raised to show the formula shortcuts guide (its view opens it under its button).</summary>
+    public event EventHandler? FormulaGuideRequested;
+
+    /// <summary>Notes settings with the formula shortcuts guide open (the Controller's page.open formula_guide).</summary>
+    public void ShowFormulaGuide()
+    {
+        OpenSettings();
+        FormulaGuideRequested?.Invoke(this, EventArgs.Empty);
+    }
+
     /// <summary>
     /// Back from the Settings page to the note the user was in (N7D): the overview was only the
     /// way there. Without a note to show (none could be loaded), back to the overview instead.

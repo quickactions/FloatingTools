@@ -5,7 +5,7 @@ using System.Text.Json.Serialization.Metadata;
 namespace FloatingTools.App.Services.Controller;
 
 /// <summary>
-/// The FloatingTools Controller protocol, version 1: a closed table of operations that a local
+/// The FloatingTools Controller protocol, version 3: a closed table of operations that a local
 /// controller (Adaptive AI Menu) can ask FloatingTools to perform. The written specification is
 /// docs/controller-protocol.md; the golden fixtures in tests/…/Controller/Fixtures are shared
 /// byte-for-byte with Adaptive AI Menu's mirrored contract.
@@ -13,7 +13,7 @@ namespace FloatingTools.App.Services.Controller;
 public static class ControllerProtocol
 {
     public const string Name = "floatingtools.controller";
-    public const int Version = 1;
+    public const int Version = 3;
     public static IReadOnlyList<int> SupportedVersions { get; } = [Version];
 
     /// <summary>A request is a few hundred bytes; anything larger is refused unread.</summary>
@@ -31,6 +31,9 @@ public static class ControllerProtocol
 
     /// <summary>Most concurrent connections (requests still run one at a time).</summary>
     public const int MaximumConnections = 4;
+
+    /// <summary>The most steps one batch.run may hold.</summary>
+    public const int MaximumBatchSteps = 3;
 
     public static string PipeName(string instanceHash) => "FloatingTools.Controller-" + instanceHash;
 
@@ -56,7 +59,7 @@ public static class ControllerProtocol
     /// Enums are written and read only as their exact snake_case name: never a number, never in
     /// another case (System.Text.Json's own enum converter reads names case-insensitively).
     /// </summary>
-    private sealed class ExactEnumConverterFactory : JsonConverterFactory
+    internal sealed class ExactEnumConverterFactory : JsonConverterFactory
     {
         public override bool CanConvert(Type typeToConvert) => typeToConvert.IsEnum;
 
@@ -103,6 +106,32 @@ public static class ControllerOperations
     public const string HistoryUndo = "history.undo";
     public const string HistoryRedo = "history.redo";
 
+    /// <summary>Version 2: up to <see cref="ControllerProtocol.MaximumBatchSteps"/> changes, run in order, stopping at the first that does not succeed.</summary>
+    public const string BatchRun = "batch.run";
+
+    // Version 3: what FloatingTools offers and how each is permitted, its settings, its pages and
+    // its tools' own operations. Reads answer with `data`; changes may run in a batch.
+    public const string CapabilitiesRead = "capabilities.read";
+    public const string SettingsRead = "settings.read";
+    public const string PageOpen = "page.open";
+    public const string ShortcutSet = "shortcut.set";
+    public const string NotesOpen = "notes.open";
+    public const string NotesCreate = "notes.create";
+    public const string NotesAppend = "notes.append";
+    public const string NotesRead = "notes.read";
+    public const string CalendarShowDate = "calendar.show_date";
+    public const string CalendarAddEvent = "calendar.add_event";
+    public const string CalendarRead = "calendar.read";
+    public const string QuickChatNew = "quick_chat.new_conversation";
+    public const string QuickChatDraft = "quick_chat.draft";
+    public const string TranslationPrepare = "translation.prepare";
+    public const string TranslationTranslate = "translation.translate";
+    public const string TextCaptureStart = "text_capture.start";
+
+    // The Controller tool's own conversation, exactly as FloatingTools shows it (never written by the model).
+    public const string ConversationCopy = "conversation.copy";
+    public const string ConversationToNote = "conversation.to_note";
+
     /// <summary>Each operation and the exact type of its arguments.</summary>
     public static IReadOnlyDictionary<string, Type> Arguments { get; } = new Dictionary<string, Type>(StringComparer.Ordinal)
     {
@@ -124,12 +153,57 @@ public static class ControllerOperations
         [OrderReset] = typeof(OrderArguments),
         [HistoryUndo] = typeof(HistoryArguments),
         [HistoryRedo] = typeof(HistoryArguments),
+        [BatchRun] = typeof(BatchArguments),
+        [CapabilitiesRead] = typeof(EmptyArguments),
+        [SettingsRead] = typeof(SettingsReadArguments),
+        [PageOpen] = typeof(PageArguments),
+        [ShortcutSet] = typeof(ShortcutArguments),
+        [NotesOpen] = typeof(NoteTargetArguments),
+        [NotesCreate] = typeof(NoteCreateArguments),
+        [NotesAppend] = typeof(NoteAppendArguments),
+        [NotesRead] = typeof(NoteTargetArguments),
+        [CalendarShowDate] = typeof(DateArguments),
+        [CalendarAddEvent] = typeof(CalendarEventArguments),
+        [CalendarRead] = typeof(CalendarRangeArguments),
+        [QuickChatNew] = typeof(EmptyArguments),
+        [QuickChatDraft] = typeof(TextArguments),
+        [TranslationPrepare] = typeof(TextArguments),
+        [TranslationTranslate] = typeof(TranslateArguments),
+        [TextCaptureStart] = typeof(EmptyArguments),
+        [ConversationCopy] = typeof(ConversationArguments),
+        [ConversationToNote] = typeof(ConversationNoteArguments),
     };
 
     public static IReadOnlyList<string> All { get; } = Arguments.Keys.ToArray();
 
-    /// <summary>Operations that only read.</summary>
-    public static bool IsRead(string operation) => operation is Hello or StateRead;
+    /// <summary>Operations that only read (never a batch step).</summary>
+    public static bool IsRead(string operation) => operation is Hello or StateRead or CapabilitiesRead or SettingsRead or NotesRead or CalendarRead;
+
+    /// <summary>
+    /// The permission category of each operation (docs/controller-permissions.md). The owner's
+    /// policy for the category decides whether it runs, is asked for, or is refused. hello,
+    /// state.read and capabilities.read carry no content and are always answered.
+    /// </summary>
+    public static ControllerPermissionCategory? Category(string operation) => operation switch
+    {
+        Hello or StateRead or CapabilitiesRead or BatchRun => null,
+        SettingsRead => ControllerPermissionCategory.SettingsRead,
+        Dock or AppearanceSet or PanelSetSize or PanelZoom or OrderMove or OrderReset or ShortcutSet => ControllerPermissionCategory.SettingsChange,
+        // Local content that never leaves FloatingTools: opening a note, copying the Controller conversation.
+        NotesOpen or ConversationCopy => ControllerPermissionCategory.LocalContent,
+        NotesCreate or NotesAppend or ConversationToNote or CalendarAddEvent or QuickChatNew or QuickChatDraft or TranslationPrepare => ControllerPermissionCategory.ItemCreate,
+        TranslationTranslate => ControllerPermissionCategory.ExternalSend,
+        NotesRead or CalendarRead => ControllerPermissionCategory.ContentDisclosure,
+        // Navigation, the panel and windows, pages, the calendar's date, starting a capture the
+        // owner draws, and Undo/Redo in a history (item redo stays refused below).
+        _ => ControllerPermissionCategory.AppControl,
+    };
+
+    /// <summary>Operations that produce text a later step of the same batch can use (text_from_step).</summary>
+    public static bool ProducesText(string operation) => operation == TranslationTranslate;
+
+    /// <summary>Operations a batch step may name: every change, never a read and never another batch.</summary>
+    public static bool IsBatchStep(string operation) => Arguments.ContainsKey(operation) && !IsRead(operation) && operation != BatchRun;
 }
 
 public enum ControllerStatus
@@ -140,7 +214,8 @@ public enum ControllerStatus
 
 public enum ControllerPersistence { Saved, NotSaved, NotApplicable }
 
-public enum ControllerTool { Translation, Notes, QuickChat, Calendar }
+/// <summary>The five tools. Wire names only (the declaration order has no meaning on the wire).</summary>
+public enum ControllerTool { Translation, Notes, QuickChat, Calendar, Controller }
 
 public enum ControllerPanel { Closed, ToolMenu, ActiveTool, ApplicationSettings }
 
@@ -160,6 +235,32 @@ public enum ControllerLanguage { System, English, Hebrew }
 
 /// <summary>Why FloatingTools cannot act right now (null: it can).</summary>
 public enum ControllerBusy { Stopping, CaptureActive, DragActive, NotReady }
+
+/// <summary>Pages and help surfaces page.open can show (each is the same place the owner reaches by hand).</summary>
+public enum ControllerPage
+{
+    Settings, SettingsGeneral, SettingsAi, SettingsToolOrder, SettingsShortcuts, SettingsController, ShortcutGuide,
+    Notes, NotesSettings, FormulaGuide,
+    TranslationFeed, TranslationSavedWords, TranslationFrequentWords, TranslationSettings,
+    QuickChat, QuickChatSettings,
+    Calendar, CalendarEvents, CalendarSettings,
+}
+
+/// <summary>Which note: the one "Add to Notes" offers (opened last), or one found by its title in FloatingTools.</summary>
+public enum ControllerNoteTarget { LastOpened, Title }
+
+public enum ControllerSettingsTopic { Languages, Shortcuts, AiModels }
+
+/// <summary>Which messages of the Controller conversation: all of them, the last answer, or the ones the owner selected.</summary>
+public enum ControllerConversationScope { All, LastAnswer, Selected }
+
+/// <summary>What the owner allows for a kind of operation (docs/controller-permissions.md).</summary>
+public enum ControllerPermissionCategory
+{
+    AppControl, SettingsRead, SettingsChange, LocalContent, ItemCreate, ExternalSend, ContentDisclosure, Destructive
+}
+
+public enum ControllerPermissionPolicy { Allow, Ask, Deny, Unavailable }
 
 // ---------------------------------------------------------------------- request
 
@@ -202,8 +303,64 @@ public sealed record HistoryArguments(
     IReadOnlyList<ControllerTool>? ExpectedOrder = null,
     int? ExpectedUndoCount = null);
 
+/// <summary>
+/// batch.run: one to three changes, run in order under one queue slot, stopping at the first step
+/// that does not succeed. Each step is an operation of this table with its own typed arguments.
+/// <see cref="Expected"/> is checked against the state before step 1; any mismatch runs nothing.
+/// </summary>
+public sealed record BatchArguments(IReadOnlyList<BatchStep> Steps, BatchExpectation? Expected = null);
+
+public sealed record BatchStep(string Operation, JsonElement Arguments);
+
+/// <summary>The state the caller planned against (from its last state.read). Null members are not checked.</summary>
+public sealed record BatchExpectation(
+    ControllerTool? ActiveTool = null,
+    IReadOnlyList<ControllerTool>? ToolOrder = null,
+    ControllerDockSide? DockSide = null,
+    ControllerAppearance? Appearance = null,
+    ControllerPanelSize? PanelSize = null,
+    int? ZoomPercent = null);
+
+// Version 3 arguments. Text is the owner's instruction as AI Menu planned it; FloatingTools shows
+// it to the owner before anything that needs approval, and never reads it as an instruction.
+
+public sealed record SettingsReadArguments(ControllerSettingsTopic Topic);
+
+public sealed record PageArguments(ControllerPage Page);
+
+/// <summary>A shortcut's keys ("Ctrl+Shift+T"); null keys restore its default keys.</summary>
+public sealed record ShortcutArguments(string Id, string? Keys, string? ExpectedKeys = null);
+
+public sealed record NoteTargetArguments(ControllerNoteTarget Note, string? Title = null);
+
+public sealed record NoteCreateArguments(string? Text = null);
+
+/// <summary>Adds to the end of a note: either <see cref="Text"/>, or the text an earlier step of the same batch produced.</summary>
+public sealed record NoteAppendArguments(ControllerNoteTarget Note, string? Title = null, string? Text = null, int? TextFromStep = null);
+
+/// <summary>A day as yyyy-MM-dd (the owner's local calendar).</summary>
+public sealed record DateArguments(string Date);
+
+public sealed record CalendarEventArguments(string Date, string Text);
+
+public sealed record CalendarRangeArguments(string From, string To);
+
+public sealed record TextArguments(string Text);
+
+/// <summary>translation.translate: the text, and the language to translate it into (a code such as he or en; null: the Translation tool's own route).</summary>
+public sealed record TranslateArguments(string Text, string? Language = null);
+
+/// <summary>conversation.copy: which messages of the Controller conversation go to the clipboard, as FloatingTools shows them.</summary>
+public sealed record ConversationArguments(ControllerConversationScope Scope);
+
+/// <summary>conversation.to_note: the messages, into a new note (<see cref="Note"/> null) or at the end of the note named.</summary>
+public sealed record ConversationNoteArguments(ControllerConversationScope Scope, ControllerNoteTarget? Note = null, string? Title = null);
+
 /// <summary>A request after strict parsing: a known operation and its typed arguments.</summary>
 public sealed record ParsedControllerRequest(string RequestId, string Operation, object Arguments);
+
+/// <summary>A batch after strict parsing: each step parsed exactly as a request of its own would be.</summary>
+public sealed record ParsedBatch(IReadOnlyList<ParsedControllerRequest> Steps, BatchExpectation? Expected);
 
 // ---------------------------------------------------------------------- response
 
@@ -225,7 +382,21 @@ public sealed record ControllerResponse(
     ControllerState? Before,
     ControllerState? State,
     ControllerInverse? Inverse,
-    ControllerHello? Hello);
+    ControllerHello? Hello,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ControllerStepResult>? Steps = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Data = null);
+
+/// <summary>
+/// One step of a batch.run that ran. Steps after the first one that did not succeed are not run
+/// and not listed, so the list says exactly how far the batch got.
+/// </summary>
+public sealed record ControllerStepResult(
+    string Operation,
+    ControllerStatus Status,
+    string? Code,
+    bool Changed,
+    ControllerPersistence Persistence,
+    ControllerInverse? Inverse);
 
 public sealed record ControllerInverse(string Operation, JsonElement Arguments);
 
@@ -253,6 +424,64 @@ public sealed record ControllerState(
     int ZoomMinimum,
     int ZoomMaximum,
     ControllerLanguage ApplicationLanguage,
-    IReadOnlyList<ControllerHistoryCount> History);
+    IReadOnlyList<ControllerHistoryCount> History,
+    ControllerPage? Page = null);
 
 public sealed record ControllerHistoryCount(ControllerHistoryContext Context, int Undo, int Redo);
+
+// ---------------------------------------------------------------------- version 3 data
+
+/// <summary>capabilities.read: every operation with its category and the owner's current policy for it.</summary>
+public sealed record ControllerCapabilitiesData(
+    IReadOnlyList<ControllerCategoryState> Categories,
+    IReadOnlyList<ControllerCapability> Operations);
+
+/// <summary>
+/// A permission category as the owner set it. <see cref="NeedsInstruction"/>: such operations run
+/// only while the owner's own instruction from FloatingTools' Controller tool is being carried out.
+/// </summary>
+public sealed record ControllerCategoryState(ControllerPermissionCategory Category, ControllerPermissionPolicy Policy, bool NeedsInstruction);
+
+public sealed record ControllerCapability(string Operation, ControllerPermissionCategory? Category, ControllerPermissionPolicy Policy);
+
+/// <summary>settings.read languages: the configured languages, never anything typed or translated.</summary>
+public sealed record ControllerLanguagesData(
+    ControllerLanguage ApplicationLanguage,
+    string MyLanguage,
+    string SecondLanguage,
+    string? TranslationTarget,
+    bool TranslateCapturedText,
+    bool TranslateWordsOnHover);
+
+/// <summary>settings.read shortcuts: each shortcut with the keys it has now (customized or default).</summary>
+public sealed record ControllerShortcutData(
+    string Id,
+    string Group,
+    string Scope,
+    string Name,
+    string Keys,
+    bool Customized,
+    bool Disabled,
+    bool Customizable);
+
+/// <summary>settings.read ai_models: provider and model names per purpose, and whether a key is configured. Never a key.</summary>
+public sealed record ControllerAiData(IReadOnlyList<ControllerAiRouteData> Routes, IReadOnlyList<ControllerAiProviderData> Providers);
+
+public sealed record ControllerAiRouteData(string Purpose, string Provider, string Model, bool Ready);
+
+public sealed record ControllerAiProviderData(string Provider, string Name, bool HasKey);
+
+/// <summary>notes.read (content disclosure): the note's plain text, bounded.</summary>
+public sealed record ControllerNoteData(string Title, string Text, bool Truncated);
+
+/// <summary>calendar.read (content disclosure): the events in a range, bounded.</summary>
+public sealed record ControllerCalendarData(IReadOnlyList<ControllerEventData> Events, bool Truncated);
+
+public sealed record ControllerEventData(string Date, string Text);
+
+/// <summary>
+/// Messages of the Controller conversation, taken from the conversation FloatingTools shows (never
+/// from the model): plain text for the clipboard and Markdown for Notes, oldest first, each with
+/// its speaker. Built once, before an approval, so what is approved is what is used.
+/// </summary>
+public sealed record ControllerTranscript(int Messages, string PlainText, string Markdown);

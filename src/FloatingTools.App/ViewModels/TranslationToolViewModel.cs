@@ -377,6 +377,25 @@ public partial class TranslationToolViewModel : ObservableObject
                 cancellationToken: cancellationToken));
     }
 
+    /// <summary>
+    /// The composer's text translated for the Controller (after the owner approved sending it):
+    /// one provider request through the same pipeline as Send, into <paramref name="targetLanguage"/>
+    /// when given (else the usual route). Unlike a repeated capture, it is never skipped as a
+    /// duplicate. Returns why it could not be sent, or null once the request ran.
+    /// </summary>
+    public async Task<string?> TranslateComposerAsync(string? targetLanguage)
+    {
+        var sourceText = InputText;
+        var origin = _composerOrigin;
+        if (TranslationOperations.Validate(sourceText, origin) is { } refusal) return refusal;
+        await ExecuteTranslationAsync(
+            sourceText,
+            clearComposerOnSuccess: true,
+            "controller_pipeline",
+            cancellationToken => Translation.TranslateTextAsync(sourceText, origin, targetLanguage, cancellationToken));
+        return null;
+    }
+
     private bool IsRepeatOfLatestEntry(string sourceText) =>
         Items.Count > 0
         && Items[^1] is { } latest

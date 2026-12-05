@@ -309,6 +309,36 @@ public sealed class CalendarEventsStageOneTests
         Assert.Equal("↓", contextual.SortGlyph);
     }
 
+    [Fact]
+    public async Task AddEvent_FromTheController_ShowsTheDay_AndUndoRemovesIt_RedoRestoresIt()
+    {
+        var vm = await CreateAsync();
+        var history = new FloatingTools.App.Services.History.ApplicationHistory();
+        vm.History = history;
+        var day = Today.AddDays(3);
+
+        var added = await vm.AddEventAsync(day, "  Dentist 10:00 ");
+
+        Assert.True(added.Succeeded);
+        Assert.Equal((added.Value, day, "Dentist 10:00"), Assert.Single(vm.EventEntries));
+        Assert.Equal(day, vm.SelectedDate);
+        Assert.True((await history.UndoAsync(FloatingTools.App.Services.History.HistoryContext.Calendar)).Succeeded);
+        Assert.Empty(vm.EventEntries);
+        Assert.True((await history.RedoAsync(FloatingTools.App.Services.History.HistoryContext.Calendar)).Succeeded);
+        Assert.Equal(added.Value, Assert.Single(vm.EventEntries).Id);
+    }
+
+    [Fact]
+    public async Task AddEvent_ToAFullDay_OrWithoutText_AddsNothing()
+    {
+        var day = Today.AddDays(1);
+        var vm = await CreateAsync(Enumerable.Range(0, 5).Select(index => Entry(day, "e" + index)).ToArray());
+
+        Assert.Equal("day_full", (await vm.AddEventAsync(day, "sixth")).FailureCode);
+        Assert.Equal("empty_text", (await vm.AddEventAsync(Today, "   ")).FailureCode);
+        Assert.Equal(5, vm.EventEntries.Count);
+    }
+
     private static async Task<CalendarToolViewModel> CreateAsync(
         IReadOnlyList<CalendarEntry>? entries = null,
         CalendarLanguageMode language = CalendarLanguageMode.English)

@@ -19,7 +19,7 @@ public enum ShortcutScope
     TextEditor
 }
 
-public enum ShortcutGroup { Global, Navigation, Panel, History, Lists, Notes, QuickChat, Translation, Reader, Text }
+public enum ShortcutGroup { Global, Navigation, Panel, History, Lists, Controller, Notes, QuickChat, Translation, Reader, Text }
 
 /// <summary>One shortcut: what it does, where, and its default keys.</summary>
 /// <param name="GestureText">For gestures that are not keys (Ctrl+Click), the text shown instead.</param>
@@ -147,6 +147,10 @@ public static class ShortcutCatalog
             new("notes.delete-block", ShortcutGroup.Notes, ShortcutScope.Tool,
                 "Delete the selected image, formula or document", "מחיקת התמונה, הנוסחה או המסמך הנבחרים", [G(Key.Delete)], false),
 
+            new("controller.send", ShortcutGroup.Controller, ShortcutScope.Tool, "Send the instruction to AI Menu", "שליחת ההוראה ל־AI Menu", [G(Key.Return)], false),
+            new("controller.new-line", ShortcutGroup.Controller, ShortcutScope.TextEditor,
+                "New line in the instruction", "שורה חדשה בהוראה", [G(Key.Return, Shift)], false),
+
             new("chat.send", ShortcutGroup.QuickChat, ShortcutScope.Tool, "Send", "שליחה", [G(Key.Return)], false),
             new("chat.new-line", ShortcutGroup.QuickChat, ShortcutScope.TextEditor,
                 "New line in the message", "שורה חדשה בהודעה", [G(Key.Return, Shift)], false),
@@ -180,6 +184,7 @@ public static class ShortcutCatalog
         ShortcutGroup.Panel => hebrew ? "חלונית" : "Panel",
         ShortcutGroup.History => hebrew ? "ביטול וביצוע מחדש" : "Undo and redo",
         ShortcutGroup.Lists => hebrew ? "רשימות (פתקים, שיחות, היסטוריית תרגום)" : "Lists (notes, chats, translation history)",
+        ShortcutGroup.Controller => hebrew ? "בקר (Controller)" : "Controller",
         ShortcutGroup.Notes => hebrew ? "פתקים" : "Notes",
         ShortcutGroup.QuickChat => hebrew ? "צ'אט מהיר" : "Quick Chat",
         ShortcutGroup.Translation => hebrew ? "תרגום" : "Translation",

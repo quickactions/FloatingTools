@@ -31,23 +31,22 @@ public sealed class NavigationSettingsRuntimeTests
             var (view, window, toolbar, history, _) = Create();
             try
             {
-                Assert.Equal(["Translation", "Notes", "Quick Chat", "Calendar"], RowNames(view));
-                Assert.DoesNotContain("Controller", RowNames(view));
+                Assert.Equal(["Controller", "Translation", "Notes", "Quick Chat", "Calendar"], RowNames(view));
                 var firstUp = Buttons(view, "Move up").First();
                 Assert.False(firstUp.IsEnabled);                               // the first tool cannot go up
                 var reset = Buttons(view, "Reset the tool order to the default").Single();
                 Assert.False(reset.IsEnabled);
 
-                Invoke(Buttons(view, "Move down").First());                    // Translation ↓
-                Assert.Equal(["Notes", "Translation", "Quick Chat", "Calendar"], RowNames(view));
-                Assert.Equal([ToolId.Notes, ToolId.Translation, ToolId.QuickChat, ToolId.Calendar], toolbar.OrderedTools);
+                Invoke(Buttons(view, "Move down").First());                    // Controller ↓
+                Assert.Equal(["Translation", "Controller", "Notes", "Quick Chat", "Calendar"], RowNames(view));
+                Assert.Equal([ToolId.Translation, ToolId.Controller, ToolId.Notes, ToolId.QuickChat, ToolId.Calendar], toolbar.OrderedTools);
                 Assert.True(reset.IsEnabled);
                 Assert.Equal(PanelState.Closed, toolbar.PanelState);          // reordering activates nothing
 
                 Invoke(reset);
                 Assert.Equal(ToolOrder.Default, toolbar.OrderedTools);
                 Assert.True(history.UndoAsync(HistoryContext.ToolOrder).GetAwaiter().GetResult().Succeeded);
-                Assert.Equal(ToolId.Notes, toolbar.OrderedTools[0]);
+                Assert.Equal(ToolId.Translation, toolbar.OrderedTools[0]);
             }
             finally { window.Close(); }
         });
@@ -64,7 +63,7 @@ public sealed class NavigationSettingsRuntimeTests
                 var rowHeight = first.ActualHeight;
                 Assert.Equal(0, view.DropTarget(new Point(10, 2)).Index);
                 Assert.Equal(1, view.DropTarget(new Point(10, rowHeight * 0.75)).Index);
-                Assert.Equal(4, view.DropTarget(new Point(10, list.ActualHeight + 20)).Index);
+                Assert.Equal(5, view.DropTarget(new Point(10, list.ActualHeight + 20)).Index);
             }
             finally { window.Close(); }
         });

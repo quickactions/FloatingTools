@@ -24,7 +24,9 @@
 
   <ItemGroup>
     <None Update="Services\Pdf\RenderPdf.ps1" CopyToOutputDirectory="PreserveNewest" />
-    <None Update="Services\Controller\Fixtures\controller-protocol-v1.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Services\Controller\Fixtures\controller-protocol-v3.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- AI Menu's assistant contract: a byte-for-byte copy of AI Menu's tests/AiMenu.Tests/Core/Fixtures/aimenu-assistant-protocol-v1.json. -->
+    <None Update="Services\Controller\Fixtures\aimenu-assistant-protocol-v1.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

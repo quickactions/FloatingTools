@@ -8,8 +8,8 @@ Moving between tools, ordering them, keyboard shortcuts (one registry, customiza
   - The panel keeps its position, size (Standard or Large) and dock (side or top). Only the content changes, with no close-and-open animation.
   - The arrows show only while a tool is open (not on the Settings page). Their tooltips name the tool they open and the current keys.
 - **Return to the last tool** (Alt+Q) goes back to the tool used before the current one, and pressing it again returns. With a closed panel it opens the current tool.
-- **Ctrl+1 … Ctrl+4** open the tool at that position in the order. With the default order these are the same tools as before: Translation, Notes, Quick Chat, Calendar.
-- The toolbar's tool menu is unchanged.
+- **Ctrl+1 … Ctrl+5** open the tool at that position in the order. In the default order these are Controller, Translation, Notes, Quick Chat and Calendar. An order saved before the Controller existed keeps its four tools in place with the Controller first, so Ctrl+1 opens the Controller and the other tools move one key up.
+- The toolbar's tool menu shows the five tools in two rows (four columns), and the expanded toolbar strip has five tiles.
 
 The toolbar view model (`FloatingToolbarViewModel`: `NextToolCommand`, `PreviousToolCommand`, `ReturnToPreviousToolCommand`, `SelectToolAtCommand`) owns navigation. The header arrows, the shortcuts and `NavigationOperations` all use these same commands.
 
@@ -19,17 +19,17 @@ The toolbar view model (`FloatingToolbarViewModel`: `NextToolCommand`, `Previous
 
 - **Drag** a row to a new place. A line shows where it will land.
 - **Keyboard:** click a row or Tab to it, then press Alt+Up / Alt+Down; Up / Down move between rows. The ↑ ↓ buttons do the same.
-- **Reset** restores the default order: Translation, Notes, Quick Chat, Calendar.
+- **Reset** restores the default order: Controller, Translation, Notes, Quick Chat, Calendar.
 - **Undo:** each change is one action, so Ctrl+Z on the Settings page undoes it and Ctrl+Y redoes it (see [item-history.md](item-history.md)).
 - Reordering never opens or activates a tool.
 
 The order is saved as `ToolOrder` in the settings file.
 
-- It is the single source of truth: the toolbar, the arrows and Ctrl+1…4 all read it.
+- It is the single source of truth: the toolbar, the arrows and Ctrl+1…5 all read it.
 - A saved order is normalized when loaded:
   - Unknown names are ignored and duplicates are dropped.
   - A tool missing from it (for example one added in a later version) is placed after the tool that comes before it in the default order. The user's order for the other tools is kept.
-- Controller is not part of the order yet. AI Menu can move tools through `order.move` and `order.reset`, recorded in the same tool-order history as a change in Settings ([controller.md](controller.md)).
+- The Controller is part of the order like any other tool. An order saved by an earlier version (four tools) gets the Controller first, because no tool comes before it in the default order. AI Menu can move tools through `order.move` and `order.reset`, recorded in the same tool-order history as a change in Settings ([controller.md](controller.md)).
 
 ## Keyboard shortcuts
 
@@ -38,7 +38,7 @@ All shortcuts are listed in one registry (`Services/Shortcuts/ShortcutCatalog.cs
 | Scope | Shortcuts | Can be changed |
 |---|---|---|
 | Anywhere in Windows (global) | Show or hide (Ctrl+Alt+H), capture and translate (Ctrl+Alt+T), capture text (Ctrl+Alt+C) | Yes |
-| In FloatingTools | Next / previous tool (Alt+PageDown / Alt+PageUp), return to the last tool (Alt+Q), tool 1–4 (Ctrl+1…4), shortcut guide (F1) | Yes |
+| In FloatingTools | Next / previous tool (Alt+PageDown / Alt+PageUp), return to the last tool (Alt+Q), tool 1–5 (Ctrl+1…5), shortcut guide (F1) | Yes |
 | In FloatingTools | Zoom (Ctrl+Plus / Ctrl+Minus / Ctrl+0), close a menu then the panel (Esc), Undo (Ctrl+Z), Redo (Ctrl+Y, Ctrl+Shift+Z) | No |
 | In a tool | Search (Ctrl+F), lists (Ctrl+A, Ctrl+Click, Shift+Click, Delete, Esc), Notes, Quick Chat, Translation and PDF reader keys | No |
 | In a text box | Typing, select all, copy and paste, Notes formatting (Ctrl+B, Ctrl+I, Ctrl+K, Alt+F10) | No |
@@ -49,7 +49,7 @@ All shortcuts are listed in one registry (`Services/Shortcuts/ShortcutCatalog.cs
 - **Alt+PageDown / Alt+PageUp** for next and previous. Nothing else in the app used them, they are not typing keys, and Windows does not reserve them.
 - **Alt+Q** for the last tool. It was unused and is easy to reach with one hand.
 - **F1** opens the guide. It was unused, and F1 is the expected key for help.
-- **Alt+1…9 were not added.** Ctrl+1…4 is already established for the same job, and a second set would only add conflicts with menu access keys.
+- **Alt+1…9 were not added.** Ctrl+1…4 (Ctrl+1…5 since the Controller became a tool) is already established for the same job, and a second set would only add conflicts with menu access keys.
 - **Ctrl+Z / Ctrl+Y** are not customizable: text editing in every input uses them, and the item history follows the same keys.
 
 ### Customizing

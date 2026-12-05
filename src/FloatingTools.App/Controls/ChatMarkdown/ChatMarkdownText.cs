@@ -1,4 +1,12 @@
+using System.Globalization;
 using System.Text;
+using Markdig;
+using Markdig.Extensions.Mathematics;
+using Markdig.Syntax;
+using Markdig.Syntax.Inlines;
+using MarkdownTable = Markdig.Extensions.Tables.Table;
+using MarkdownTableCell = Markdig.Extensions.Tables.TableCell;
+using MarkdownTableRow = Markdig.Extensions.Tables.TableRow;
 
 namespace FloatingTools.App.Controls.ChatMarkdown;
 
@@ -116,5 +124,98 @@ public static class ChatMarkdownText
         }
 
         return result.ToString();
+    }
+
+    private static readonly MarkdownPipeline PlainPipeline = new MarkdownPipelineBuilder()
+        .UsePipeTables()
+        .UseTaskLists()
+        .UseMathematics()
+        .UseAutoLinks()
+        .UseEmphasisExtras()
+        .DisableHtml()
+        .Build();
+
+    /// <summary>
+    /// An answer's Markdown as the text a reader sees: emphasis and code markers dropped, headings
+    /// and paragraphs as lines, list items with "•" or their number, table cells separated by tabs,
+    /// math as its <c>$…$</c> source and a link as its text (with the address when it differs).
+    /// For copying and previews; nothing is lost but the markers.
+    /// </summary>
+    public static string ToPlainText(string? markdown)
+    {
+        if (string.IsNullOrWhiteSpace(markdown)) return string.Empty;
+        var document = Markdown.Parse(NormalizeMathDelimiters(markdown.Replace("\r\n", "\n", StringComparison.Ordinal)), PlainPipeline);
+        var lines = new List<string>();
+        foreach (var block in document) AppendBlock(block, lines);
+        return string.Join("\n", lines).Trim();
+    }
+
+    private static void AppendBlock(Block block, List<string> lines)
+    {
+        switch (block)
+        {
+            case ListBlock list:
+            {
+                var number = list.IsOrdered && int.TryParse(list.OrderedStart, NumberStyles.Integer, CultureInfo.InvariantCulture, out var start) ? start : 1;
+                foreach (var item in list.OfType<ListItemBlock>())
+                {
+                    var marker = list.IsOrdered ? $"{number++}. " : "• ";
+                    var inner = new List<string>();
+                    foreach (var child in item) AppendBlock(child, inner);
+                    for (var index = 0; index < inner.Count; index++)
+                        lines.Add((index == 0 ? marker : new string(' ', marker.Length)) + inner[index]);
+                }
+
+                break;
+            }
+            case MarkdownTable table:
+                foreach (var row in table.OfType<MarkdownTableRow>())
+                    lines.Add(string.Join("\t", row.OfType<MarkdownTableCell>().Select(cell =>
+                        string.Join(" ", cell.OfType<LeafBlock>().Select(leaf => leaf.Inline is { } inline ? InlineText(inline) : string.Empty)))));
+                break;
+            case MathBlock math:
+                lines.Add("$$" + string.Join("\n", math.Lines.Lines.Take(math.Lines.Count).Select(line => line.ToString())).Trim() + "$$");
+                break;
+            case CodeBlock code:
+                lines.AddRange(code.Lines.Lines.Take(code.Lines.Count).Select(line => line.ToString()));
+                break;
+            case ThematicBreakBlock:
+                break;
+            case LeafBlock { Inline: { } inline }:
+                lines.AddRange(InlineText(inline).Split('\n'));
+                break;
+            case ContainerBlock container:
+                foreach (var child in container) AppendBlock(child, lines);
+                break;
+        }
+    }
+
+    private static string InlineText(ContainerInline container)
+    {
+        var builder = new StringBuilder();
+        foreach (var inline in container)
+        {
+            switch (inline)
+            {
+                case LiteralInline literal: builder.Append(literal.Content.ToString()); break;
+                case CodeInline code: builder.Append(code.Content); break;
+                case MathInline math: builder.Append('$').Append(math.Content.ToString()).Append('$'); break;
+                case AutolinkInline autolink: builder.Append(autolink.Url); break;
+                case HtmlEntityInline entity: builder.Append(entity.Transcoded.ToString()); break;
+                case LineBreakInline: builder.Append('\n'); break;
+                case LinkInline { IsImage: true } image: builder.Append(InlineText(image)); break;
+                case LinkInline link:
+                {
+                    var text = InlineText(link);
+                    builder.Append(text);
+                    if (!string.IsNullOrWhiteSpace(link.Url) && !string.Equals(link.Url, text, StringComparison.Ordinal))
+                        builder.Append(" (").Append(link.Url).Append(')');
+                    break;
+                }
+                case ContainerInline other: builder.Append(InlineText(other)); break;
+            }
+        }
+
+        return builder.ToString();
     }
 }

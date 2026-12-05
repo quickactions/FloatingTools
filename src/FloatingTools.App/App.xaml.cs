@@ -270,13 +270,33 @@ public partial class App : Application
             placementService,
             settingsService,
             settings);
+        // The Controller tool (docs/controller-assistant.md): a client of AI Menu's assistant. Nothing
+        // is contacted until the tool is first shown. "Turn on" is the owner's click on this button.
+        ControllerSettingsViewModel? controllerSettingsForTool = null;
+        // The owner's running instruction and the approvals shown for it (docs/controller-permissions.md).
+        var controllerInstruction = new ControllerInstructionScope();
+        var controllerApprovals = new ControllerApprovals();
+        var controllerToolViewModel = new ControllerToolViewModel(
+            AiMenuAssistantPipeClient.ForCurrentUser(controllerInstruction),
+            () => settings.Controller.Enabled,
+            () => { if (controllerSettingsForTool is not null) controllerSettingsForTool.IsEnabled = true; })
+        {
+            UiLanguage = applicationLanguageResolver.Resolve(settings.ApplicationLanguage),
+            Instruction = controllerInstruction,
+            Approvals = controllerApprovals,
+            Clipboard = new WindowsClipboardService(),
+            Handoff = toolHandoff
+        };
+        translationToolViewModel.Settings.ApplicationLanguageChanged += mode =>
+            controllerToolViewModel.UiLanguage = applicationLanguageResolver.Resolve(mode);
         var panelWindow = new PanelWindow(
             viewModel,
             translationToolViewModel,
             notesToolViewModel,
             quickChatViewModel,
             calendarToolViewModel,
-            translationToolViewModel.Settings);
+            translationToolViewModel.Settings,
+            controllerToolViewModel);
         var coordinator = new WindowCoordinator(
             toolbarWindow,
             panelWindow,
@@ -360,18 +380,67 @@ public partial class App : Application
         };
 
         // AI Menu control (docs/controller.md): the endpoint exists only while the user has it on.
+        var controllerPermissions = new ControllerPermissions(settings.Controller, coordinator.RequestSettingsSave,
+            ControllerPermissions.StageAllowsContentDisclosure());
         var controllerDispatcher = new ControllerDispatcher(
             Operations,
             () => translationToolViewModel.Settings.SelectedApplicationLanguage,
             () => settings.Controller.Enabled,
-            typeof(App).Assembly.GetName().Version?.ToString() ?? "0");
+            typeof(App).Assembly.GetName().Version?.ToString() ?? "0")
+        {
+            // The tools' own operations, the owner's permissions and the approvals of the Controller tool.
+            Workspace = new ApplicationControllerWorkspace(
+                viewModel,
+                Operations.Navigation!,
+                windowOperations,
+                notesToolViewModel,
+                calendarToolViewModel,
+                quickChatViewModel,
+                Operations.QuickChat!,
+                translationToolViewModel,
+                toolHandoff,
+                shortcutRegistry,
+                Operations.Ai!,
+                languagePreferences,
+                () => translationToolViewModel.Settings.SelectedApplicationLanguage switch
+                {
+                    ApplicationLanguageMode.English => ControllerLanguage.English,
+                    ApplicationLanguageMode.Hebrew => ControllerLanguage.Hebrew,
+                    _ => ControllerLanguage.System
+                },
+                panelWindow.ShowSettingsSection,
+                panelWindow.ShowShortcutGuide,
+                () => panelWindow.IsShortcutGuideOpen,
+                controllerToolViewModel.Transcript,
+                new WindowsClipboardService()),
+            Permissions = controllerPermissions,
+            Approvals = controllerApprovals,
+            Instruction = controllerInstruction
+        };
         var controllerPipeName = ControllerProtocol.PipeName(AppDataLocation.InstanceHash(AppDataLocation.IsolationScope));
         var uiDispatcher = Dispatcher;
         _controllerHost = new ControllerHost(() => new ControllerPipeServer(
             controllerPipeName,
-            request => uiDispatcher.InvokeAsync(() => controllerDispatcher.ExecuteAsync(request)).Task.Unwrap()));
-        var controllerSettings = new ControllerSettingsViewModel(settings, settingsService, _controllerHost);
+            (request, peer) => uiDispatcher.InvokeAsync(() => controllerDispatcher.ExecuteAsync(request, peer)).Task.Unwrap()));
+        var controllerSettings = new ControllerSettingsViewModel(settings, settingsService, _controllerHost) { Permissions = controllerPermissions };
         controllerDispatcher.Activity += controllerSettings.Record;
+        controllerDispatcher.Activity += controllerToolViewModel.OnActivity;
+        controllerSettingsForTool = controllerSettings;
+        // An approval is answered in the Controller tool: show it while the question is open, then put
+        // the owner's view back (only if they did not move on) before anything of the request runs.
+        controllerApprovals.Reveal = async () =>
+        {
+            var panelShown = viewModel.PanelState == PanelState.ActiveTool && windowOperations.IsPanelShown;
+            if (panelShown && viewModel.ActiveTool == ToolId.Controller) return null;
+            var before = viewModel.ActiveTool;
+            if (!(await Operations.Navigation!.ActivateAsync(ToolId.Controller)).Succeeded) return null;
+            return async () =>
+            {
+                if (viewModel.ActiveTool != ToolId.Controller || viewModel.PanelState != PanelState.ActiveTool) return;
+                if (panelShown) await Operations.Navigation!.ActivateAsync(before);
+                else await windowOperations.ClosePanelAsync();
+            };
+        };
         translationToolViewModel.Settings.Controller = controllerSettings;
         var controllerHost = _controllerHost;
         coordinator.StopExternalControl = () => controllerHost.ApplyAsync(false);

@@ -233,10 +233,12 @@ public sealed class ShortcutRegistryTests
         Assert.Equal(ToolId.Notes, toolbar.ActiveTool);
         Assert.True(router.Execute(ShortcutIds.ReturnToPreviousTool));
         Assert.Equal(ToolId.Translation, toolbar.ActiveTool);
-        Assert.True(router.Execute(ShortcutIds.ToolAtPrefix + "4"));
+        Assert.True(router.Execute(ShortcutIds.ToolAtPrefix + "5"));
         Assert.Equal(ToolId.Calendar, toolbar.ActiveTool);
         Assert.True(router.Execute(ShortcutIds.PreviousTool));
         Assert.Equal(ToolId.QuickChat, toolbar.ActiveTool);
+        Assert.True(router.Execute(ShortcutIds.ToolAtPrefix + "1"));
+        Assert.Equal(ToolId.Controller, toolbar.ActiveTool);
         Assert.True(router.Execute(ShortcutIds.ShortcutGuide));
         Assert.Equal(1, guideShown);
         Assert.False(router.Execute(ShortcutIds.Undo));

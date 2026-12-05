@@ -10,11 +10,12 @@ namespace FloatingTools.App.Services.Navigation;
 public static class ToolOrder
 {
     /// <summary>
-    /// The default order. The long-term order begins with Controller (a planned tool that does
-    /// not exist in this build); it will be inserted at the front when it exists.
+    /// The default order, beginning with Controller. A saved order from a build without
+    /// Controller gets it inserted at the front (it has no predecessor in this list) and keeps the
+    /// user's order of the other tools.
     /// </summary>
     public static IReadOnlyList<ToolId> Default { get; } =
-        [ToolId.Translation, ToolId.Notes, ToolId.QuickChat, ToolId.Calendar];
+        [ToolId.Controller, ToolId.Translation, ToolId.Notes, ToolId.QuickChat, ToolId.Calendar];
 
     public static IReadOnlyList<ToolId> All => Default;
 
@@ -115,6 +116,7 @@ public static class ToolOrder
         ToolId.Notes => "Notes",
         ToolId.QuickChat => "Quick Chat",
         ToolId.Calendar => "Calendar",
+        ToolId.Controller => "Controller",
         _ => tool.ToString()
     };
 

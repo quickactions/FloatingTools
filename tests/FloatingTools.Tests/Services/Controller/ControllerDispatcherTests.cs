@@ -15,7 +15,7 @@ namespace FloatingTools.Tests.Services.Controller;
 /// changes, refusals (off, hidden, busy, redo of a deletion), guarded inverses that never undo a
 /// later manual change, and truthful persistence.
 /// </summary>
-public sealed class ControllerDispatcherTests
+public sealed partial class ControllerDispatcherTests
 {
     [Fact]
     public async Task Disabled_RefusesEverything_IncludingReads()
@@ -42,7 +42,7 @@ public sealed class ControllerDispatcherTests
 
         Assert.Equal(ControllerStatus.Succeeded, hello.Status);
         Assert.Equal("FloatingTools", hello.Hello!.App);
-        Assert.Equal([1], hello.Hello.ProtocolVersions);
+        Assert.Equal([3], hello.Hello.ProtocolVersions);
         Assert.Equal(ControllerOperations.All, hello.Hello.Operations);
         Assert.Equal(ControllerTool.Translation, hello.State!.ActiveTool);
         Assert.Null(hello.Before);
@@ -69,7 +69,7 @@ public sealed class ControllerDispatcherTests
         Assert.True(state.PanelVisible);
         Assert.True(state.AppVisible);
         Assert.Null(state.Busy);
-        Assert.Equal([ControllerTool.Calendar, ControllerTool.Translation, ControllerTool.Notes, ControllerTool.QuickChat], state.ToolOrder);
+        Assert.Equal([ControllerTool.Calendar, ControllerTool.Controller, ControllerTool.Translation, ControllerTool.Notes, ControllerTool.QuickChat], state.ToolOrder);
         Assert.False(state.DefaultToolOrder);
         Assert.Equal(ControllerDockSide.Top, state.DockSide);
         Assert.Equal(ControllerAppearance.Dark, state.Appearance);
@@ -340,7 +340,7 @@ public sealed class ControllerDispatcherTests
 
         var move = await world.Run(ControllerOperations.OrderMove, new MoveToolArguments(ControllerTool.Notes, 1));
         Assert.True(move.Changed);
-        Assert.Equal([ToolId.Notes, ToolId.Translation, ToolId.QuickChat, ToolId.Calendar], world.Toolbar.OrderedTools);
+        Assert.Equal([ToolId.Notes, ToolId.Controller, ToolId.Translation, ToolId.QuickChat, ToolId.Calendar], world.Toolbar.OrderedTools);
         Assert.Equal(ControllerPersistence.Saved, move.Persistence);
         Assert.Equal(1, world.History.UndoCount(HistoryContext.ToolOrder)); // the same history as Settings and Ctrl+Z
         var inverse = Arguments<HistoryArguments>(move.Inverse!);
@@ -483,6 +483,108 @@ public sealed class ControllerDispatcherTests
         Assert.InRange(bytes.Length, 1, ControllerProtocol.MaximumResponseBytes);
     }
 
+    // ------------------------------------------------------------------ batches (protocol v2)
+
+    private static ParsedBatch Batch(BatchExpectation? expected, params (string Operation, object Arguments)[] steps) =>
+        new(steps.Select((step, index) => new ParsedControllerRequest($"test-1.{index + 1}", step.Operation, step.Arguments)).ToArray(), expected);
+
+    private static ParsedBatch Undo(ControllerResponse response) =>
+        new(response.Steps!.Reverse().Select((step, index) => new ParsedControllerRequest($"undo.{index + 1}", step.Inverse!.Operation,
+            step.Inverse.Arguments.Deserialize(ControllerOperations.Arguments[step.Inverse.Operation], ControllerProtocol.Json)!)).ToArray(), null);
+
+    [Fact]
+    public async Task Batch_RunsEveryStepInOrder_WithItsOwnResultAndInverse()
+    {
+        var world = new World();
+
+        var response = await world.Run(ControllerOperations.BatchRun, Batch(null,
+            (ControllerOperations.Activate, new ActivateArguments(ControllerTool.Controller)),
+            (ControllerOperations.Dock, new DockArguments(ControllerDockSide.Top))));
+
+        Assert.Equal(ControllerStatus.Succeeded, response.Status);
+        Assert.True(response.Changed);
+        Assert.Equal([ControllerOperations.Activate, ControllerOperations.Dock], response.Steps!.Select(step => step.Operation));
+        Assert.All(response.Steps!, step => Assert.Equal(ControllerStatus.Succeeded, step.Status));
+        Assert.All(response.Steps!, step => Assert.NotNull(step.Inverse));
+        Assert.Equal(ToolId.Controller, world.Toolbar.ActiveTool);
+        Assert.Equal(DockSide.Top, world.Window.Side);
+        Assert.Equal(ControllerTool.Controller, response.State!.ActiveTool);
+        // Each step is reported as its own activity (the Settings status and the Controller tool see them).
+        Assert.Equal([ControllerOperations.Activate, ControllerOperations.Dock], world.Activity.Select(activity => activity.Operation));
+    }
+
+    [Fact]
+    public async Task Batch_WhoseExpectationNoLongerHolds_RunsNothing()
+    {
+        var world = new World();
+        world.Order.Move(ToolId.Calendar, 0); // a manual change after AI Menu read the state
+
+        var response = await world.Run(ControllerOperations.BatchRun, Batch(
+            new BatchExpectation(ToolOrder: [ControllerTool.Controller, ControllerTool.Translation, ControllerTool.Notes, ControllerTool.QuickChat, ControllerTool.Calendar]),
+            (ControllerOperations.OrderMove, new MoveToolArguments(ControllerTool.Notes, 1)),
+            (ControllerOperations.Dock, new DockArguments(ControllerDockSide.Top))));
+
+        Assert.Equal(ControllerStatus.Conflict, response.Status);
+        Assert.Equal("state_changed", response.Code);
+        Assert.Empty(response.Steps!);
+        Assert.False(response.Changed);
+        Assert.Equal(ToolId.Calendar, world.Toolbar.OrderedTools[0]);
+        Assert.Equal(DockSide.Left, world.Window.Side);
+        Assert.Empty(world.Activity);
+    }
+
+    [Fact]
+    public async Task Batch_StopsAtTheFirstStepThatDoesNotSucceed_AndKeepsWhatWasDone()
+    {
+        var world = new World();
+
+        var response = await world.Run(ControllerOperations.BatchRun, Batch(null,
+            (ControllerOperations.Dock, new DockArguments(ControllerDockSide.Top)),
+            (ControllerOperations.Activate, new ActivateArguments(ControllerTool.Notes, ExpectedTool: ControllerTool.Calendar)),
+            (ControllerOperations.AppearanceSet, new AppearanceArguments(ControllerAppearance.Dark))));
+
+        Assert.Equal(ControllerStatus.Conflict, response.Status);
+        Assert.True(response.Changed); // the dock happened and is reported, never rolled back here
+        Assert.Equal(2, response.Steps!.Count);
+        Assert.Equal(ControllerStatus.Succeeded, response.Steps[0].Status);
+        Assert.NotNull(response.Steps[0].Inverse);
+        Assert.Equal(ControllerStatus.Conflict, response.Steps[1].Status);
+        Assert.Null(response.Steps[1].Inverse);
+        Assert.Equal(DockSide.Top, world.Window.Side);
+        Assert.Equal(AppAppearanceMode.System, world.Settings.SelectedAppearance); // step 3 never ran
+    }
+
+    [Fact]
+    public async Task Batch_OfTheInverses_NewestFirst_PutsEverythingBack()
+    {
+        var world = new World();
+        var applied = await world.Run(ControllerOperations.BatchRun, Batch(null,
+            (ControllerOperations.Activate, new ActivateArguments(ControllerTool.QuickChat)),
+            (ControllerOperations.OrderMove, new MoveToolArguments(ControllerTool.Calendar, 1)),
+            (ControllerOperations.AppearanceSet, new AppearanceArguments(ControllerAppearance.Dark))));
+        Assert.Equal(ControllerStatus.Succeeded, applied.Status);
+
+        var undone = await world.Run(ControllerOperations.BatchRun, Undo(applied));
+
+        Assert.Equal(ControllerStatus.Succeeded, undone.Status);
+        Assert.Equal(3, undone.Steps!.Count);
+        Assert.Equal(ToolOrder.Default, world.Toolbar.OrderedTools);
+        Assert.Equal(AppAppearanceMode.System, world.Settings.SelectedAppearance);
+        Assert.Equal(PanelState.Closed, world.Toolbar.PanelState);
+    }
+
+    [Fact]
+    public async Task Batch_WhenControlIsTurnedOff_RunsNothing()
+    {
+        var world = new World { Enabled = false };
+
+        var response = await world.Run(ControllerOperations.BatchRun, Batch(null,
+            (ControllerOperations.Dock, new DockArguments(ControllerDockSide.Top))));
+
+        Assert.Equal(ControllerStatus.Denied, response.Status);
+        Assert.Equal(DockSide.Left, world.Window.Side);
+    }
+
     private static T Arguments<T>(ControllerInverse inverse) =>
         inverse.Arguments.Deserialize<T>(ControllerProtocol.Json)!;
 
@@ -520,6 +622,14 @@ public sealed class ControllerDispatcherTests
         public TimeSpan QueueTimeout { get; init; } = ControllerProtocol.QueueTimeout;
         public TimeSpan WindowOperationsSettle { get; set; } = TimeSpan.FromMilliseconds(200);
         public List<ControllerActivity> Activity { get; } = [];
+        public IControllerWorkspace? Workspace { get; init; }
+        public ControllerSettings ControllerSettings { get; } = new();
+        public int PermissionSaves { get; private set; }
+        public ControllerPermissions Permissions => _permissions ??= new(ControllerSettings, () => PermissionSaves++, ContentDisclosureAvailable);
+        private ControllerPermissions? _permissions;
+        public bool ContentDisclosureAvailable { get; init; }
+        public ControllerApprovals Approvals { get; init; } = new();
+        public ControllerInstructionScope Instruction { get; } = new();
 
         private ControllerDispatcher Dispatcher => _dispatcher ??= Create();
 
@@ -533,13 +643,19 @@ public sealed class ControllerDispatcherTests
                 Appearance = new AppearanceOperations(Settings, () => AppliedMode, () => AppliedTheme),
                 Items = new ItemOperations(History, null, null, null, null)
             };
-            var dispatcher = new ControllerDispatcher(operations, () => Language, () => Enabled, "1.0.0.0") { QueueTimeout = QueueTimeout };
+            var dispatcher = new ControllerDispatcher(operations, () => Language, () => Enabled, "1.0.0.0") { QueueTimeout = QueueTimeout,
+                Workspace = Workspace, Permissions = Permissions, Approvals = Approvals, Instruction = Instruction };
             dispatcher.Activity += Activity.Add;
             return dispatcher;
         }
 
         public Task<ControllerResponse> Run(string operation, object arguments) =>
             Dispatcher.ExecuteAsync(new ParsedControllerRequest("test-1", operation, arguments));
+
+        public Task<ControllerResponse> Run(string operation, object arguments, ControllerPeer peer) =>
+            Dispatcher.ExecuteAsync(new ParsedControllerRequest("test-1", operation, arguments), peer);
+
+        public Task<ControllerResponse> RunBatch(ParsedBatch batch, ControllerPeer peer) => Run(ControllerOperations.BatchRun, batch, peer);
 
         public Task<ControllerResponse> RunInverse(ControllerInverse inverse) =>
             Run(inverse.Operation, inverse.Arguments.Deserialize(ControllerOperations.Arguments[inverse.Operation], ControllerProtocol.Json)!);

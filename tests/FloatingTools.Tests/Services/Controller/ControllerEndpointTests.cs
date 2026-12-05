@@ -24,7 +24,7 @@ public sealed class ControllerEndpointTests
         Task.FromResult(ControllerRequestParser.Error(request.RequestId, ControllerStatus.Succeeded, "echo", request.Operation));
 
     private static byte[] Request(string operation = "state.read", string id = "req-1") => Encoding.UTF8.GetBytes(
-        $"{{\"protocol\":\"floatingtools.controller\",\"version\":1,\"request_id\":\"{id}\",\"operation\":\"{operation}\",\"arguments\":{{}}}}");
+        $"{{\"protocol\":\"floatingtools.controller\",\"version\":3,\"request_id\":\"{id}\",\"operation\":\"{operation}\",\"arguments\":{{}}}}");
 
     [Fact]
     public async Task RoundTrip_AnswersOneFramedRequestPerConnection()
@@ -344,6 +344,8 @@ public sealed class ControllerEndpointTests
 
         viewModel.Record(new ControllerActivity(DateTimeOffset.Now, ControllerOperations.Dock, ControllerStatus.Succeeded, true));
         Assert.StartsWith("Connected. Last request: dock", viewModel.StatusText);
+        viewModel.Record(new ControllerActivity(DateTimeOffset.Now, ControllerOperations.NotesOpen, ControllerStatus.NothingToDo, false, "no_last_note"));
+        Assert.EndsWith("(nothing to do: no last note).", viewModel.StatusText);
 
         viewModel.IsEnabled = false;
         await host.ApplyAsync(false);

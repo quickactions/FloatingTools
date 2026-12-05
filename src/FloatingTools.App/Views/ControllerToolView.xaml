@@ -1,0 +1,400 @@
+<UserControl x:Class="FloatingTools.App.Views.ControllerToolView"
+             x:Name="ControllerRoot"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:FloatingTools.App.Controls"
+             xmlns:sharedControls="clr-namespace:FloatingTools.App.SharedUi.Controls"
+             xmlns:direction="clr-namespace:FloatingTools.App.SharedUi.Direction"
+             xmlns:textHistory="clr-namespace:FloatingTools.App.SharedUi.Text"
+             xmlns:services="clr-namespace:FloatingTools.App.Services.Controller"
+             xmlns:chatMarkdown="clr-namespace:FloatingTools.App.Controls.ChatMarkdown"
+             Background="{DynamicResource FloatingToolsBrushSurfaceBase}"
+             FlowDirection="{Binding UiFlowDirection}">
+    <!-- A compact client of AI Menu's assistant: one instruction at a time, its status, a short
+         explanation or question, and Undo. Not a general chat; the conversation, draft and a running
+         request belong to the view model, so they survive switching tools. -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+        <Style x:Key="ControllerToolHeaderStyle"
+               TargetType="{x:Type sharedControls:ToolHeaderControl}"
+               BasedOn="{StaticResource FloatingToolsSharedToolHeaderStyle}">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceHeader}" />
+            <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
+            <!-- No header menu here: an empty chevron (a null template would print the menu state as
+                 text), and the header itself is not a focus or click target; "+" stays a button. -->
+            <Setter Property="ChevronTemplate">
+                <Setter.Value>
+                    <DataTemplate><Grid /></DataTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="CornerRadius" Value="0" />
+        </Style>
+        <Style x:Key="ControllerSmallActionButtonStyle" TargetType="{x:Type Button}"
+               BasedOn="{StaticResource FloatingToolsSharedActionButtonStyle}">
+            <Setter Property="MinHeight" Value="22" />
+            <Setter Property="Padding" Value="7,1" />
+            <Setter Property="Margin" Value="0,4,6,0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceControl}" />
+        </Style>
+        <Style x:Key="ControllerEntryTextStyle" TargetType="{x:Type TextBox}">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="FontFamily" Value="Segoe UI" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
+            <Setter Property="IsReadOnly" Value="True" />
+            <Setter Property="IsReadOnlyCaretVisible" Value="False" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="VerticalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="IsTabStop" Value="False" />
+            <Setter Property="sharedControls:TripleClickSelectAllBehavior.IsEnabled" Value="True" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsProblem}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushStatusError}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind}" Value="Notice">
+                    <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundSecondary}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="ControllerComposerTextBoxStyle" TargetType="{x:Type TextBox}"
+               BasedOn="{StaticResource FloatingToolsSharedTextBoxStyle}">
+            <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="4,3" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="34" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <sharedControls:ToolHeaderControl Grid.Row="0"
+                                          Style="{StaticResource ControllerToolHeaderStyle}"
+                                          Title="Controller"
+                                          TitleFlowDirection="LeftToRight"
+                                          IsSecondaryActionVisible="True"
+                                          SecondaryActionCommand="{Binding NewConversationCommand}"
+                                          SecondaryActionContent="+"
+                                          SecondaryActionToolTip="{Binding NewConversationText}"
+                                          SecondaryActionAutomationName="{Binding NewConversationText}" />
+
+        <Grid x:Name="ConversationArea" Grid.Row="1" Margin="8,0,6,0" PreviewKeyDown="ConversationArea_OnPreviewKeyDown">
+            <ScrollViewer x:Name="ConversationScrollViewer"
+                          Style="{StaticResource FloatingToolsSharedScrollViewerStyle}"
+                          controls:SmoothWheelScrollBehavior.IsEnabled="True"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          Padding="{StaticResource FloatingToolsSpacingScrollContentGutter}">
+                <ItemsControl x:Name="EntryItemsControl" ItemsSource="{Binding Entries}"
+                              HorizontalContentAlignment="Stretch">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid x:Name="EntryRow">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <!-- Choosing messages to copy: a check box per message while selecting. -->
+                                <CheckBox x:Name="EntrySelect" Grid.Column="0" VerticalAlignment="Top" Margin="0,9,4,0"
+                                          Style="{StaticResource FloatingToolsSharedSelectionCheckStyle}"
+                                          IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                          Click="EntrySelect_OnClick"
+                                          AutomationProperties.Name="{Binding DataContext.SelectMessagesText, ElementName=ControllerRoot}"
+                                          Visibility="{Binding DataContext.IsSelecting, ElementName=ControllerRoot, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            <Border x:Name="EntrySurface" Grid.Column="1" Margin="0,4,0,4" Padding="8,5"
+                                    CornerRadius="{StaticResource FloatingToolsRadiusControl}"
+                                    Background="Transparent">
+                                <Border.ContextMenu>
+                                    <ContextMenu Style="{StaticResource FloatingToolsSharedContextMenuStyle}">
+                                        <MenuItem Style="{StaticResource FloatingToolsSharedMenuItemStyle}"
+                                                  Header="{Binding PlacementTarget.Tag.CopyText, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}"
+                                                  Command="{Binding PlacementTarget.Tag.CopyEntryCommand, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}"
+                                                  CommandParameter="{Binding}" />
+                                        <MenuItem Style="{StaticResource FloatingToolsSharedMenuItemStyle}"
+                                                  Header="{Binding PlacementTarget.Tag.CopyAllText, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}"
+                                                  Command="{Binding PlacementTarget.Tag.CopyConversationCommand, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}" />
+                                        <!-- The shared "Add to Notes" choices (the note opened last, or a new note). -->
+                                        <MenuItem Style="{StaticResource FloatingToolsSharedMenuItemStyle}"
+                                                  Header="{Binding PlacementTarget.Tag.AddToNotesText, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}"
+                                                  sharedControls:NotesDestinationMenu.Source="{Binding NotesDestination}"
+                                                  Visibility="{Binding PlacementTarget.Tag.CanAddToNotes, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                        <MenuItem Style="{StaticResource FloatingToolsSharedMenuItemStyle}"
+                                                  Header="{Binding PlacementTarget.Tag.AddConversationToNotesText, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}"
+                                                  sharedControls:NotesDestinationMenu.Source="{Binding PlacementTarget.Tag.ConversationNotesDestination, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}"
+                                                  Visibility="{Binding PlacementTarget.Tag.CanAddToNotes, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                        <MenuItem Style="{StaticResource FloatingToolsSharedMenuItemStyle}"
+                                                  Header="{Binding PlacementTarget.Tag.SelectMessagesText, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}"
+                                                  Command="{Binding PlacementTarget.Tag.StartSelectingCommand, RelativeSource={RelativeSource AncestorType={x:Type ContextMenu}}}"
+                                                  CommandParameter="{Binding}" />
+                                    </ContextMenu>
+                                </Border.ContextMenu>
+                                <Border.Tag>
+                                    <Binding Path="DataContext" ElementName="ControllerRoot" />
+                                </Border.Tag>
+                                <Grid>
+                                <StackPanel>
+                                    <TextBox x:Name="EntryText" Text="{Binding Text, Mode=OneWay}"
+                                             FlowDirection="{Binding TextFlowDirection}"
+                                             Style="{StaticResource ControllerEntryTextStyle}"
+                                             ContextMenu="{x:Null}"
+                                             AutomationProperties.Name="{Binding Kind}" />
+                                    <!-- AI Menu's answer: its Markdown formatted by the shared chat renderer (nothing in it runs). -->
+                                    <chatMarkdown:ChatMarkdownView x:Name="AnswerMarkdown" Visibility="Collapsed"
+                                                                   FontSize="13" ShowsOwnContextMenu="False"
+                                                                   AutomationProperties.Name="{Binding Kind}" />
+                                    <!-- An approval FloatingTools asks for: answered only by the owner's own click or key. -->
+                                    <WrapPanel x:Name="ApprovalButtons"
+                                               Visibility="{Binding IsApprovalPending, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <Button x:Name="AllowOnceButton" Style="{StaticResource ControllerSmallActionButtonStyle}"
+                                                Content="{Binding DataContext.AllowOnceText, ElementName=ControllerRoot}"
+                                                AutomationProperties.Name="{Binding DataContext.AllowOnceText, ElementName=ControllerRoot}"
+                                                Tag="{x:Static services:ControllerApprovalAnswer.AllowOnce}"
+                                                PreviewMouseLeftButtonDown="ApprovalButton_OnPreviewPress"
+                                                PreviewKeyDown="ApprovalButton_OnPreviewKey"
+                                                Click="ApprovalButton_OnClick" />
+                                        <Button x:Name="AlwaysAllowButton" Style="{StaticResource ControllerSmallActionButtonStyle}"
+                                                Content="{Binding DataContext.AlwaysAllowText, ElementName=ControllerRoot}"
+                                                AutomationProperties.Name="{Binding DataContext.AlwaysAllowText, ElementName=ControllerRoot}"
+                                                Tag="{x:Static services:ControllerApprovalAnswer.AlwaysAllow}"
+                                                Visibility="{Binding Approval.CanAlwaysAllow, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                PreviewMouseLeftButtonDown="ApprovalButton_OnPreviewPress"
+                                                PreviewKeyDown="ApprovalButton_OnPreviewKey"
+                                                Click="ApprovalButton_OnClick" />
+                                        <Button x:Name="DenyButton" Style="{StaticResource ControllerSmallActionButtonStyle}"
+                                                Content="{Binding DataContext.DenyText, ElementName=ControllerRoot}"
+                                                AutomationProperties.Name="{Binding DataContext.DenyText, ElementName=ControllerRoot}"
+                                                Tag="{x:Static services:ControllerApprovalAnswer.Deny}"
+                                                PreviewMouseLeftButtonDown="ApprovalButton_OnPreviewPress"
+                                                PreviewKeyDown="ApprovalButton_OnPreviewKey"
+                                                Click="ApprovalButton_OnClick" />
+                                    </WrapPanel>
+                                    <TextBlock x:Name="ApprovalOutcomeText" Text="{Binding ApprovalOutcome}" Margin="0,3,0,0" FontSize="12"
+                                               TextWrapping="Wrap" Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="{x:Type TextBlock}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ApprovalOutcome}" Value="{x:Null}">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <!-- A clarification's choices: each is sent as the next instruction. -->
+                                    <ItemsControl ItemsSource="{Binding Options}"
+                                                  Visibility="{Binding HasLiveOptions, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Style="{StaticResource ControllerSmallActionButtonStyle}"
+                                                        Command="{Binding DataContext.ChooseCommand, ElementName=ControllerRoot}"
+                                                        CommandParameter="{Binding}"
+                                                        AutomationProperties.Name="{Binding}">
+                                                    <TextBlock Text="{Binding}" TextWrapping="Wrap" MaxWidth="260" />
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Button x:Name="UndoButton" Style="{StaticResource ControllerSmallActionButtonStyle}"
+                                            HorizontalAlignment="Left"
+                                            Content="{Binding DataContext.UndoText, ElementName=ControllerRoot}"
+                                            AutomationProperties.Name="{Binding DataContext.UndoText, ElementName=ControllerRoot}"
+                                            Command="{Binding DataContext.UndoCommand, ElementName=ControllerRoot}"
+                                            CommandParameter="{Binding}"
+                                            Visibility="{Binding CanUndo, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                </StackPanel>
+                                <!-- Copy floats over the message's corner on hover or focus; nothing moves. -->
+                                <Button x:Name="EntryCopyButton" Width="22" Height="22" FontSize="11"
+                                        HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-3,-6,0"
+                                        Style="{StaticResource FloatingToolsSharedRevealIconButtonStyle}"
+                                        Background="{DynamicResource FloatingToolsBrushSurfaceControl}"
+                                        Content="⧉"
+                                        ToolTip="{Binding DataContext.CopyText, ElementName=ControllerRoot}"
+                                        AutomationProperties.Name="{Binding DataContext.CopyText, ElementName=ControllerRoot}"
+                                        Command="{Binding DataContext.CopyEntryCommand, ElementName=ControllerRoot}"
+                                        CommandParameter="{Binding}" />
+                                </Grid>
+                            </Border>
+                            </Grid>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsAnswer}" Value="True">
+                                    <Setter TargetName="EntryText" Property="Visibility" Value="Collapsed" />
+                                    <Setter TargetName="AnswerMarkdown" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="AnswerMarkdown" Property="Markdown" Value="{Binding Text, Mode=OneWay}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsInstruction}" Value="True">
+                                    <Setter TargetName="EntrySurface" Property="Background"
+                                            Value="{DynamicResource FloatingToolsBrushSurfaceMessageUser}" />
+                                    <Setter TargetName="EntrySurface" Property="Margin" Value="24,6,0,2" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsApproval}" Value="True">
+                                    <Setter TargetName="EntrySurface" Property="Background"
+                                            Value="{DynamicResource FloatingToolsBrushSurfaceControl}" />
+                                    <Setter TargetName="EntrySurface" Property="BorderBrush"
+                                            Value="{DynamicResource FloatingToolsBrushAccent}" />
+                                    <Setter TargetName="EntrySurface" Property="BorderThickness" Value="1" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                    <Setter TargetName="EntrySurface" Property="BorderBrush"
+                                            Value="{DynamicResource FloatingToolsBrushAccent}" />
+                                    <Setter TargetName="EntrySurface" Property="BorderThickness" Value="1" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16,0" IsHitTestVisible="False">
+                <StackPanel.Style>
+                    <Style TargetType="{x:Type StackPanel}">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Entries.Count}" Value="0">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <TextBlock Text="{Binding EmptyTitle}" HorizontalAlignment="Center" TextAlignment="Center"
+                           TextWrapping="Wrap" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
+                <TextBlock Text="{Binding EmptyHint}" HorizontalAlignment="Center" TextAlignment="Center"
+                           TextWrapping="Wrap" FontSize="12" Margin="0,6,0,0"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}" />
+            </StackPanel>
+
+            <!-- Choosing messages to copy: floats over the conversation's bottom edge, nothing moves. -->
+            <Border x:Name="SelectionBar" VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Margin="0,0,4,4" Padding="8,3"
+                    CornerRadius="{StaticResource FloatingToolsRadiusControl}"
+                    Background="{DynamicResource FloatingToolsBrushSurfaceControl}"
+                    BorderBrush="{DynamicResource FloatingToolsBrushBorderDefault}" BorderThickness="1"
+                    Visibility="{Binding IsSelecting, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <DockPanel LastChildFill="False">
+                    <TextBlock x:Name="SelectionCountText" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,3,8,0" FontSize="12"
+                               Text="{Binding SelectionText}" Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
+                               AutomationProperties.LiveSetting="Polite" />
+                    <Button x:Name="SelectAllButton" DockPanel.Dock="Left" Style="{StaticResource ControllerSmallActionButtonStyle}"
+                            Content="{Binding SelectAllText}" AutomationProperties.Name="{Binding SelectAllText}"
+                            Command="{Binding SelectAllCommand}" />
+                    <Button x:Name="CopySelectedButton" DockPanel.Dock="Left" Style="{StaticResource ControllerSmallActionButtonStyle}"
+                            Content="{Binding CopySelectedText}" AutomationProperties.Name="{Binding CopySelectedText}"
+                            Command="{Binding CopySelectedCommand}" />
+                    <Button x:Name="AddSelectedToNotesButton" DockPanel.Dock="Left" Style="{StaticResource ControllerSmallActionButtonStyle}"
+                            Content="{Binding AddSelectedToNotesText}" AutomationProperties.Name="{Binding AddSelectedToNotesText}"
+                            Visibility="{Binding CanAddToNotes, Converter={StaticResource BooleanToVisibilityConverter}}"
+                            Click="AddSelectedToNotesButton_OnClick" />
+                    <Button x:Name="DoneSelectingButton" DockPanel.Dock="Right" Style="{StaticResource ControllerSmallActionButtonStyle}"
+                            Content="{Binding DoneSelectingText}" AutomationProperties.Name="{Binding DoneSelectingText}"
+                            Command="{Binding StopSelectingCommand}" />
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <StackPanel Grid.Row="2">
+            <!-- AI Menu is not reachable or not set up: say what to do, never start anything by itself. -->
+            <Border x:Name="RecoveryBanner" Margin="8,4,6,0" Padding="9,6"
+                    CornerRadius="{StaticResource FloatingToolsRadiusControl}"
+                    Background="{DynamicResource FloatingToolsBrushSurfaceControl}"
+                    Visibility="{Binding HasRecovery, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <StackPanel>
+                    <TextBlock Text="{Binding RecoveryText}" TextWrapping="Wrap" FontSize="12"
+                               Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}" />
+                    <WrapPanel>
+                        <Button x:Name="RetryButton" Style="{StaticResource ControllerSmallActionButtonStyle}"
+                                Content="{Binding RetryText}" AutomationProperties.Name="{Binding RetryText}"
+                                Command="{Binding RetryCommand}" />
+                        <Button x:Name="TurnOnControlButton" Style="{StaticResource ControllerSmallActionButtonStyle}"
+                                Content="{Binding TurnOnControlText}" AutomationProperties.Name="{Binding TurnOnControlText}"
+                                Command="{Binding TurnOnControlCommand}"
+                                Visibility="{Binding CanTurnOnControl, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+            <TextBlock x:Name="StatusLine" Text="{Binding StatusText}" Margin="10,4,6,0" FontSize="12"
+                       TextWrapping="Wrap" Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                       Visibility="{Binding IsWorking, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
+            <Border x:Name="ComposerContainer" Margin="8,6,6,7" Padding="7,6"
+                    Style="{StaticResource FloatingToolsComposerSurfaceStyle}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="ComposerTextBox" Grid.Column="0"
+                             textHistory:GroupedTextHistory.IsEnabled="True"
+                             textHistory:GroupedTextHistory.EnterMode="Submit"
+                             direction:ContentDirection.IsEnabled="True"
+                             direction:ContentDirection.Rule="MixedFirstParagraph"
+                             MinHeight="32" MaxHeight="96" AcceptsReturn="True" MaxLength="2000"
+                             TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                             Style="{StaticResource ControllerComposerTextBoxStyle}"
+                             Text="{Binding DraftText, UpdateSourceTrigger=PropertyChanged}"
+                             AutomationProperties.Name="{Binding Placeholder}"
+                             PreviewKeyDown="ComposerTextBox_OnPreviewKeyDown">
+                        <TextBox.Resources>
+                            <Style TargetType="{x:Type ScrollBar}"
+                                   BasedOn="{StaticResource FloatingToolsSharedMinimalScrollBarStyle}" />
+                        </TextBox.Resources>
+                    </TextBox>
+                    <TextBlock Grid.Column="0" Margin="7,0,4,0" Text="{Binding Placeholder}"
+                               VerticalAlignment="Center" IsHitTestVisible="False" FontSize="14"
+                               Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}">
+                        <TextBlock.Style>
+                            <Style TargetType="{x:Type TextBlock}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Text, ElementName=ComposerTextBox}" Value="">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <Button x:Name="SendButton" Grid.Column="1" VerticalAlignment="Bottom" Content="↑"
+                            ToolTip="{Binding SendText}" AutomationProperties.Name="{Binding SendText}"
+                            Command="{Binding SubmitCommand}">
+                        <Button.Style>
+                            <Style TargetType="{x:Type Button}" BasedOn="{StaticResource FloatingToolsSharedIconButtonStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsWorking}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button x:Name="StopButton" Grid.Column="1" VerticalAlignment="Bottom" Content="■"
+                            ToolTip="{Binding StopText}" AutomationProperties.Name="{Binding StopText}"
+                            Command="{Binding CancelCommand}">
+                        <Button.Style>
+                            <Style TargetType="{x:Type Button}" BasedOn="{StaticResource FloatingToolsSharedIconButtonStyle}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsWorking}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </Grid>
+            </Border>
+        </StackPanel>
+    </Grid>
+</UserControl>

@@ -8,6 +8,7 @@ using FloatingTools.App.Controls.NoteRichText;
 using FloatingTools.App.Models;
 using FloatingTools.App.Platform.Windows;
 using FloatingTools.App.Services;
+using FloatingTools.App.Services.Controller;
 using FloatingTools.App.SharedUi.Controls;
 using FloatingTools.App.ViewModels;
 
@@ -22,6 +23,8 @@ public partial class PanelWindow : Window
     internal TranslationToolView? ExistingTranslationView => TranslationTool.Content as TranslationToolView;
     internal QuickChatToolView? ExistingQuickChatView => QuickChatTool.Content as QuickChatToolView;
     internal CalendarToolView? ExistingCalendarView => CalendarTool.Content as CalendarToolView;
+    internal ControllerToolView? ExistingControllerView => ControllerTool.Content as ControllerToolView;
+    private readonly ControllerToolViewModel _controllerToolViewModel;
     private readonly TranslationToolViewModel _translationToolViewModel;
     private readonly NotesToolViewModel _notesToolViewModel;
     private readonly QuickChatViewModel _quickChatViewModel;
@@ -85,9 +88,14 @@ public partial class PanelWindow : Window
         NotesToolViewModel notesToolViewModel,
         QuickChatViewModel quickChatViewModel,
         CalendarToolViewModel calendarToolViewModel,
-        SettingsViewModel applicationSettingsViewModel)
+        SettingsViewModel applicationSettingsViewModel,
+        ControllerToolViewModel? controllerToolViewModel = null)
     {
         InitializeComponent();
+        // Without the app's view model (tests that build a bare panel), the Controller is a
+        // disconnected client: it shows the recovery path and never reaches AI Menu.
+        _controllerToolViewModel = controllerToolViewModel
+            ?? new ControllerToolViewModel(DisconnectedAiMenuAssistant.Instance, () => false);
         DataContext = viewModel
             ?? throw new ArgumentNullException(nameof(viewModel));
 
@@ -198,6 +206,8 @@ public partial class PanelWindow : Window
 
         host.Content = host.Name switch
         {
+            nameof(ControllerTool) =>
+                new ControllerToolView { DataContext = _controllerToolViewModel },
             nameof(TranslationTool) =>
                 CreateTranslationView(),
             nameof(NotesTool) =>

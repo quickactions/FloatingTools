@@ -20,7 +20,7 @@ The ratchet tests in `tests/FloatingTools.Tests/Views/DesignSystemRatchetTests.c
 | Colours (Light and Dark) | `SharedUi/Tokens/Colors.Light.xaml`, `Colors.Dark.xaml`, always through `DynamicResource` so the theme switches |
 | Spacing, radii, typography | `SharedUi/Tokens/Spacing.xaml`, `Radii.xaml`, `Typography.xaml` |
 | Scrolling | `FloatingToolsSharedScrollViewerStyle` (overlay `FloatingToolsSharedMinimalScrollBarStyle`). Add `Padding="{StaticResource FloatingToolsSpacingScrollContentGutter}"` so the bar never covers content, and `controls:SmoothWheelScrollBehavior.IsEnabled="True"` for the panel's wheel feel |
-| Buttons | `Buttons.xaml`: icon, chrome (window header), action, row, navigation and tool-tile buttons; the shared remove X (`FloatingToolsSharedRemoveItemButtonStyle`, or the hover-revealed variant) |
+| Buttons | `Buttons.xaml`: icon, chrome (window header), action, row, navigation and tool-tile buttons; the shared remove X (`FloatingToolsSharedRemoveItemButtonStyle`, or the hover-revealed variant) and the hover-revealed icon action (`FloatingToolsSharedRevealIconButtonStyle`, e.g. copying one Controller message) |
 | Selection check in a list | `FloatingToolsSharedSelectionCheckStyle`, with `ItemSelectionBehavior.Check` so a click on it toggles the item |
 | Text inputs | `TextBoxes.xaml` (`FloatingToolsSharedTextBoxStyle`, `FloatingToolsSharedBorderedTextBoxStyle`), `Inputs.xaml` (search box, composer surface) |
 | Drop-downs | `SettingsComboBoxes.xaml` (`SettingsComboBoxStyle`, `CompactFormComboBoxStyle`) |

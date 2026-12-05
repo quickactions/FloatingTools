@@ -2132,6 +2132,7 @@ public sealed partial class PanelVisibilityRuntimeTests
 
         private static string HostName(ToolId tool) => tool switch
         {
+            ToolId.Controller => "ControllerTool",
             ToolId.Translation => "TranslationTool",
             ToolId.Notes => "NotesTool",
             ToolId.QuickChat => "QuickChatTool",
@@ -2143,6 +2144,7 @@ public sealed partial class PanelVisibilityRuntimeTests
         {
             var name = tool switch
             {
+                ToolId.Controller => "ControllerTool",
                 ToolId.Translation => "TranslationTool",
                 ToolId.Notes => "NotesTool",
                 ToolId.QuickChat => "QuickChatTool",
