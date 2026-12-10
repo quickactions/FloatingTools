@@ -258,7 +258,9 @@ public sealed class AnthropicMessagesAdapter(HttpClient httpClient, Uri? baseAdd
         var written = AiHttp.Number(usage, "cache_creation_input_tokens") ?? 0;
         // input_tokens excludes cache reads and writes; the shared count is the whole prompt.
         long? total = input is null ? null : input + (cached ?? 0) + written;
-        return new AiUsage(total, AiHttp.Number(usage, "output_tokens") ?? start?.OutputTokens, cached);
+        return new AiUsage(total, AiHttp.Number(usage, "output_tokens") ?? start?.OutputTokens, cached,
+            CacheWriteTokens: AiHttp.Number(usage, "cache_creation_input_tokens") ?? start?.CacheWriteTokens);
+
     }
 
     private static bool Supported(JsonElement capabilities, string name) =>

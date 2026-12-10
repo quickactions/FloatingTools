@@ -55,6 +55,16 @@ public interface IReversibleAction
     /// <summary>Puts things back. Must not report success before the restored state is saved.</summary>
     Task<HistoryResult> UndoAsync();
 
+    /// <summary>
+    /// <see cref="UndoAsync"/> for a Controller step (its receipt's Undo): an action that waits before
+    /// its effect asks <paramref name="authority"/> again right before it.
+    /// </summary>
+    Task<HistoryResult> UndoForStepAsync(Controller.ControllerStepAuthority authority)
+    {
+        authority.ThrowIfRevoked();
+        return UndoAsync();
+    }
+
     /// <summary>Does the action again after an undo.</summary>
     Task<HistoryResult> RedoAsync();
 
@@ -133,22 +143,50 @@ public sealed class ApplicationHistory
     public void ReportFailure(HistoryContext context, string message) =>
         Changed?.Invoke(this, new(context, HistoryChangeKind.Failed, message));
 
-    public Task<HistoryResult> UndoAsync(HistoryContext context) => StepAsync(context, undo: true);
+    public Task<HistoryResult> UndoAsync(HistoryContext context) => StepAsync(context, undo: true, expected: null);
 
-    public Task<HistoryResult> RedoAsync(HistoryContext context) => StepAsync(context, undo: false);
+    public Task<HistoryResult> RedoAsync(HistoryContext context) => StepAsync(context, undo: false, expected: null);
 
-    private async Task<HistoryResult> StepAsync(HistoryContext context, bool undo)
+    /// <summary>The action the next Undo in a context would take back (null: none).</summary>
+    public IReversibleAction? LatestUndo(HistoryContext context)
+    {
+        var undo = Stacks(context).Undo;
+        return undo.Count > 0 ? undo[^1] : null;
+    }
+
+    /// <summary>
+    /// Undoes <paramref name="action"/> only while it is still the latest step of its context's
+    /// history: once anything was recorded, undone or redone there since, nothing changes (Conflict).
+    /// </summary>
+    /// <param name="authority">A Controller step's authority (null: none). Revoked meanwhile: throws, and history stays as it was.</param>
+    public Task<HistoryResult> UndoExactAsync(HistoryContext context, IReversibleAction action, Controller.ControllerStepAuthority? authority = null)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        return StepAsync(context, undo: true, expected: action, authority);
+    }
+
+    private async Task<HistoryResult> StepAsync(HistoryContext context, bool undo, IReversibleAction? expected, Controller.ControllerStepAuthority? authority = null)
     {
         if (_running) return HistoryResult.Nothing("Another undo is still running.");
         var (undoStack, redoStack) = Stacks(context);
         var from = undo ? undoStack : redoStack;
+        if (expected is not null && (from.Count == 0 || !ReferenceEquals(from[^1], expected)))
+            return HistoryResult.Conflict("That change is no longer the latest one in its history. Nothing was changed.");
         if (from.Count == 0) return HistoryResult.Nothing(undo ? "Nothing to undo." : "Nothing to redo.");
         var action = from[^1];
+
         _running = true;
         HistoryResult result;
         try
         {
-            result = undo ? await action.UndoAsync() : await action.RedoAsync();
+            result = undo
+                ? authority is null ? await action.UndoAsync() : await action.UndoForStepAsync(authority)
+                : await action.RedoAsync();
+        }
+        catch (OperationCanceledException) when (authority is { Token.IsCancellationRequested: true })
+        {
+            // The Controller's step may no longer act: nothing was undone, and the step stays in history.
+            throw;
         }
         catch (Exception exception)
         {

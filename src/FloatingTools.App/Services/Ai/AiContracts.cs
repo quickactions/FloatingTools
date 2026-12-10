@@ -39,7 +39,16 @@ public abstract record AiContentPart;
 public sealed record AiTextPart(string Text) : AiContentPart;
 
 /// <param name="MediaType">image/png or image/jpeg.</param>
-public sealed record AiImagePart(string MediaType, string Base64Data) : AiContentPart;
+/// <param name="PixelWidth">The image's width as sent; 0 when not known (such an image is not sent).</param>
+/// <param name="PixelHeight">The image's height as sent; 0 when not known (such an image is not sent).</param>
+public sealed record AiImagePart(string MediaType, string Base64Data, int PixelWidth = 0, int PixelHeight = 0) : AiContentPart
+{
+    /// <summary>Its size is known and within <see cref="Spending.AiSpendingEstimate.MaxImageSide"/>, so its cost can be bounded.</summary>
+    public bool HasBoundedSize =>
+        PixelWidth is > 0 and <= Spending.AiSpendingEstimate.MaxImageSide
+        && PixelHeight is > 0 and <= Spending.AiSpendingEstimate.MaxImageSide;
+}
+
 
 public sealed record AiMessage(AiRole Role, IReadOnlyList<AiContentPart> Parts)
 {
@@ -96,7 +105,8 @@ public sealed record AiUsage(
     long? InputTokens,
     long? OutputTokens,
     long? CachedInputTokens = null,
-    long? ReasoningTokens = null)
+    long? ReasoningTokens = null,
+    long? CacheWriteTokens = null)
 {
     public static AiUsage None { get; } = new(null, null);
 }

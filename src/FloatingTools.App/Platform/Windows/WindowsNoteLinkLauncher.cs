@@ -7,7 +7,9 @@ public sealed class WindowsNoteLinkLauncher : INoteLinkLauncher
 {
     public async Task<bool> TryOpenAsync(string url, CancellationToken cancellationToken = default)
     {
-        if (!LinkUrlValidator.TryValidate(url, out var safeUrl)) return false;
+        if (!LinkUrlValidator.TryValidate(url, out var validated)) return false;
+        // The canonical form the URL parser accepted, so the shell sees the same http(s) link.
+        var safeUrl = new Uri(validated, UriKind.Absolute).AbsoluteUri;
         try
         {
             await Task.Run(

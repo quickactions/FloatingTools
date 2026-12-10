@@ -24,7 +24,17 @@ public sealed record ControllerActivity(DateTimeOffset At, string Operation, Con
 /// grant itself anything; refusals change nothing.
 ///
 /// Refused here whatever the caller says: everything while Controller access is off; redoing a
-/// deletion (an item history's redo deletes again); deleting, credentials and files.
+/// deletion (an item history's redo deletes again); deleting, credentials and files; an Undo in a
+/// content history without a receipt for a change the Controller itself made there.
+///
+/// Authorization holds for the whole run, not only at its start (Codex review H2): after waiting in
+/// the queue the client is checked again; an approval counts only for the request, AI Menu process,
+/// instruction and permissions it was asked for (checked before "Always allow" is saved); and right
+/// before each step, control must still be on, the client still paired, the permissions unchanged
+/// and, for instruction-bound steps, the same instruction still running. A change of any of them,
+/// or the owner ending the instruction, cancels the step that is running (its operation gets the
+/// token) and stops the steps after it. Steps already done stay done and are reported as done;
+/// nothing is rolled back, retried or recalled.
 /// </summary>
 public sealed class ControllerDispatcher
 {
@@ -44,6 +54,9 @@ public sealed class ControllerDispatcher
     private readonly Func<bool> _isEnabled;
     private readonly string _appVersion;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly ControllerReceipts _receipts = new();
+    private CancellationTokenSource? _running;
+    private bool _watchingPermissions;
 
     public ControllerDispatcher(
         ApplicationOperations operations,
@@ -69,6 +82,12 @@ public sealed class ControllerDispatcher
     /// <summary>The owner's running instruction (instruction-bound operations need it).</summary>
     public ControllerInstructionScope Instruction { get; init; } = new();
 
+    /// <summary>
+    /// Which client may be served: the AI Menu the owner paired. Null: no client check (tests and
+    /// compositions without settings); FloatingTools itself always sets it.
+    /// </summary>
+    public IAiMenuClientTrust? ClientTrust { get; init; }
+
     /// <summary>Today in the owner's time zone (calendar dates are local days).</summary>
     public Func<DateOnly> Today { get; init; } = () => DateOnly.FromDateTime(DateTime.Now);
 
@@ -77,6 +96,13 @@ public sealed class ControllerDispatcher
 
     public TimeSpan QueueTimeout { get; init; } = ControllerProtocol.QueueTimeout;
 
+    /// <summary>
+    /// Stops the request running now: its current step is cancelled and no further step runs. Called
+    /// when the owner turns control off, forgets or replaces the pairing, or changes a permission.
+    /// Steps already done stay done.
+    /// </summary>
+    public void CancelRunning() => _running?.Cancel();
+
     /// <summary>Runs a request from an unknown peer (no instruction-bound operation can run). Call on the UI thread.</summary>
     public Task<ControllerResponse> ExecuteAsync(ParsedControllerRequest request) => ExecuteAsync(request, ControllerPeer.Unknown);
 
@@ -84,33 +110,72 @@ public sealed class ControllerDispatcher
     public async Task<ControllerResponse> ExecuteAsync(ParsedControllerRequest request, ControllerPeer peer)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (!_watchingPermissions)
+        {
+            _watchingPermissions = true;
+            Permissions.Changed += (_, _) => CancelRunning();
+        }
+
         if (!_isEnabled())
             return ControllerRequestParser.Error(request.RequestId, ControllerStatus.Denied, "controller_disabled",
                 "AI Menu control is turned off in FloatingTools Settings.");
+        // Only the AI Menu the owner paired is served; any other client learns nothing more.
+        if (ClientTrust?.CheckClient(peer) is { } untrusted)
+        {
+            Activity?.Invoke(new ControllerActivity(DateTimeOffset.Now, request.Operation, ControllerStatus.Denied, false, untrusted));
+            return ControllerRequestParser.Error(request.RequestId, ControllerStatus.Denied, untrusted,
+                untrusted == PairedAiMenuServer.NotPairedCode
+                    ? "FloatingTools is not paired with this AI Menu. Pair it in FloatingTools Settings → AI Menu control."
+                    : "FloatingTools serves only the AI Menu it is paired with.");
+        }
+
         if (!await _gate.WaitAsync(QueueTimeout))
             return ControllerRequestParser.Error(request.RequestId, ControllerStatus.Busy, "controller_busy",
                 "FloatingTools is still finishing an earlier request.");
         try
         {
-            // Turned off while this request waited.
+            // Turned off, or the pairing changed, while this request waited.
             if (!_isEnabled())
                 return ControllerRequestParser.Error(request.RequestId, ControllerStatus.Denied, "controller_disabled",
                     "AI Menu control is turned off in FloatingTools Settings.");
+            if (ClientTrust?.CheckClient(peer) is { } revoked)
+            {
+                Activity?.Invoke(new ControllerActivity(DateTimeOffset.Now, request.Operation, ControllerStatus.Denied, false, revoked));
+                return ControllerRequestParser.Error(request.RequestId, ControllerStatus.Denied, revoked,
+                    "FloatingTools serves only the AI Menu it is paired with.");
+            }
             if (_operations.Navigation is null || _operations.Window is null || _operations.Appearance is null || _operations.Items is null)
                 return ControllerRequestParser.Error(request.RequestId, ControllerStatus.Unavailable, "starting", "FloatingTools is still starting.");
 
             var steps = request.Arguments is ParsedBatch parsedBatch ? parsedBatch.Steps : [request];
-            var (refusal, notes) = await AuthorizeAsync(request, steps, peer);
-            if (refusal is not null)
+            var (refusal, authorization) = await AuthorizeAsync(request, steps, peer);
+            if (refusal is not null || authorization is null)
             {
+                refusal ??= Refuse(request, ControllerStatus.Denied, "authorization_changed", "The request was not authorized.");
                 // Refused before anything ran: recorded too (operation and code only), for Settings.
                 Activity?.Invoke(new ControllerActivity(DateTimeOffset.Now, request.Operation, refusal.Status, false, refusal.Code));
                 return refusal;
             }
-            if (request.Arguments is ParsedBatch batch) return await RunBatchAsync(request, batch, notes);
-            var response = await RunAsync(request, notes, null);
-            Activity?.Invoke(new ControllerActivity(DateTimeOffset.Now, request.Operation, response.Response.Status, response.Response.Changed, response.Response.Code));
-            return response.Response;
+
+            // The run's token: cancelled when the owner's instruction ends (for instruction-bound
+            // work) or by CancelRunning (control off, pairing or permission changed).
+            using var running = authorization.NeedsInstruction
+                ? CancellationTokenSource.CreateLinkedTokenSource(Instruction.Token)
+                : new CancellationTokenSource();
+            _running = running;
+            try
+            {
+                if (request.Arguments is ParsedBatch batch) return await RunBatchAsync(request, batch, authorization, peer, running.Token);
+                var response = Revalidate(request, peer, authorization, running.Token) is { } stopped
+                    ? new Run(stopped)
+                    : await RunAsync(request, peer, authorization, 0, null, running.Token);
+                Activity?.Invoke(new ControllerActivity(DateTimeOffset.Now, request.Operation, response.Response.Status, response.Response.Changed, response.Response.Code));
+                return response.Response;
+            }
+            finally
+            {
+                _running = null;
+            }
         }
         finally
         {
@@ -118,33 +183,102 @@ public sealed class ControllerDispatcher
         }
     }
 
+    /// <summary>
+    /// What a request was authorized with: what each step resolved to, the instruction and the
+    /// permissions as they were once the owner answered, and the AI Menu program asking.
+    /// </summary>
+    private sealed record Authorization(
+        IReadOnlyDictionary<int, Resolved> Steps,
+        long InstructionGeneration,
+        long PermissionsRevision,
+        bool NeedsInstruction,
+        string? ClientPath);
+
+    /// <summary>
+    /// Right before a step runs: control still on, the client still paired, the permissions as they
+    /// were authorized, and for an instruction-bound step the same instruction still running. Null
+    /// when the step may run.
+    /// </summary>
+    private ControllerResponse? Revalidate(ParsedControllerRequest step, ControllerPeer peer, Authorization authorization, CancellationToken token)
+    {
+        if (!_isEnabled() || ClientTrust?.CheckClient(peer) is not null || Permissions.Revision != authorization.PermissionsRevision)
+            return Stopped(step, "authorization_changed",
+                "Not done: AI Menu control was turned off, the pairing or a permission changed. Steps already done stay done.");
+        var category = ControllerOperations.Category(step.Operation, step.Arguments);
+        if (token.IsCancellationRequested
+            || category is { } c && ControllerPermissions.NeedsInstruction(c)
+               && (!Instruction.Covers(peer) || Instruction.Generation != authorization.InstructionGeneration))
+            return Stopped(step, "instruction_ended", "Not done: the owner's instruction ended. Steps already done stay done.");
+        return null;
+    }
+
+    private ControllerResponse Stopped(ParsedControllerRequest step, string code, string message)
+    {
+        var now = Capture();
+        return Respond(step, ControllerStatus.Denied, code, message, now, now, null);
+    }
+
     // ------------------------------------------------------------------ authorization
 
     /// <summary>
     /// Decides the whole request before any of it runs: categories, instruction binding, the
-    /// notes it names (found in FloatingTools, so a title never leaves it), then one approval for
-    /// everything set to Ask. Returns a refusal, or the notes each step resolved to.
+    /// notes it names (found in FloatingTools, so a title never leaves it), the receipt an Undo
+    /// names, the provider and model a translation will use, then one approval for everything set
+    /// to Ask. Returns a refusal, or what was authorized.
     /// </summary>
-    private async Task<(ControllerResponse? Refusal, Dictionary<int, Resolved> Notes)> AuthorizeAsync(
+    private async Task<(ControllerResponse? Refusal, Authorization? Authorization)> AuthorizeAsync(
         ParsedControllerRequest request, IReadOnlyList<ParsedControllerRequest> steps, ControllerPeer peer)
     {
         var notes = new Dictionary<int, Resolved>();
         var asks = new List<ControllerApprovalItem>();
         var clientPath = Instruction.Covers(peer) ? peer.ImagePath ?? Instruction.ServerPath : null;
+        var needsInstruction = false;
+        var instructionGeneration = Instruction.Generation;
         for (var index = 0; index < steps.Count; index++)
         {
             var step = steps[index];
-            if (ControllerOperations.Category(step.Operation) is not { } category) continue;
+            if (ControllerOperations.Category(step.Operation, step.Arguments) is not { } category) continue;
+            // Content histories: never Redo (it deletes again), and Undo only with the receipt of a
+            // change the Controller made there, so the owner's own changes are never undone from here.
+            if (step.Arguments is HistoryArguments { Context: not ControllerHistoryContext.ToolOrder } history)
+            {
+                if (step.Operation == ControllerOperations.HistoryRedo)
+                    return (Refuse(request, ControllerStatus.Denied, "redo_not_allowed",
+                        $"Redo in {history.Context} would delete again; redo it in FloatingTools itself."), null);
+                if (history.Receipt is null)
+                    return (Refuse(request, ControllerStatus.Denied, "receipt_required",
+                        "Only a change the Controller made can be undone from here, with the receipt FloatingTools returned for it. Undo other changes in FloatingTools itself (Ctrl+Z)."), null);
+            }
+
             var policy = Permissions.PolicyFor(category);
             if (policy == ControllerPermissionPolicy.Unavailable)
-                return (Refuse(request, ControllerStatus.Denied, "stage_gated", "That kind of operation is not available from the Controller yet."), notes);
+                return (Refuse(request, ControllerStatus.Denied, "stage_gated", "That kind of operation is not available from the Controller yet."), null);
             if (policy == ControllerPermissionPolicy.Deny)
-                return (Refuse(request, ControllerStatus.Denied, "permission_denied", "The owner does not allow that kind of operation."), notes);
-            if (ControllerPermissions.NeedsInstruction(category) && !Instruction.Covers(peer))
-                return (Refuse(request, ControllerStatus.Denied, "instruction_required",
-                    "This runs only while the owner's own instruction from FloatingTools' Controller is being carried out."), notes);
+                return (Refuse(request, ControllerStatus.Denied, "permission_denied", "The owner does not allow that kind of operation."), null);
+            if (ControllerPermissions.NeedsInstruction(category))
+            {
+                if (!Instruction.Covers(peer))
+                    return (Refuse(request, ControllerStatus.Denied, "instruction_required",
+                        "This runs only while the owner's own instruction from FloatingTools' Controller is being carried out."), null);
+                needsInstruction = true;
+            }
+
             if (Workspace is null && IsWorkspaceOperation(step.Operation))
-                return (Refuse(request, ControllerStatus.Unavailable, "starting", "FloatingTools is still starting."), notes);
+                return (Refuse(request, ControllerStatus.Unavailable, "starting", "FloatingTools is still starting."), null);
+
+            // The receipt of the Controller's own change: issued to this AI Menu program, for this
+            // history, and that change still the latest there (nothing done since, by anyone).
+            ControllerReceipt? receipt = null;
+            if (step.Arguments is HistoryArguments { Context: not ControllerHistoryContext.ToolOrder, Receipt: { } receiptId } undo)
+            {
+                receipt = _receipts.Find(receiptId, ToContext(undo.Context), clientPath);
+                if (receipt is null || !ReferenceEquals(_operations.Items!.LatestUndo(receipt.Context), receipt.Action))
+                {
+                    if (receipt is not null) _receipts.Remove(receipt.Id);
+                    return (Refuse(request, ControllerStatus.Conflict, "receipt_stale",
+                        "That change is no longer the latest one in its history (or the receipt is not known). Nothing was changed."), null);
+                }
+            }
 
             NoteHandoffTarget? note = null;
             var (target, title) = step.Arguments switch
@@ -156,11 +290,30 @@ public sealed class ControllerDispatcher
             };
             if (target is { } named)
             {
+                // Each lookup by name tells AI Menu whether such a note exists: a few per instruction
+                // only, and a title that is not found, or found more than once, gets one answer that
+                // does not say which (the owner is told the reason here, in the Controller tool).
+                if (named == ControllerNoteTarget.Title && !Instruction.TryCountNoteLookup())
+                    return (Refuse(request, ControllerStatus.Denied, "lookup_limit",
+                        $"This instruction already looked up {ControllerInstructionScope.MaximumNoteLookups} notes by name."), null);
                 var found = Workspace!.FindNote(named, title);
                 if (!found.Succeeded || found.Value is null)
                 {
+                    if (found.FailureCode is "note_not_found" or "ambiguous_note")
+                    {
+                        Approvals.Notify(
+                            found.FailureCode == "note_not_found"
+                                ? $"No note is named “{title}”, so AI Menu's step was not done."
+                                : $"Several notes match “{title}”, so AI Menu's step was not done. Open the one you mean in Notes.",
+                            found.FailureCode == "note_not_found"
+                                ? $"אין פתק בשם „{title}”, ולכן השלב של AI Menu לא בוצע."
+                                : $"כמה פתקים מתאימים ל„{title}”, ולכן השלב של AI Menu לא בוצע. אפשר לפתוח את הפתק הרצוי בפתקים.");
+                        return (Refuse(request, ControllerStatus.NothingToDo, "note_not_resolved",
+                            "FloatingTools did not find exactly one note by that name. The owner was told in FloatingTools."), null);
+                    }
+
                     var (status, code) = Map(OperationResult<bool>.Failure(found.Status, found.Message ?? "No such note.", found.FailureCode));
-                    return (Refuse(request, status, code, found.Message ?? "No such note."), notes);
+                    return (Refuse(request, status, code, found.Message ?? "No such note."), null);
                 }
 
                 note = found.Value;
@@ -178,37 +331,49 @@ public sealed class ControllerDispatcher
                         ControllerConversationScope.Selected => "no_selection",
                         ControllerConversationScope.LastAnswer => "no_answer",
                         _ => "nothing_to_copy",
-                    }, "There are no such messages in the Controller conversation."), notes);
+                    }, "There are no such messages in the Controller conversation."), null);
                 if (step.Arguments is ConversationNoteArguments && transcript.Markdown.Length > ApplicationToolHandoff.MaximumHandoffLength)
-                    return (Refuse(request, ControllerStatus.InvalidInput, "too_long", "The conversation is too long for one note."), notes);
+                    return (Refuse(request, ControllerStatus.InvalidInput, "too_long", "The conversation is too long for one note."), null);
             }
 
-            if (note is not null || transcript is not null) notes[index] = new Resolved(note, transcript);
+            // Where a translation will go, taken now: the owner approves that provider and model,
+            // and nothing is sent if the route is different when the step runs.
+            var route = step.Operation == ControllerOperations.TranslationTranslate ? TranslationRoute() : null;
+
+            if (note is not null || transcript is not null || route is not null || receipt is not null)
+                notes[index] = new Resolved(note, transcript, route, receipt);
 
             if (policy == ControllerPermissionPolicy.Ask || !Permissions.AllowsWithoutAsking(category, clientPath))
                 asks.Add(Describe(step, category, index, notes));
         }
 
-        if (asks.Count == 0) return (null, notes);
-        var approval = new ControllerApprovalRequest(asks, asks.All(item => Permissions.CanAlwaysAllow(item.Category)), clientPath);
+        if (asks.Count == 0)
+            return (null, new Authorization(notes, instructionGeneration, Permissions.Revision, needsInstruction, clientPath));
+        var binding = new ControllerApprovalBinding(request.RequestId, peer.ProcessId, peer.ImagePath, instructionGeneration, Permissions.Revision);
+        var approval = new ControllerApprovalRequest(asks, asks.All(item => Permissions.CanAlwaysAllow(item.Category)), clientPath) { Binding = binding };
         var (answer, timedOut) = await Approvals.AskAsync(approval);
         switch (answer)
         {
             case null:
-                return (Refuse(request, ControllerStatus.Unavailable, "approval_unavailable", "FloatingTools' Controller tool could not ask the owner."), notes);
+                return (Refuse(request, ControllerStatus.Unavailable, "approval_unavailable", "FloatingTools' Controller tool could not ask the owner."), null);
             case ControllerApprovalAnswer.Deny:
                 return (Refuse(request, ControllerStatus.Denied, timedOut ? "approval_timeout" : "approval_declined",
-                    timedOut ? "The owner did not answer in time." : "The owner declined."), notes);
-            case ControllerApprovalAnswer.AlwaysAllow:
-                Permissions.AlwaysAllow(asks.Select(item => item.Category), clientPath);
-                break;
+                    timedOut ? "The owner did not answer in time." : "The owner declined."), null);
         }
 
-        // The owner may have stopped the instruction while the approval was open.
-        if (asks.Any(item => ControllerPermissions.NeedsInstruction(item.Category)) && !Instruction.Covers(peer))
-            return (Refuse(request, ControllerStatus.Denied, "instruction_required", "The instruction ended before the approval."), notes);
-        return (null, notes);
+        // The answer counts only for what it was asked for. Checked before "Always allow" is saved,
+        // so an answer that arrives after the instruction ended (or anything else changed) grants nothing.
+        if (needsInstruction && (!Instruction.Covers(peer) || Instruction.Generation != binding.InstructionGeneration))
+            return (Refuse(request, ControllerStatus.Denied, "instruction_required", "The instruction ended before the approval."), null);
+        if (!_isEnabled() || ClientTrust?.CheckClient(peer) is not null || Permissions.Revision != binding.PermissionsRevision)
+            return (Refuse(request, ControllerStatus.Denied, "approval_stale",
+                "AI Menu control, the pairing or a permission changed while the owner was asked. Nothing was done."), null);
+        if (answer == ControllerApprovalAnswer.AlwaysAllow) Permissions.AlwaysAllow(asks.Select(item => item.Category), clientPath);
+        return (null, new Authorization(notes, binding.InstructionGeneration, Permissions.Revision, needsInstruction, clientPath));
     }
+
+    private ControllerRouteBinding? TranslationRoute() =>
+        Workspace?.AiModels().Routes.FirstOrDefault(route => route.Purpose == "translation") is { } route ? new(route.Provider, route.Model) : null;
 
     private static bool IsWorkspaceOperation(string operation) => operation is ControllerOperations.SettingsRead or ControllerOperations.PageOpen
         or ControllerOperations.ShortcutSet or ControllerOperations.NotesOpen or ControllerOperations.NotesCreate or ControllerOperations.NotesAppend
@@ -224,10 +389,12 @@ public sealed class ControllerDispatcher
         var transcript = notes.TryGetValue(index, out var found) ? found.Transcript : null;
         var count = transcript?.Messages ?? 0;
         var preview = transcript is null ? null : transcript.PlainText;
-        var provider = step.Operation == ControllerOperations.TranslationTranslate && Workspace?.AiModels().Routes.FirstOrDefault(r => r.Purpose == "translation") is { } route
-            ? $"{route.Provider} · {route.Model}" : null;
+        // The provider and model the step is bound to (resolved once, in AuthorizeAsync).
+        var provider = found?.Route?.ToString();
+        var receipt = found?.Receipt;
         var (english, hebrew, detail) = (step.Operation, step.Arguments) switch
         {
+            (ControllerOperations.HistoryUndo, _) when receipt is not null => (receipt.English, receipt.Hebrew, receipt.Detail),
             (ControllerOperations.NotesOpen, _) => ($"Open the note “{Title()}”", $"פתיחת הפתק „{Title()}”", (string?)null),
             (ControllerOperations.NotesCreate, NoteCreateArguments a) => ("Create a new note", "יצירת פתק חדש", a.Text),
             (ControllerOperations.NotesAppend, NoteAppendArguments { TextFromStep: { } from }) =>
@@ -253,9 +420,17 @@ public sealed class ControllerDispatcher
                 provider is null ? "תרגום (הטקסט נשלח לספק התרגום)" : $"תרגום עם {provider} (הטקסט נשלח לספק)", a.Text),
             _ => (step.Operation, step.Operation, null),
         };
-        if (detail is { Length: > 280 }) detail = detail[..280] + "…";
-        return new ControllerApprovalItem(category, step.Operation, english, hebrew, detail);
+        // Whatever goes to an AI provider is shown in full (at most MaximumTextLength characters), so
+        // the owner sees all of it before approving. Local copies may be shortened to a preview; the
+        // card then says how long the whole is.
+        var length = detail?.Length ?? 0;
+        if (category != ControllerPermissionCategory.ExternalSend && detail is { Length: > PreviewLength })
+            detail = detail[..(char.IsHighSurrogate(detail[PreviewLength - 1]) ? PreviewLength - 1 : PreviewLength)];
+        return new ControllerApprovalItem(category, step.Operation, english, hebrew, detail, length);
     }
+
+    /// <summary>How much of a local copy an approval shows (anything sent to a provider is shown in full).</summary>
+    public const int PreviewLength = 280;
 
     private static ControllerResponse Refuse(ParsedControllerRequest request, ControllerStatus status, string code, string message) =>
         ControllerRequestParser.Error(request.RequestId, status, code, message) with { Steps = request.Arguments is ParsedBatch ? [] : null };
@@ -271,7 +446,8 @@ public sealed class ControllerDispatcher
     /// back here: the caller decides, with the per-step inverses, what to put back. Text a step
     /// produces (a translation) stays in FloatingTools and is handed to the step that names it.
     /// </summary>
-    private async Task<ControllerResponse> RunBatchAsync(ParsedControllerRequest request, ParsedBatch batch, IReadOnlyDictionary<int, Resolved> notes)
+    private async Task<ControllerResponse> RunBatchAsync(ParsedControllerRequest request, ParsedBatch batch, Authorization authorization,
+        ControllerPeer peer, CancellationToken token)
     {
         var before = Capture();
         if (batch.Expected is { } expected && Mismatch(expected, before) is { } mismatch)
@@ -283,8 +459,10 @@ public sealed class ControllerDispatcher
         for (var index = 0; index < batch.Steps.Count; index++)
         {
             var step = batch.Steps[index];
-            var stepNotes = notes.TryGetValue(index, out var resolved) ? new Dictionary<int, Resolved> { [0] = resolved } : [];
-            var run = await RunAsync(step, stepNotes, produced);
+            // Authorized at the start, and still authorized now: otherwise this step and the rest are not run.
+            var run = Revalidate(step, peer, authorization, token) is { } stopped
+                ? new Run(stopped)
+                : await RunAsync(step, peer, authorization, index, produced, token);
             if (run.Produced is { } text) produced[index + 1] = text;
             var response = run.Response;
             Activity?.Invoke(new ControllerActivity(DateTimeOffset.Now, step.Operation, response.Status, response.Changed, response.Code));
@@ -318,13 +496,23 @@ public sealed class ControllerDispatcher
 
     private sealed record Run(ControllerResponse Response, string? Produced = null);
 
-    /// <summary>What a step names, found in FloatingTools before anything runs: a note, and the conversation's messages.</summary>
-    private sealed record Resolved(NoteHandoffTarget? Note, ControllerTranscript? Transcript = null);
+    /// <summary>
+    /// What a step names, found in FloatingTools before anything runs: a note, the conversation's
+    /// messages, the provider and model a translation will use, the receipt an Undo names.
+    /// </summary>
+    private sealed record Resolved(NoteHandoffTarget? Note, ControllerTranscript? Transcript = null,
+        ControllerRouteBinding? Route = null, ControllerReceipt? Receipt = null);
 
-    /// <summary>What an operation did beyond the state comparison: content it changed and text it produced.</summary>
-    private sealed record Performed(OperationResult<bool> Result, bool ContentChanged = false, string? Produced = null, object? Data = null);
+    /// <summary>
+    /// What an operation did beyond the state comparison: content it changed, text it produced, and
+    /// the exact history step its command recorded (the only step a receipt is ever issued for).
+    /// <paramref name="Committed"/>: something was saved, whatever <paramref name="Result"/> says.
+    /// </summary>
+    private sealed record Performed(OperationResult<bool> Result, bool ContentChanged = false, string? Produced = null, object? Data = null,
+        IReversibleAction? Recorded = null, bool Committed = false);
 
-    private async Task<Run> RunAsync(ParsedControllerRequest request, IReadOnlyDictionary<int, Resolved> notes, IReadOnlyDictionary<int, string>? produced)
+    private async Task<Run> RunAsync(ParsedControllerRequest request, ControllerPeer peer, Authorization authorization, int index,
+        IReadOnlyDictionary<int, string>? produced, CancellationToken token)
     {
         var before = Capture();
         if (request.Operation == ControllerOperations.Hello)
@@ -341,18 +529,35 @@ public sealed class ControllerDispatcher
         if (Conflict(request.Arguments, before) is { } conflict)
             return new(Respond(request, ControllerStatus.Conflict, "state_changed", conflict, before, before, null));
         if (request.Arguments is HistoryArguments { Context: not ControllerHistoryContext.ToolOrder } item
-            && request.Operation == ControllerOperations.HistoryRedo)
-            return new(Respond(request, ControllerStatus.Denied, "redo_not_allowed",
-                $"Redo in {item.Context} would delete again; redo it in FloatingTools itself.", before, before, null));
+            && (request.Operation == ControllerOperations.HistoryRedo || item.Receipt is null))
+            return new(Respond(request, ControllerStatus.Denied, request.Operation == ControllerOperations.HistoryRedo ? "redo_not_allowed" : "receipt_required",
+                $"Only the Controller's own change in {item.Context} can be undone from here, with its receipt.", before, before, null));
         if (request.Arguments is ShortcutArguments { ExpectedKeys: { } expectedKeys } shortcut
             && !string.Equals(Workspace?.ShortcutKeys(shortcut.Id), expectedKeys, StringComparison.Ordinal))
             return new(Respond(request, ControllerStatus.Conflict, "state_changed", "The shortcut changed since.", before, before, null));
 
         var previousKeys = request.Arguments is ShortcutArguments s ? Workspace?.ShortcutKeys(s.Id) : null;
         var previousCustomized = request.Arguments is ShortcutArguments s2 && Workspace?.Shortcuts().FirstOrDefault(x => x.Id == s2.Id) is { } info ? info : null;
-        var performed = await PerformAsync(request, notes.TryGetValue(0, out var resolved) ? resolved : null, produced);
+        var resolved = authorization.Steps.TryGetValue(index, out var found) ? found : null;
+        // The step's authority (Codex closure review H2): the run's cancellation, plus this same
+        // Revalidate asked again by the workspace right before each side effect, after every wait.
+        using var authority = new ControllerStepAuthority(token, () => Revalidate(request, peer, authorization, token) is null);
+        Performed performed;
+        try
+        {
+            performed = await PerformAsync(request, resolved, produced, authority);
+        }
+        catch (OperationCanceledException) when (authority.Token.IsCancellationRequested)
+        {
+            performed = new(Cancelled(request.Operation));
+        }
+
+        // A request the instruction's end or a revocation cancelled reports that, whatever the tool said
+        // (unless the tool had already saved something: then what it saved is reported).
+        if (authority.Token.IsCancellationRequested && !performed.Committed && performed.Result.Succeeded is false && performed.Result.FailureCode != "cancelled")
+            performed = performed with { Result = Cancelled(request.Operation) };
         var after = Capture();
-        var changed = performed.ContentChanged && performed.Result.Succeeded || !SameState(before, after)
+        var changed = performed.ContentChanged && performed.Result.Succeeded || performed.Committed || !SameState(before, after)
             || request.Arguments is ShortcutArguments s3 && !string.Equals(previousKeys, Workspace?.ShortcutKeys(s3.Id), StringComparison.Ordinal);
         var persistence = changed ? Persist(request.Operation, request.Arguments) : ControllerPersistence.NotApplicable;
         var data = performed.Data is null ? (JsonElement?)null : Serialize(performed.Data);
@@ -365,13 +570,41 @@ public sealed class ControllerDispatcher
         if (ControllerOperations.IsRead(request.Operation))
             return new(Respond(request, ControllerStatus.Succeeded, null, null, before, after, null) with { Before = null, Data = data });
         var keysAfter = request.Arguments is ShortcutArguments s4 ? Workspace?.ShortcutKeys(s4.Id) : null;
-        var inverse = changed ? Inverse(request, before, after, previousCustomized, keysAfter) : null;
+        // Only for the exact step this operation's command recorded (Codex closure review H3).
+        var receipt = performed.Recorded is { } recorded ? IssueReceipt(request, recorded, authorization.ClientPath) : null;
+        var inverse = receipt is not null
+            ? Build(ControllerOperations.HistoryUndo, new HistoryArguments(FromContext(receipt.Context), null, null, receipt.Id))
+            : changed ? Inverse(request, before, after, previousCustomized, keysAfter) : null;
         return new(Respond(request, ControllerStatus.Succeeded, changed ? null : "no_change", null, before, after, inverse, changed, persistence),
             performed.Produced);
     }
 
-    private async Task<Performed> PerformAsync(ParsedControllerRequest request, Resolved? resolved, IReadOnlyDictionary<int, string>? produced)
+    private static OperationResult<bool> Cancelled(string operation) => OperationResult<bool>.Failure(OperationStatus.Cancelled,
+        operation == ControllerOperations.TranslationTranslate
+            ? "Stopped while it ran. The text may already have reached the provider; stopping does not recall it."
+            : "Stopped while it ran. It may have partly happened; nothing was rolled back.",
+        "cancelled");
+
+    /// <summary>
+    /// A receipt for exactly <paramref name="recorded"/>, the step the operation's own command
+    /// recorded. Never inferred from the history afterwards: an owner's change made while the
+    /// operation waited is never the Controller's to undo. If the owner changed that history since,
+    /// the receipt is already stale (receipt_stale when used), as for any later change.
+    /// </summary>
+    private ControllerReceipt IssueReceipt(ParsedControllerRequest request, IReversibleAction recorded, string? clientPath)
     {
+        var (english, hebrew, detail) = request.Arguments switch
+        {
+            CalendarEventArguments a => ($"Undo: remove the event AI Menu added on {a.Date}", $"ביטול: הסרת האירוע ש-AI Menu הוסיף ב-{a.Date}", a.Text),
+            _ => ($"Undo AI Menu's change: {recorded.Description}", $"ביטול השינוי של AI Menu: {recorded.Description}", (string?)null),
+        };
+        return _receipts.Issue(recorded.Context, recorded, clientPath, english, hebrew, detail);
+    }
+
+    private async Task<Performed> PerformAsync(ParsedControllerRequest request, Resolved? resolved, IReadOnlyDictionary<int, string>? produced,
+        ControllerStepAuthority authority)
+    {
+
         var note = resolved?.Note;
         var transcript = resolved?.Transcript;
         var navigation = _operations.Navigation!;
@@ -415,8 +648,17 @@ public sealed class ControllerDispatcher
                 return new(Changed(navigation.Move(ToTool(a.Tool), a.Position)));
             case (ControllerOperations.OrderReset, _):
                 return new(Changed(navigation.ResetOrder()));
-            case (ControllerOperations.HistoryUndo, HistoryArguments a):
-                return new(Changed(await items.UndoAsync(ToContext(a.Context))), ContentChanged: a.Context != ControllerHistoryContext.ToolOrder);
+            case (ControllerOperations.HistoryUndo, HistoryArguments { Context: ControllerHistoryContext.ToolOrder } a):
+                return new(Changed(await items.UndoAsync(ToContext(a.Context))));
+            case (ControllerOperations.HistoryUndo, HistoryArguments a) when resolved?.Receipt is { } receipt:
+            {
+                // Exactly the receipt's change, only while it is still the latest in its history.
+                var undone = await items.UndoExactAsync(receipt.Context, receipt.Action, authority);
+                if (undone.Succeeded || undone.FailureCode == "conflict") _receipts.Remove(receipt.Id);
+                return new(Changed(undone), ContentChanged: undone.Succeeded);
+            }
+            case (ControllerOperations.HistoryUndo, _):
+                return new(OperationResult<bool>.Failure(OperationStatus.InvalidInput, "Only the Controller's own change can be undone from here.", "receipt_required"));
             case (ControllerOperations.HistoryRedo, HistoryArguments a):
                 return new(Changed(await items.RedoAsync(ToContext(a.Context))));
         }
@@ -432,47 +674,57 @@ public sealed class ControllerDispatcher
                     _ => (object)workspace.AiModels(),
                 });
             case (ControllerOperations.PageOpen, PageArguments a):
-                return new(await workspace.OpenPageAsync(a.Page));
+                return new(await workspace.OpenPageAsync(a.Page, authority));
             case (ControllerOperations.ShortcutSet, ShortcutArguments a):
                 return new(workspace.SetShortcut(a.Id, a.Keys));
             case (ControllerOperations.NotesOpen, _) when note is not null:
-                return new(await workspace.OpenNoteAsync(note.Id));
+                return new(await workspace.OpenNoteAsync(note.Id, authority));
             case (ControllerOperations.NotesCreate, NoteCreateArguments a):
-                return Content(await workspace.CreateNoteAsync(a.Text, CancellationToken.None));
+                return Content(await workspace.CreateNoteAsync(a.Text, authority));
             case (ControllerOperations.NotesAppend, NoteAppendArguments a) when note is not null:
             {
                 var text = a.TextFromStep is { } from ? produced?.GetValueOrDefault(from) : a.Text;
                 if (string.IsNullOrWhiteSpace(text))
                     return new(OperationResult<bool>.Failure(OperationStatus.InvalidInput, "There is no text to add.", "no_text"));
-                return Content(await workspace.AppendToNoteAsync(note.Id, text, CancellationToken.None));
+                return Content(await workspace.AppendToNoteAsync(note.Id, text, authority));
             }
             case (ControllerOperations.NotesRead, _) when note is not null:
                 return new(OperationResult<bool>.Success(true), Data: workspace.ReadNote(note.Id, MaximumReadCharacters));
             case (ControllerOperations.CalendarShowDate, DateArguments a):
-                return new(await workspace.ShowCalendarDateAsync(ParseDate(a.Date)));
+                return new(await workspace.ShowCalendarDateAsync(ParseDate(a.Date), authority));
             case (ControllerOperations.CalendarAddEvent, CalendarEventArguments a):
-                return Content(await workspace.AddCalendarEventAsync(ParseDate(a.Date), a.Text, CancellationToken.None));
+            {
+                var added = await workspace.AddCalendarEventAsync(ParseDate(a.Date), a.Text, authority);
+                return Content(added) with { Recorded = added.Succeeded ? added.Value?.Recorded : null };
+            }
             case (ControllerOperations.CalendarRead, CalendarRangeArguments a):
                 return new(OperationResult<bool>.Success(true), Data: workspace.ReadCalendar(ParseDate(a.From), ParseDate(a.To), MaximumCalendarEvents));
             case (ControllerOperations.QuickChatNew, _):
-                return Content(await workspace.NewChatAsync(CancellationToken.None));
+                return Content(await workspace.NewChatAsync(authority));
             case (ControllerOperations.QuickChatDraft, TextArguments a):
-                return Content(await workspace.DraftChatAsync(a.Text, CancellationToken.None));
+                return Content(await workspace.DraftChatAsync(a.Text, authority));
             case (ControllerOperations.TranslationPrepare, TextArguments a):
-                return Content(await workspace.PrepareTranslationAsync(a.Text, CancellationToken.None));
+                return Content(await workspace.PrepareTranslationAsync(a.Text, authority));
             case (ControllerOperations.TranslationTranslate, TranslateArguments a):
             {
-                var translated = await workspace.TranslateAsync(a.Text, a.Language, CancellationToken.None);
-                return translated.Succeeded
-                    ? new(OperationResult<bool>.Success(true), ContentChanged: true, Produced: translated.Value)
-                    : new(OperationResult<bool>.Failure(translated.Status, translated.Message ?? "The text was not translated.", translated.FailureCode));
+                // Only to the provider and model the owner approved (approval_stale otherwise).
+                var translated = await workspace.TranslateAsync(a.Text, a.Language, resolved?.Route, authority);
+                if (!translated.Succeeded || translated.Value is not { } saved)
+                    return new(OperationResult<bool>.Failure(translated.Status, translated.Message ?? "The text was not translated.", translated.FailureCode));
+                // Saved in the history: reported as such, also when the step was revoked since. Its text
+                // is handed to a later step only while this one may still act.
+                return saved.Text is { } text
+                    ? new(OperationResult<bool>.Success(true), ContentChanged: true, Produced: authority.MayStillAct ? text : null, Committed: true)
+                    : new(OperationResult<bool>.Failure(OperationStatus.Failed, "The text has several meanings, so it was saved without a translation.", "not_translated"), Committed: true);
             }
             case (ControllerOperations.TextCaptureStart, _):
                 return Content(workspace.StartTextCapture());
             case (ControllerOperations.ConversationCopy, _) when transcript is not null:
                 return Content(workspace.CopyTranscript(transcript));
             case (ControllerOperations.ConversationToNote, ConversationNoteArguments a) when transcript is not null:
-                return Content(await workspace.TranscriptToNoteAsync(transcript, a.Note is null ? null : note?.Id, CancellationToken.None));
+                return Content(await workspace.TranscriptToNoteAsync(transcript, a.Note is null ? null : note?.Id, authority));
+
+
             default:
                 return new(OperationResult<bool>.Failure(OperationStatus.InvalidInput, "Unsupported operation."));
         }

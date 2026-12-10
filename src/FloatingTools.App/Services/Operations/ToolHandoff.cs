@@ -1,3 +1,5 @@
+using FloatingTools.App.Services.Controller;
+
 namespace FloatingTools.App.Services.Operations;
 
 /// <summary>
@@ -21,6 +23,14 @@ public interface IToolHandoff
             : kind == NotesContentKind.Markdown
                 ? AddMarkdownToNotesAsync(text, cancellationToken)
                 : AddToNotesAsync(text, cancellationToken);
+
+    /// <summary>
+    /// <see cref="AddToNotesAsync(string, NotesContentKind, Guid?, CancellationToken)"/> for a Controller
+    /// step: Notes asks <paramref name="authority"/> again right before it creates, opens or changes a note.
+    /// Unavailable unless the handoff carries the authority that far.
+    /// </summary>
+    Task<OperationResult<Guid>> AddToNotesForStepAsync(string text, NotesContentKind kind, Guid? appendTo, ControllerStepAuthority authority) =>
+        Task.FromResult(OperationResult<Guid>.Failure(OperationStatus.Unavailable, "That tool is not available here."));
 
     /// <summary>A new note holding <paramref name="text"/> as plain paragraphs, opened in Notes.</summary>
     Task<OperationResult<Guid>> AddToNotesAsync(string text, CancellationToken cancellationToken = default);
@@ -66,8 +76,17 @@ public sealed class ApplicationToolHandoff(
     Func<string, OperationResult<bool>> openInTranslation,
     Func<string, CancellationToken, Task<OperationResult<Guid>>>? addMarkdownToNotes = null,
     Func<string, NotesContentKind, Guid, CancellationToken, Task<OperationResult<Guid>>>? appendToNote = null,
-    Func<NoteHandoffTarget?>? lastOpenedNote = null) : IToolHandoff
+    Func<NoteHandoffTarget?>? lastOpenedNote = null,
+    Func<string, NotesContentKind, Guid?, ControllerStepAuthority, Task<OperationResult<Guid>>>? addToNotesForStep = null) : IToolHandoff
 {
+    public Task<OperationResult<Guid>> AddToNotesForStepAsync(string text, NotesContentKind kind, Guid? appendTo, ControllerStepAuthority authority)
+    {
+        if (Refuse<Guid>(text) is { } refused) return Task.FromResult(refused);
+        return addToNotesForStep is null
+            ? Task.FromResult(OperationResult<Guid>.Failure(OperationStatus.Unavailable, "That tool is not available here."))
+            : addToNotesForStep(text, kind, appendTo, authority);
+    }
+
     public NoteHandoffTarget? LastOpenedNote => appendToNote is null ? null : lastOpenedNote?.Invoke();
 
     public Task<OperationResult<Guid>> AddToNotesAsync(string text, NotesContentKind kind, Guid? appendTo, CancellationToken cancellationToken = default)

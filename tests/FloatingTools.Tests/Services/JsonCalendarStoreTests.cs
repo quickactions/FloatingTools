@@ -1,5 +1,6 @@
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
+using FloatingTools.App.Services.Controller;
 
 namespace FloatingTools.Tests.Services;
 
@@ -149,6 +150,58 @@ public sealed class JsonCalendarStoreTests : IDisposable
 
         Assert.Equal(CalendarState.CurrentSchemaVersion, state.SchemaVersion);
         Assert.Equal(id, Assert.Single(state.Entries).Id);
+    }
+
+    // ------------------------------------------------------------------ a Controller step's save
+
+    [Fact]
+    public async Task AStepRevokedOnceTheTemporaryFileIsWritten_ReplacesNothing_AndLeavesNoTemporaryFile()
+    {
+        var store = CreateStore();
+        await store.SaveAsync(new CalendarState { Entries = [Entry(new DateOnly(2026, 1, 1), "old")] });
+        var before = await File.ReadAllBytesAsync(store.StoragePath);
+        // Exactly the store FloatingTools uses: still allowed until its temporary file is complete.
+        var asked = 0;
+        using var authority = new ControllerStepAuthority(CancellationToken.None, () =>
+        {
+            asked++;
+            return !File.Exists(store.StoragePath + ".tmp");
+        });
+        Assert.True(authority.MayStillAct);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            store.SaveForStepAsync(new CalendarState { Entries = [Entry(new DateOnly(2027, 2, 2), "new")] }, authority));
+
+        Assert.True(asked > 1);
+        Assert.Equal(before, await File.ReadAllBytesAsync(store.StoragePath));
+        Assert.False(File.Exists(store.StoragePath + ".tmp"));
+        // The store is not left locked: the owner's next save works.
+        await store.SaveAsync(new CalendarState { Entries = [Entry(new DateOnly(2027, 2, 2), "owner's")] });
+        Assert.Equal("owner's", Assert.Single((await store.LoadAsync()).Entries).Text);
+    }
+
+    [Fact]
+    public async Task AStepRevokedBeforeTheFirstSave_CreatesNoCalendarFile()
+    {
+        var store = CreateStore();
+        using var authority = new ControllerStepAuthority(CancellationToken.None, () => !File.Exists(store.StoragePath + ".tmp"));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            store.SaveForStepAsync(new CalendarState { Entries = [Entry(new DateOnly(2027, 2, 2), "new")] }, authority));
+
+        Assert.Empty(Directory.GetFiles(_directory));
+    }
+
+    [Fact]
+    public async Task AStepStillAllowed_IsSaved()
+    {
+        var store = CreateStore();
+        using var authority = ControllerStepAuthority.Unchecked();
+
+        await store.SaveForStepAsync(new CalendarState { Entries = [Entry(new DateOnly(2027, 2, 2), "new")] }, authority);
+
+        Assert.Equal("new", Assert.Single((await store.LoadAsync()).Entries).Text);
+        Assert.False(File.Exists(store.StoragePath + ".tmp"));
     }
 
     [Fact]

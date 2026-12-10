@@ -28,4 +28,23 @@ public sealed class AiSettings
 
     /// <summary>Notes AI "Other" (the user's own instruction).</summary>
     public AiToolSettings NotesOther { get; set; } = new();
+
+    /// <summary>What the owner confirmed about provider privacy terms (Settings → Privacy &amp; security).</summary>
+    public AiPrivacySettings Privacy { get; set; } = new();
+}
+
+/// <summary>
+/// Provider terms FloatingTools cannot check by itself, confirmed by the owner. A provider whose
+/// terms allow training on API content unless the account is set up otherwise is not used until
+/// the owner confirms the account qualifies (fail closed).
+/// </summary>
+public sealed class AiPrivacySettings
+{
+    /// <summary>
+    /// Kept only so settings saved by an earlier version load unchanged. It no longer turns Gemini on:
+    /// an owner's statement is not verification of Google's paid-project terms, so Gemini is not used.
+    /// </summary>
+    public bool GeminiPaidTierConfirmed { get; set; }
+
+    public DateTimeOffset? GeminiConfirmedAt { get; set; }
 }

@@ -53,7 +53,7 @@ Both suites pin the same SHA-256 of the file, so a change on one side fails the 
 | `panel.zoom` | either `change` (`in`, `out`, `reset`) or `percent` (80–140, used by inverses), `expected_percent?` | Zoom. |
 | `order.move` | `tool`, `position` (1–5), `expected_order?` | Move a tool in the order. |
 | `order.reset` | `expected_order?` | Default order. |
-| `history.undo` | `context` (`notes`, `quick_chat`, `translation`, `calendar`, `tool_order`), `expected_order?`, `expected_undo_count?` | Undo in that history. |
+| `history.undo` | `context` (`notes`, `quick_chat`, `translation`, `calendar`, `tool_order`), `expected_order?`, `expected_undo_count?`, `receipt?` | Undo in that history. In the tool order it is app control. In a content history it is item create, and it needs the `receipt` (32 lowercase hex characters) FloatingTools returned for the Controller's own change there. Without one: `denied` / `receipt_required`. With one that is unknown, used, for another program, or no longer the latest step: `conflict` / `receipt_stale`. A receipt with `tool_order` is `invalid_input`. |
 | `history.redo` | `context` (`tool_order` only), `expected_order?`, `expected_undo_count?` | Redo in the tool order. Any other context is `denied` / `redo_not_allowed`. |
 | `batch.run` | `steps` (1–3), `expected?` | Several changes in order; see below. |
 | `capabilities.read` | `{}` | Every operation with its permission category and the owner's policy for it (`data`). |
@@ -119,6 +119,8 @@ Each `expected_*` value is checked on the UI thread, in the same step that appli
   - `invalid_arguments`, `invalid_envelope`, `invalid_request_id`, `malformed_json`, `request_size`, `request_timeout`;
   - `wrong_protocol`, `unsupported_operation`, `unsupported_version`, `redo_not_allowed`, `internal_error`.
   - version 3, permissions: `stage_gated`, `permission_denied`, `instruction_required`, `approval_declined`, `approval_timeout`, `approval_unavailable`;
+  - version 3, authorization at each step: `authorization_changed` (Controller access, the pairing or a permission changed after approval), `instruction_ended`, `approval_stale` (the translation route differs from the approved one), `cancelled`;
+  - version 3, receipts and names: `receipt_required`, `receipt_stale`, `note_not_resolved` (a note named by title did not match exactly one note; the owner is told which in FloatingTools), `lookup_limit` (more than 3 title lookups in one instruction);
   - version 3, items: `note_not_found`, `ambiguous_note`, `no_last_note`, `invalid_title`, `not_opened`, `not_created`, `day_full`, `date_out_of_range`, `no_text`, `empty_text`;
   - version 3, settings and translation: `unknown_shortcut`, `not_customizable`, `shortcut_conflict`, `invalid_keys`, `translation_busy`, `not_translated`, `unsupported_language`, `not_translatable`;
   - version 3, the conversation: `no_selection`, `no_answer`, `nothing_to_copy`, `too_long`.
@@ -145,7 +147,8 @@ Each `expected_*` value is checked on the UI thread, in the same step that appli
 | `history.undo` `tool_order` | `history.redo` `tool_order` |
 | `shortcut.set` | `shortcut.set` with the earlier keys, `expected_keys` = the new keys |
 | `page.open` that changes the tool or panel | as `navigation.*` above (another page of the same tool has none) |
-| `calendar.show_date`, notes, calendar events, Quick Chat, translation, capture | none. Items are undone in FloatingTools with Ctrl+Z. |
+| `calendar.show_date`, notes, Quick Chat, translation, capture | none. Items are undone in FloatingTools with Ctrl+Z. |
+| a change that records a step in an item history (for example `calendar.add_event`) | `history.undo` with that context and the step's `receipt`. It is valid only for the AI Menu program it was issued to, only while that step is still the latest, and only once. |
 | item `history.undo` | none (Redo of a deletion stays in FloatingTools' UI) |
 
 AI Menu accepts only the guarded inverses from its own closed table (see its `FloatingToolsPlanner.ReadInverse`) and never sends an inverse from another source.
@@ -158,6 +161,7 @@ The version is an integer. A request for any other version is answered `unsuppor
 |---|---|---|
 | 1 | The operation table above without `batch.run`; four tools; `order.move` positions 1–4 | Not any more: refused with `unsupported_version`. AI Menu reports the mismatch and asks for both apps to be updated. |
 | 2 | `batch.run`; the `controller` tool (five tools, positions 1–5); `steps` in the answer | Not any more: refused with `unsupported_version`. |
-| 3 | Capabilities, settings reads, pages, shortcuts, notes, calendar, Quick Chat, translation and capture operations; `text_from_step`; owner permissions and approvals; `page` in the state; `data` in the answer | FloatingTools and AI Menu from 4 December 2026 |
+| 3 | Capabilities, settings reads, pages, shortcuts, notes, calendar, Quick Chat, translation and capture operations; `text_from_step`; owner permissions and approvals; `page` in the state; `data` in the answer. Revised on 9 December 2026, before any release: the `receipt` argument of `history.undo`, and the codes for receipts, per-step authorization and note names. Both apps' fixtures were updated together. | FloatingTools and AI Menu from 9 December 2026 |
+
 
 Both apps are updated together. An AI Menu and a FloatingTools of different versions fails clearly with `unsupported_version` and changes nothing.

@@ -183,7 +183,7 @@ public sealed class QuickChatAiServiceTests : IDisposable
         using var ai = TestAi.OpenAi(
             (_, _) => Task.FromResult(SseResponse(Delta("Hello "), Delta("world"), Completed())),
             key: "quick-key",
-            model: "quick-model");
+            model: "gpt-6-luna");
         var service = CreateService(ai);
 
         var text = await service.GetResponseAsync(State(User("Hi")));
@@ -192,7 +192,7 @@ public sealed class QuickChatAiServiceTests : IDisposable
         Assert.Equal("Bearer quick-key", ai.LastRequest.Headers["Authorization"]);
         Assert.Equal("https://api.openai.com/v1/responses", ai.LastRequest.Uri.ToString());
         var body = ai.LastRequest.Json();
-        Assert.Equal("quick-model", body.GetProperty("model").GetString());
+        Assert.Equal("gpt-6-luna", body.GetProperty("model").GetString());
         Assert.True(body.GetProperty("stream").GetBoolean());
         Assert.Equal("Hi", body
             .GetProperty("input")[0]

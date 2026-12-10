@@ -405,7 +405,7 @@ public sealed partial class ControllerDispatcherTests
     {
         var world = new World();
 
-        var undo = await world.Run(ControllerOperations.HistoryUndo, new HistoryArguments(ControllerHistoryContext.Notes));
+        var undo = await world.Run(ControllerOperations.HistoryUndo, new HistoryArguments(ControllerHistoryContext.ToolOrder));
 
         Assert.Equal(ControllerStatus.NothingToDo, undo.Status);
         Assert.Equal("nothing_to_do", undo.Code);
@@ -413,19 +413,24 @@ public sealed partial class ControllerDispatcherTests
     }
 
     [Fact]
-    public async Task HistoryUndo_OfAnItem_RunsTheItemsOwnUndo_WithoutAnInverse()
+    public async Task HistoryUndo_OfTheOwnersOwnItemChange_IsRefused_AndUndoesNothing()
     {
-        var world = new World();
-        var restored = false;
-        world.History.Record(new TestAction(HistoryContext.Calendar, () => restored = true));
+        // Codex review H3: an Undo in a content history is not App Control. Without the receipt of a
+        // change the Controller made, nothing in Notes, Quick Chat, Translation or Calendar is undone.
+        foreach (var context in new[] { ControllerHistoryContext.Calendar, ControllerHistoryContext.Notes, ControllerHistoryContext.QuickChat, ControllerHistoryContext.Translation })
+        {
+            var world = new World();
+            var restored = false;
+            world.History.Record(new TestAction(Enum.Parse<HistoryContext>(context.ToString()), () => restored = true));
 
-        var undo = await world.Run(ControllerOperations.HistoryUndo, new HistoryArguments(ControllerHistoryContext.Calendar));
+            var undo = await world.Run(ControllerOperations.HistoryUndo, new HistoryArguments(context));
 
-        Assert.Equal(ControllerStatus.Succeeded, undo.Status);
-        Assert.True(restored);
-        Assert.True(undo.Changed); // the history counts moved
-        Assert.Equal(ControllerPersistence.Saved, undo.Persistence);
-        Assert.Null(undo.Inverse); // putting it back is a redo in FloatingTools itself
+            Assert.Equal(ControllerStatus.Denied, undo.Status);
+            Assert.Equal("receipt_required", undo.Code);
+            Assert.False(restored);
+            Assert.False(undo.Changed);
+            Assert.True(world.History.CanUndo(Enum.Parse<HistoryContext>(context.ToString())));
+        }
     }
 
     [Fact]
@@ -623,6 +628,9 @@ public sealed partial class ControllerDispatcherTests
         public TimeSpan WindowOperationsSettle { get; set; } = TimeSpan.FromMilliseconds(200);
         public List<ControllerActivity> Activity { get; } = [];
         public IControllerWorkspace? Workspace { get; init; }
+
+        /// <summary>Builds a workspace from this world's own toolbar, order, window and history (the real workspace in tests).</summary>
+        public Func<World, IControllerWorkspace>? WorkspaceFactory { get; init; }
         public ControllerSettings ControllerSettings { get; } = new();
         public int PermissionSaves { get; private set; }
         public ControllerPermissions Permissions => _permissions ??= new(ControllerSettings, () => PermissionSaves++, ContentDisclosureAvailable);
@@ -630,6 +638,7 @@ public sealed partial class ControllerDispatcherTests
         public bool ContentDisclosureAvailable { get; init; }
         public ControllerApprovals Approvals { get; init; } = new();
         public ControllerInstructionScope Instruction { get; } = new();
+        public IAiMenuClientTrust? ClientTrust { get; init; }
 
         private ControllerDispatcher Dispatcher => _dispatcher ??= Create();
 
@@ -644,7 +653,7 @@ public sealed partial class ControllerDispatcherTests
                 Items = new ItemOperations(History, null, null, null, null)
             };
             var dispatcher = new ControllerDispatcher(operations, () => Language, () => Enabled, "1.0.0.0") { QueueTimeout = QueueTimeout,
-                Workspace = Workspace, Permissions = Permissions, Approvals = Approvals, Instruction = Instruction };
+                Workspace = Workspace ?? WorkspaceFactory?.Invoke(this), Permissions = Permissions, Approvals = Approvals, Instruction = Instruction, ClientTrust = ClientTrust };
             dispatcher.Activity += Activity.Add;
             return dispatcher;
         }
@@ -656,6 +665,8 @@ public sealed partial class ControllerDispatcherTests
             Dispatcher.ExecuteAsync(new ParsedControllerRequest("test-1", operation, arguments), peer);
 
         public Task<ControllerResponse> RunBatch(ParsedBatch batch, ControllerPeer peer) => Run(ControllerOperations.BatchRun, batch, peer);
+
+        public void CancelRunning() => Dispatcher.CancelRunning();
 
         public Task<ControllerResponse> RunInverse(ControllerInverse inverse) =>
             Run(inverse.Operation, inverse.Arguments.Deserialize(ControllerOperations.Arguments[inverse.Operation], ControllerProtocol.Json)!);
@@ -677,7 +688,11 @@ public sealed partial class ControllerDispatcherTests
         public bool IsDragActive => Drag;
         public bool IsApplicationHidden => Hidden;
         public bool IsToolbarReady => !Hidden;
-        public bool IsPanelVisible => !Hidden && toolbar.PanelState != PanelState.Closed;
+        /// <summary>When set, decides whether the panel shows (a test acts while an operation waits for it).</summary>
+        public Func<bool>? PanelVisibility { get; set; }
+
+        public bool IsPanelVisible => PanelVisibility?.Invoke() ?? (!Hidden && toolbar.PanelState != PanelState.Closed);
+
         public DockSide? CurrentDockSide => Side;
 
         public void ShowApplication() { if (!IgnoreActions) Hidden = false; }

@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace FloatingTools.App.Services.Pdf.Pdfium;
 
 /// <summary>
-/// The small part of the PDFium C API FloatingTools uses (bblanchon.PDFium.Win32 157.0.8086,
+/// The small part of the PDFium C API FloatingTools uses (bblanchon.PDFium.Win32 160.0.8193,
 /// built without V8/XFA: no JavaScript engine is present). Signatures follow the package's
 /// public headers. PDFium is not thread-safe: every call here is made on
 /// <see cref="PdfiumThread"/> only, never on the WPF dispatcher.

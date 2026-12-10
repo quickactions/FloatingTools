@@ -85,7 +85,7 @@ public partial class NotesToolViewModel : ObservableObject
         };
         _activeNoteEditor.SelectedImageChanged += (_, _) => OnPropertyChanged(nameof(SelectedImageBlock));
         _collection = new NoteCollectionViewModel(
-            _now, () => ActiveNote, _ => ResolveCurrentForLeavingAsync(), SetActive,
+            _now, () => ActiveNote, note => ResolveForLeavingAsync(note), SetActive,
             note =>
             {
                 InitializeImagePaths(note);
@@ -387,6 +387,32 @@ public partial class NotesToolViewModel : ObservableObject
         if (IsReadOnly) return Task.CompletedTask;
         ShowNotePage();
         return _collection.NewNoteAsync();
+    }
+
+    /// <summary>
+    /// The Controller's new note: New note, with the step's authority asked again right before the
+    /// note is created (after the open note was saved). Null when Notes cannot be changed.
+    /// </summary>
+    public async Task<NoteDocument?> CreateNoteForStepAsync(Services.Controller.ControllerStepAuthority authority)
+    {
+        ArgumentNullException.ThrowIfNull(authority);
+        if (IsReadOnly) return null;
+        authority.ThrowIfRevoked();
+        ShowNotePage();
+        return await _collection.NewNoteAsync(authority);
+    }
+
+    /// <summary>
+    /// The Controller's open note: selecting it, with the step's authority asked again right before
+    /// the note is selected (after the open note was saved).
+    /// </summary>
+    public Task SelectNoteForStepAsync(NoteDocument note, Services.Controller.ControllerStepAuthority authority)
+    {
+        ArgumentNullException.ThrowIfNull(note);
+        ArgumentNullException.ThrowIfNull(authority);
+        authority.ThrowIfRevoked();
+        ShowNotePage();
+        return _collection.SelectNoteAsync(note, authority);
     }
 
     [RelayCommand]
@@ -1608,17 +1634,18 @@ public partial class NotesToolViewModel : ObservableObject
         }
     }
 
-    private async Task ResolveCurrentForLeavingAsync(CancellationToken cancellationToken = default)
+    private Task ResolveCurrentForLeavingAsync(CancellationToken cancellationToken = default)
     {
         CancelDebounce();
-        if (ActiveNote is null)
-        {
-            return;
-        }
+        return ActiveNote is { } active ? ResolveForLeavingAsync(active, cancellationToken) : Task.CompletedTask;
+    }
 
-        if (ActiveNote.IsTemporary)
+    private async Task ResolveForLeavingAsync(NoteDocument leaving, CancellationToken cancellationToken = default)
+    {
+        CancelDebounce();
+        if (leaving.IsTemporary)
         {
-            var temporary = ActiveNote;
+            var temporary = leaving;
             var assets = _activeNoteEditor.GetAssetNames(temporary)
                 .Concat(_activeNoteEditor.DiscardUndoHistory(temporary.Id))
                 .ToArray();
@@ -1627,14 +1654,14 @@ public partial class NotesToolViewModel : ObservableObject
             return;
         }
 
-        UpdateAutomaticTitle(ActiveNote);
-        if (ShouldPersist(ActiveNote))
+        UpdateAutomaticTitle(leaving);
+        if (ShouldPersist(leaving))
         {
-            EnsureSavedMembership(ActiveNote);
+            EnsureSavedMembership(leaving);
         }
         else
         {
-            RemoveFromSavedNotes(ActiveNote);
+            RemoveFromSavedNotes(leaving);
         }
 
         await SaveSnapshotAsync(cancellationToken);

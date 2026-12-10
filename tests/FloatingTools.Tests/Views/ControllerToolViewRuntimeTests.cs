@@ -18,9 +18,11 @@ namespace FloatingTools.Tests.Views;
 
 /// <summary>
 /// The Controller tool's approvals and copying in a real, laid-out view, in both themes and both
-/// languages: an approval is answered only by the owner's own press on its button (a Click raised
-/// by code or by UI Automation is refused), and messages can be copied one at a time, all at once,
-/// or chosen, without anything moving.
+/// languages: an approval is answered only after a press on that very button, once it has been shown
+/// for a moment (a bare Click raised by code or UI Automation Invoke is refused). The press here is
+/// itself raised in-process, which is the guard's limit: it stops accidental and bare-Invoke answers,
+/// not synthesized input. Messages can be copied one at a time, all at once, or chosen, without
+/// anything moving.
 /// </summary>
 [Collection(WpfResourceCollection.Name)]
 public sealed class ControllerToolViewRuntimeTests
@@ -55,12 +57,14 @@ public sealed class ControllerToolViewRuntimeTests
                 allow.Command?.Execute(null);
                 Drain();
                 Assert.True(entry.IsApprovalPending);
-                Assert.False(asking.IsCompleted);
+                // Not answered, not even a moment later (an answer completes through the thread pool).
+                Assert.False(PumpUntil(() => asking.IsCompleted, TimeSpan.FromMilliseconds(300)));
 
                 // The owner's press, then its click: answered.
                 Press(allow);
                 Drain();
-                Assert.True(asking.IsCompleted);
+                Assert.False(entry.IsApprovalPending);
+                Assert.True(PumpUntil(() => asking.IsCompleted, TimeSpan.FromSeconds(5)));
                 Assert.Equal(ControllerApprovalAnswer.AllowOnce, asking.Result.Answer);
                 Assert.False(allow.IsVisible);
                 Assert.True(Named<TextBlock>(view, "ApprovalOutcomeText").IsVisible);
@@ -83,7 +87,7 @@ public sealed class ControllerToolViewRuntimeTests
                 Press(Named<Button>(view, "DenyButton"));
                 Drain();
                 Assert.True(Assert.Single(model.Entries).IsApprovalPending);
-                Assert.False(asking.IsCompleted);
+                Assert.False(PumpUntil(() => asking.IsCompleted, TimeSpan.FromMilliseconds(300)));
 
                 // Pressing one button and clicking another does not count either.
                 Thread.Sleep(ControllerToolView.ApprovalArmDelay + TimeSpan.FromMilliseconds(50));
@@ -91,10 +95,11 @@ public sealed class ControllerToolViewRuntimeTests
                 deny.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent });
                 Named<Button>(view, "AllowOnceButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 Drain();
-                Assert.False(asking.IsCompleted);
+                Assert.False(PumpUntil(() => asking.IsCompleted, TimeSpan.FromMilliseconds(300)));
 
                 Press(deny);
                 Drain();
+                Assert.True(PumpUntil(() => asking.IsCompleted, TimeSpan.FromSeconds(5)));
                 Assert.Equal(ControllerApprovalAnswer.Deny, asking.Result.Answer);
             }
             finally
@@ -295,6 +300,25 @@ public sealed class ControllerToolViewRuntimeTests
 
     private static void Drain() =>
         Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+
+    /// <summary>
+    /// Keeps the dispatcher running until <paramref name="condition"/> holds or the time is up. An answered
+    /// approval completes AskAsync through the thread pool and back onto this dispatcher, so one Drain
+    /// can come too early (the cause of the intermittent Light/English failure); this waits for it
+    /// without blocking the thread it needs.
+    /// </summary>
+    private static bool PumpUntil(Func<bool> condition, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (!condition())
+        {
+            if (DateTime.UtcNow >= deadline) return false;
+            Thread.Sleep(10);
+            Drain();
+        }
+
+        return true;
+    }
 
     private sealed class RecordingClipboard : IClipboardService
     {

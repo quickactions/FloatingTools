@@ -167,6 +167,9 @@ public static partial class ControllerRequestParser
                                       && history.Context != ControllerHistoryContext.ToolOrder =>
             "Expected values apply only to the tool order history.",
         HistoryArguments { ExpectedUndoCount: < 0 } => "The expected history count cannot be negative.",
+        HistoryArguments { Receipt: { } receipt } history when history.Context == ControllerHistoryContext.ToolOrder || !ReceiptPattern().IsMatch(receipt) =>
+            "A receipt is the one FloatingTools returned for a change the Controller made in that tool.",
+
         BatchArguments batch when batch.Steps.Count is < 1 or > ControllerProtocol.MaximumBatchSteps =>
             $"A batch has 1 to {ControllerProtocol.MaximumBatchSteps} steps.",
         BatchArguments { Expected.ToolOrder: { } order } when !IsCompleteOrder(order) => "The expected order must list each tool once.",
@@ -235,6 +238,9 @@ public static partial class ControllerRequestParser
 
     [GeneratedRegex("^[a-z]{2,3}$")]
     private static partial Regex LanguagePattern();
+
+    [GeneratedRegex("^[0-9a-f]{32}$")]
+    private static partial Regex ReceiptPattern();
 
     private static bool IsCompleteOrder(IReadOnlyList<ControllerTool> order) =>
         order.Count == Enum.GetValues<ControllerTool>().Length && order.Distinct().Count() == order.Count

@@ -57,6 +57,85 @@ public sealed partial class ControllerSettingsViewModel : ObservableObject
     [CommunityToolkit.Mvvm.Input.RelayCommand]
     private void ResetPermissions() => _permissions?.ResetAll();
 
+    private PairedAiMenuServer? _pairing;
+
+    private readonly SynchronizationContext? _ui = SynchronizationContext.Current;
+
+    /// <summary>
+    /// The one AI Menu program FloatingTools exchanges Controller messages with, in both directions.
+    /// Nothing pairs by itself: only the owner's Pair here, for the path shown.
+    /// </summary>
+    public PairedAiMenuServer? Pairing
+    {
+        get => _pairing;
+        init
+        {
+            _pairing = value;
+            if (value is not null) value.Changed += (_, _) => OnUi(RefreshPairing);
+        }
+    }
+
+    public string PairedAiMenuText => _pairing?.PairedPath is { } path
+        ? "FloatingTools exchanges Controller messages only with AI Menu at " + path + ". Another program gets nothing and is refused."
+        : "No AI Menu is paired. Until you pair one here, FloatingTools sends nothing to AI Menu and serves nothing to it.";
+
+    /// <summary>The program that answered or connected while nothing was paired, waiting for the owner's Pair or Ignore.</summary>
+    public string? PendingAiMenuPath => _pairing is { PairedPath: null, PendingPath: { } path } ? path : null;
+
+    public bool HasPendingAiMenu => PendingAiMenuPath is not null;
+
+    public string PendingAiMenuText => PendingAiMenuPath is { } path
+        ? "A program at " + path + " asked to work with FloatingTools as AI Menu. Pair it only if this is where you installed Adaptive AI Menu."
+        : "";
+
+    public bool CanForgetAiMenu => _pairing?.PairedPath is not null;
+
+    /// <summary>
+    /// Called when the owner turns control off or changes the pairing here: the Controller request
+    /// running now stops (its current step is cancelled, no further step runs).
+    /// </summary>
+    public Action? AuthorizationChanged { get; init; }
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void PairAiMenu()
+    {
+        if (_pairing is null || PendingAiMenuPath is not { } shown) return;
+        ErrorMessage = _pairing.Pair(shown) ? null : "Not paired: the program changed or settings could not be saved. Retry from AI Menu.";
+        AuthorizationChanged?.Invoke();
+        RefreshPairing();
+    }
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void IgnoreAiMenu()
+    {
+        _pairing?.Ignore();
+        RefreshPairing();
+    }
+
+    [CommunityToolkit.Mvvm.Input.RelayCommand]
+    private void ForgetAiMenu()
+    {
+        if (_pairing is null) return;
+        ErrorMessage = _pairing.Forget() ? null : "Could not save settings.";
+        AuthorizationChanged?.Invoke();
+        RefreshPairing();
+    }
+
+    private void RefreshPairing()
+    {
+        OnPropertyChanged(nameof(PairedAiMenuText));
+        OnPropertyChanged(nameof(PendingAiMenuPath));
+        OnPropertyChanged(nameof(HasPendingAiMenu));
+        OnPropertyChanged(nameof(PendingAiMenuText));
+        OnPropertyChanged(nameof(CanForgetAiMenu));
+    }
+
+    private void OnUi(Action action)
+    {
+        if (_ui is null || SynchronizationContext.Current == _ui) action();
+        else _ui.Post(_ => action(), null);
+    }
+
     public IReadOnlyList<ControllerAccessChoice> AccessChoices { get; } =
     [
         new(false, "Off"),
@@ -80,7 +159,12 @@ public sealed partial class ControllerSettingsViewModel : ObservableObject
             }
 
             ErrorMessage = null;
-            if (!value) _lastActivity = null;
+            if (!value)
+            {
+                _lastActivity = null;
+                AuthorizationChanged?.Invoke();
+            }
+
             OnPropertyChanged();
             OnPropertyChanged(nameof(StatusText));
             _ = _host.ApplyAsync(value);

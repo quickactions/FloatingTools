@@ -73,8 +73,8 @@ public sealed class AiTranslationServiceTests
         {
             Ai = new AiSettings
             {
-                DefaultModel = "future-application-model",
-                Translation = new AiToolSettings { Model = "translation-pinned-model" }
+                DefaultModel = "gpt-6-sol",
+                Translation = new AiToolSettings { Model = "gpt-5.4-nano" }
             }
         };
         using var ai = TestAi.OpenAi(
@@ -87,7 +87,7 @@ public sealed class AiTranslationServiceTests
                     ResponseWithTranslation("שלום", "en"));
             },
             key: "application-key",
-            model: "future-application-model",
+            model: "gpt-6-sol",
             settings: settings);
         var service = new AiTranslationService(ai.Client);
 
@@ -95,7 +95,7 @@ public sealed class AiTranslationServiceTests
 
         Assert.Equal("שלום", result.MainTranslation);
         Assert.Equal("application-key", capturedRequest!.Headers.Authorization!.Parameter);
-        Assert.Contains("\"model\":\"translation-pinned-model\"", capturedBody);
+        Assert.Contains("\"model\":\"gpt-5.4-nano\"", capturedBody);
         Assert.Contains("translation_result", capturedBody);
     }
 
@@ -370,11 +370,11 @@ public sealed class AiTranslationServiceTests
             return Task.FromResult(JsonResponse(
                 HttpStatusCode.OK,
                 ResponseWithTranslation("שלום", "en")));
-        }, model: "model-a");
+        }, model: "gpt-6-luna");
         var service = new AiTranslationService(ai.Client);
 
         await service.TranslateAsync("Hello", "en", "he", CancellationToken.None);
-        ai.Settings.Ai.DefaultModel = "model-b";
+        ai.Settings.Ai.DefaultModel = "gpt-5.6-luna";
         await service.TranslateAsync("Hello", "en", "he", CancellationToken.None);
 
         Assert.Equal(2, requestCount);
@@ -391,7 +391,8 @@ public sealed class AiTranslationServiceTests
             return Task.FromResult(request.RequestUri!.Host.Contains("anthropic", StringComparison.Ordinal)
                 ? JsonResponse(HttpStatusCode.OK, AnthropicTranslation("שלום"))
                 : JsonResponse(HttpStatusCode.OK, ResponseWithTranslation("שלום", "en")));
-        }, model: "shared-name");
+        }, model: "shared-name", guard: new TestAi.UnpricedRoutingGuard());
+
         ai.Stores[AiProviderId.Anthropic].Save("anthropic-key");
         var service = new AiTranslationService(ai.Client);
 
@@ -730,17 +731,17 @@ public sealed class AiTranslationServiceTests
                     HttpStatusCode.OK,
                     ResponseWithAlternative($"alternative-{requestBodies.Count}"));
             },
-            model: "model-a");
+            model: "gpt-6-luna");
         var service = new AiTranslationService(ai.Client);
 
         await service.TranslateAlternativeAsync(
             "source", "en", "he", "primary", [], CancellationToken.None);
-        ai.Settings.Ai.DefaultModel = "model-b";
+        ai.Settings.Ai.DefaultModel = "gpt-5.6-luna";
         await service.TranslateAlternativeAsync(
             "source", "en", "he", "primary", [], CancellationToken.None);
 
-        Assert.Contains("\"model\":\"model-a\"", requestBodies[0]);
-        Assert.Contains("\"model\":\"model-b\"", requestBodies[1]);
+        Assert.Contains("\"model\":\"gpt-6-luna\"", requestBodies[0]);
+        Assert.Contains("\"model\":\"gpt-5.6-luna\"", requestBodies[1]);
     }
 
     [Fact]
@@ -947,6 +948,8 @@ public sealed class AiTranslationServiceTests
         });
         return System.Text.Json.JsonSerializer.Serialize(new
         {
+            // A provider reports its token counts (a reply without them is an unresolved cost).
+            usage = new { input_tokens = 10, output_tokens = 5 },
             output = new[]
             {
                 new
@@ -968,6 +971,8 @@ public sealed class AiTranslationServiceTests
         });
         return System.Text.Json.JsonSerializer.Serialize(new
         {
+            // A provider reports its token counts (a reply without them is an unresolved cost).
+            usage = new { input_tokens = 10, output_tokens = 5 },
             output = new[]
             {
                 new

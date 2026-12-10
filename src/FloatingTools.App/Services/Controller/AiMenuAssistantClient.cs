@@ -180,8 +180,11 @@ public sealed class AiMenuAssistantPipeClient : IAiMenuAssistant
         _pipeName = pipeName;
     }
 
-    public static AiMenuAssistantPipeClient ForCurrentUser(ControllerInstructionScope? instruction = null) =>
-        new(AssistantProtocol.PipeName(AppDataLocation.InstanceHash(AppDataLocation.IsolationScope))) { Instruction = instruction };
+    public static AiMenuAssistantPipeClient ForCurrentUser(ControllerInstructionScope? instruction = null, IAiMenuServerTrust? serverTrust = null) =>
+        new(AssistantProtocol.PipeName(AppDataLocation.InstanceHash(AppDataLocation.IsolationScope))) { Instruction = instruction, ServerTrust = serverTrust };
+
+    /// <summary>Checked after connecting and before anything is written (production: the paired AI Menu).</summary>
+    public IAiMenuServerTrust? ServerTrust { get; init; }
 
     public string PipeName => _pipeName;
 
@@ -223,9 +226,13 @@ public sealed class AiMenuAssistantPipeClient : IAiMenuAssistant
             // CurrentUserOnly: the name exists but belongs to another user. Never talk to it.
             catch (UnauthorizedAccessException) { return new(AssistantCallKind.Unavailable, null, "not_accessible"); }
 
+            // Who answers, as Windows reports the pipe's server: a program other than the paired AI
+            // Menu gets nothing, not even a hello.
+            var server = PipePeers.Server(pipe);
+            if (ServerTrust?.Check(server) is { } refusal) return new(AssistantCallKind.Unavailable, null, refusal);
+
             if (request.Operation == AssistantOperations.Submit && Instruction is { } instruction)
             {
-                var server = PipePeers.Server(pipe);
                 instruction.IdentifyServer(server.ProcessId, server.ImagePath);
             }
 

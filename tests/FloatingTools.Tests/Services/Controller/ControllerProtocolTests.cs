@@ -46,7 +46,7 @@ public sealed class ControllerProtocolTests
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Services", "Controller", "Fixtures", "controller-protocol-v3.json");
         var text = File.ReadAllText(path).ReplaceLineEndings("\n");
-        Assert.Equal("2233C20C989373058D981598D7F03AD61E67531A9D3136795AF37B5893DFA335",
+        Assert.Equal("E274524C248C74759BE73F7A22CAB320B673D619A8E29078134FFA4C315B9EC3",
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text))));
     }
 

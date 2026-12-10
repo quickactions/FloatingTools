@@ -2,6 +2,7 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using FloatingTools.App.Models;
+using FloatingTools.App.Services.Controller;
 
 namespace FloatingTools.App.Services;
 
@@ -17,6 +18,7 @@ public sealed class JsonCalendarStore : ICalendarStore
 
     private readonly SemaphoreSlim _writeLock = new(1, 1);
     private readonly string _storagePath;
+    private readonly Func<string, string, CancellationToken, Task> _writeTemporary;
 
     public JsonCalendarStore()
         : this(GetDefaultStoragePath())
@@ -24,9 +26,16 @@ public sealed class JsonCalendarStore : ICalendarStore
     }
 
     public JsonCalendarStore(string storagePath)
+        : this(storagePath, WriteTemporaryAsync)
+    {
+    }
+
+    /// <summary>Tests: <paramref name="writeTemporary"/> writes the temporary file, so a test can pause between it and the replacement.</summary>
+    internal JsonCalendarStore(string storagePath, Func<string, string, CancellationToken, Task> writeTemporary)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(storagePath);
         _storagePath = storagePath;
+        _writeTemporary = writeTemporary;
     }
 
     public string StoragePath => _storagePath;
@@ -68,9 +77,28 @@ public sealed class JsonCalendarStore : ICalendarStore
         }
     }
 
-    public async Task SaveAsync(
+    public Task SaveAsync(
         CalendarState state,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        SaveAsync(state, authority: null, cancellationToken);
+
+    public Task SaveForStepAsync(CalendarState state, ControllerStepAuthority authority)
+    {
+        ArgumentNullException.ThrowIfNull(authority);
+        return SaveAsync(state, authority, authority.Token);
+    }
+
+    internal static Task WriteTemporaryAsync(string path, string json, CancellationToken cancellationToken) =>
+        File.WriteAllTextAsync(
+            path,
+            json,
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+            cancellationToken);
+
+    private async Task SaveAsync(
+        CalendarState state,
+        ControllerStepAuthority? authority,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(state);
         var persistableState = CloneForPersistence(state);
@@ -86,11 +114,10 @@ public sealed class JsonCalendarStore : ICalendarStore
             }
 
             var json = JsonSerializer.Serialize(persistableState, SerializerOptions);
-            await File.WriteAllTextAsync(
-                temporaryPath,
-                json,
-                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
-                cancellationToken);
+            await _writeTemporary(temporaryPath, json, cancellationToken);
+            // The last wait is over. A Controller step replaces the calendar only if it may still act
+            // now: nothing waits between this and the replacement, which is the commit.
+            authority?.ThrowIfRevoked();
             File.Move(temporaryPath, _storagePath, overwrite: true);
         }
         catch

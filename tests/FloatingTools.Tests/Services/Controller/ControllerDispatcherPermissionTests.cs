@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services.Controller;
+using FloatingTools.App.Services.History;
 using FloatingTools.App.Services.Operations;
 
 namespace FloatingTools.Tests.Services.Controller;
@@ -480,19 +481,27 @@ public sealed partial class ControllerDispatcherTests
     }
 
     [Theory]
-    [InlineData("Weekly", "ambiguous_note")]
-    [InlineData("Recipes", "note_not_found")]
-    public async Task NotesOpen_UnclearOrMissingTitle_RunsNothing(string title, string code)
+    [InlineData("Weekly", "Several notes match")]
+    [InlineData("Recipes", "No note is named")]
+    public async Task NotesOpen_UnclearOrMissingTitle_RunsNothing_AndTellsOnlyTheOwnerWhich(string title, string ownerReason)
     {
         var workspace = new FakeWorkspace();
         var world = WorkspaceWorld(workspace);
+        var notices = new List<string>();
+        world.Approvals.Noticed += (english, _) => notices.Add(english);
 
         ControllerResponse response;
         using (OwnerInstruction(world))
             response = await world.Run(ControllerOperations.NotesOpen, new NoteTargetArguments(ControllerNoteTarget.Title, title), AiMenu);
 
-        Assert.Equal(code, response.Code);
+        // AI Menu gets one answer for both (whether such a note exists is not disclosed by which code);
+        // the owner, in FloatingTools, is told the reason.
+        Assert.Equal("note_not_resolved", response.Code);
+        Assert.DoesNotContain("ambiguous", response.Message ?? "", StringComparison.OrdinalIgnoreCase);
         Assert.Null(workspace.Opened);
+        var notice = Assert.Single(notices);
+        Assert.Contains(ownerReason, notice, StringComparison.Ordinal);
+        Assert.Contains(title, notice, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -916,7 +925,7 @@ public sealed partial class ControllerDispatcherTests
         public int LastReadLimit { get; private set; }
         public int Captures { get; private set; }
 
-        public Task<OperationResult<bool>> OpenPageAsync(ControllerPage page)
+        public Task<OperationResult<bool>> OpenPageAsync(ControllerPage page, ControllerStepAuthority authority)
         {
             Pages.Add(page);
             Page = page;
@@ -932,8 +941,11 @@ public sealed partial class ControllerDispatcherTests
             new("edit.undo", "editing", "tool", "Undo", "Ctrl+Z", false, false, false),
         ];
 
+        /// <summary>The Translation route now (a test changes it to simulate the owner changing provider or model).</summary>
+        public ControllerRouteBinding TranslationRoute { get; set; } = new("fake-provider", "fake-model");
+
         public ControllerAiData AiModels() => new(
-            [new ControllerAiRouteData("translation", "fake-provider", "fake-model", true)],
+            [new ControllerAiRouteData("translation", TranslationRoute.Provider, TranslationRoute.Model, true)],
             [new ControllerAiProviderData("fake-provider", "Fake", HasKey: SecretKey.Length > 0)]);
 
         public string? ShortcutKeys(string id) => id switch
@@ -958,19 +970,26 @@ public sealed partial class ControllerDispatcherTests
                 : OperationResult<NoteHandoffTarget>.Failure(OperationStatus.NothingFound, "No note was opened yet.", "no_last_note")
             : ControllerNoteMatch.Find(_notes, title ?? string.Empty);
 
-        public Task<OperationResult<bool>> OpenNoteAsync(Guid id)
+        public Task<OperationResult<bool>> OpenNoteAsync(Guid id, ControllerStepAuthority authority)
         {
             Opened = id;
             return Task.FromResult(OperationResult<bool>.Success(true));
         }
 
-        public Task<OperationResult<Guid>> CreateNoteAsync(string? text, CancellationToken cancellationToken)
+        /// <summary>Runs after a note is created (a test changes things mid-batch here).</summary>
+        public Action? AfterCreate { get; set; }
+
+        /// <summary>When set, an event added here is recorded in this history, as the real Calendar does ("Event added").</summary>
+        public ApplicationHistory? History { get; set; }
+
+        public Task<OperationResult<Guid>> CreateNoteAsync(string? text, ControllerStepAuthority authority)
         {
             Created++;
+            AfterCreate?.Invoke();
             return Task.FromResult(OperationResult<Guid>.Success(Guid.NewGuid()));
         }
 
-        public Task<OperationResult<Guid>> AppendToNoteAsync(Guid id, string text, CancellationToken cancellationToken)
+        public Task<OperationResult<Guid>> AppendToNoteAsync(Guid id, string text, ControllerStepAuthority authority)
         {
             Appended.Add((id, text));
             return Task.FromResult(OperationResult<Guid>.Success(id));
@@ -983,7 +1002,7 @@ public sealed partial class ControllerDispatcherTests
             return new ControllerNoteData("Journal", "Synthetic text", false);
         }
 
-        public Task<OperationResult<bool>> ShowCalendarDateAsync(DateOnly date)
+        public Task<OperationResult<bool>> ShowCalendarDateAsync(DateOnly date, ControllerStepAuthority authority)
         {
             Shown = date;
             return Task.FromResult(OperationResult<bool>.Success(true));
@@ -991,10 +1010,30 @@ public sealed partial class ControllerDispatcherTests
 
         public ControllerPage? CurrentPage() => Page;
 
-        public Task<OperationResult<Guid>> AddCalendarEventAsync(DateOnly date, string text, CancellationToken cancellationToken)
+        /// <summary>
+        /// Runs after the event is added and recorded, while the real workspace would still be
+        /// showing Calendar (a test records the owner's own change here, or revokes authorization).
+        /// </summary>
+        public Func<Task>? AfterAddEvent { get; set; }
+
+        /// <summary>The step each added event recorded, as the Calendar's command returns it.</summary>
+        public List<IReversibleAction> RecordedEvents { get; } = [];
+
+        public async Task<OperationResult<ControllerAddedItem>> AddCalendarEventAsync(DateOnly date, string text, ControllerStepAuthority authority)
         {
-            Events.Add((date, text));
-            return Task.FromResult(OperationResult<Guid>.Success(Guid.NewGuid()));
+            authority.ThrowIfRevoked();
+            var added = (date, text);
+            Events.Add(added);
+            IReversibleAction? recorded = null;
+            if (History is { } history)
+            {
+                recorded = new TestAction(HistoryContext.Calendar, () => Events.Remove(added));
+                history.Record(recorded);
+                RecordedEvents.Add(recorded);
+            }
+
+            if (AfterAddEvent is { } after) await after();
+            return OperationResult<ControllerAddedItem>.Success(new ControllerAddedItem(Guid.NewGuid(), recorded));
         }
 
         public ControllerCalendarData ReadCalendar(DateOnly from, DateOnly to, int maximumEvents)
@@ -1003,27 +1042,41 @@ public sealed partial class ControllerDispatcherTests
             return new ControllerCalendarData([], false);
         }
 
-        public Task<OperationResult<Guid>> NewChatAsync(CancellationToken cancellationToken) =>
+        public Task<OperationResult<Guid>> NewChatAsync(ControllerStepAuthority authority) =>
             Task.FromResult(OperationResult<Guid>.Success(Guid.NewGuid()));
 
-        public Task<OperationResult<bool>> DraftChatAsync(string text, CancellationToken cancellationToken)
+        public Task<OperationResult<bool>> DraftChatAsync(string text, ControllerStepAuthority authority)
         {
             Drafts.Add(text);
             return Task.FromResult(OperationResult<bool>.Success(true));
         }
 
-        public Task<OperationResult<bool>> PrepareTranslationAsync(string text, CancellationToken cancellationToken) =>
+        public Task<OperationResult<bool>> PrepareTranslationAsync(string text, ControllerStepAuthority authority) =>
             Task.FromResult(OperationResult<bool>.Success(true));
 
         public List<string?> TranslatedInto { get; } = [];
 
-        public Task<OperationResult<string>> TranslateAsync(string text, string? language, CancellationToken cancellationToken)
+        /// <summary>The route each translation was bound to by its approval.</summary>
+        public List<ControllerRouteBinding?> ApprovedRoutes { get; } = [];
+
+        /// <summary>Runs before a translation is "sent" (a test can block it, or change things meanwhile).</summary>
+        public Func<CancellationToken, Task>? BeforeTranslate { get; set; }
+
+        public async Task<OperationResult<ControllerTranslation>> TranslateAsync(string text, string? language, ControllerRouteBinding? approvedRoute, ControllerStepAuthority authority)
         {
+            var cancellationToken = authority.Token;
+
+            ApprovedRoutes.Add(approvedRoute);
+            if (BeforeTranslate is { } before) await before(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            // As the real workspace: nothing is sent unless the route is still the approved one.
+            if (approvedRoute is not null && approvedRoute != TranslationRoute)
+                return OperationResult<ControllerTranslation>.Failure(OperationStatus.InvalidInput, "The route changed.", "approval_stale");
             Translated.Add(text);
             TranslatedInto.Add(language);
-            return Task.FromResult(TranslationFails
-                ? OperationResult<string>.Failure(OperationStatus.Unavailable, "The provider is not set up.", "provider_unavailable")
-                : OperationResult<string>.Success("בוקר טוב"));
+            return TranslationFails
+                ? OperationResult<ControllerTranslation>.Failure(OperationStatus.Unavailable, "The provider is not set up.", "provider_unavailable")
+                : OperationResult<ControllerTranslation>.Success(new ControllerTranslation("בוקר טוב"));
         }
 
         public OperationResult<bool> StartTextCapture()
@@ -1051,7 +1104,7 @@ public sealed partial class ControllerDispatcherTests
             return OperationResult<bool>.Success(true);
         }
 
-        public Task<OperationResult<Guid>> TranscriptToNoteAsync(ControllerTranscript transcript, Guid? noteId, CancellationToken cancellationToken)
+        public Task<OperationResult<Guid>> TranscriptToNoteAsync(ControllerTranscript transcript, Guid? noteId, ControllerStepAuthority authority)
         {
             Transferred.Add((noteId, transcript.Markdown));
             return Task.FromResult(OperationResult<Guid>.Success(noteId ?? Guid.NewGuid()));

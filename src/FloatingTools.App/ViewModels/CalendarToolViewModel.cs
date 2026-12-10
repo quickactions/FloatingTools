@@ -712,41 +712,59 @@ public partial class CalendarToolViewModel : ObservableObject
     /// Adds an event to a day exactly as Add event does (the same limits and save), shows it, and
     /// records it in the Calendar history: Undo removes it again unless it was edited since.
     /// </summary>
-    public async Task<OperationResult<Guid>> AddEventAsync(DateOnly date, string text, CancellationToken cancellationToken = default)
+    public async Task<OperationResult<Guid>> AddEventAsync(DateOnly date, string text, CancellationToken cancellationToken = default) =>
+        (await AddEventRecordingAsync(date, text, cancellationToken)).Result;
+
+    /// <summary>
+    /// <see cref="AddEventAsync"/>, also returning the exact history step it recorded for the event
+    /// (null when nothing was added or there is no history). The Controller's receipt is bound to
+    /// that step, never to whichever step is latest once the add returns.
+    /// </summary>
+    public async Task<(OperationResult<Guid> Result, Services.History.IReversibleAction? Recorded)> AddEventRecordingAsync(
+        DateOnly date, string text, CancellationToken cancellationToken = default, Services.Controller.ControllerStepAuthority? authority = null)
     {
         text = text.Trim();
         if (text.Length == 0)
-            return OperationResult<Guid>.Failure(OperationStatus.InvalidInput, "There is no text for the event.", "empty_text");
+            return (OperationResult<Guid>.Failure(OperationStatus.InvalidInput, "There is no text for the event.", "empty_text"), null);
         if (!CalendarSupportedDateRange.Contains(date))
-            return OperationResult<Guid>.Failure(OperationStatus.InvalidInput, OutOfRangeText(), "date_out_of_range");
+            return (OperationResult<Guid>.Failure(OperationStatus.InvalidInput, OutOfRangeText(), "date_out_of_range"), null);
         if (!HasEntryCapacity(date))
-            return OperationResult<Guid>.Failure(OperationStatus.Unavailable, EventLimitText(), "day_full");
+            return (OperationResult<Guid>.Failure(OperationStatus.Unavailable, EventLimitText(), "day_full"), null);
         var added = new CalendarEntry { Date = date, Text = text };
         var next = _entries.Select(CloneEntry).ToList();
         next.Add(added);
-        if (!await TryPersistEntriesAsync(next, cancellationToken))
-            return OperationResult<Guid>.Failure(OperationStatus.Failed, "The calendar could not be saved. Nothing was added.", "not_saved");
-        CurrentPage = CalendarPage.Calendar;
-        NavigateAndSelect(date);
-        EntryVisibilityRequested?.Invoke(added.Id);
+        if (!await TryPersistEntriesAsync(next, cancellationToken, authority))
+            return (OperationResult<Guid>.Failure(OperationStatus.Failed, "The calendar could not be saved. Nothing was added.", "not_saved"), null);
+        // The event is saved. Showing its day is one more effect: a Controller step that may no longer act leaves the page as it is.
+        if (authority is null || authority.MayStillAct)
+        {
+            CurrentPage = CalendarPage.Calendar;
+            NavigateAndSelect(date);
+            EntryVisibilityRequested?.Invoke(added.Id);
+        }
+
         var index = _entries.FindIndex(item => item.Id == added.Id);
-        History?.Record(new Services.History.ReversibleAction(
+        var action = new Services.History.ReversibleAction(
             Services.History.HistoryContext.Calendar,
             "Event added",
             () => RemoveAddedEventAsync(added.Id, text),
-            () => RestoreEventAsync(CloneEntry(added), index)));
-        return OperationResult<Guid>.Success(added.Id);
+            () => RestoreEventAsync(CloneEntry(added), index),
+            undoForStep: step => RemoveAddedEventAsync(added.Id, text, step));
+        if (History is not { } history) return (OperationResult<Guid>.Success(added.Id), null);
+        history.Record(action);
+        return (OperationResult<Guid>.Success(added.Id), action);
     }
 
+
     // Undo of an added event: only while it is still the event that was added.
-    private async Task<Services.History.HistoryResult> RemoveAddedEventAsync(Guid id, string text)
+    private async Task<Services.History.HistoryResult> RemoveAddedEventAsync(Guid id, string text, Services.Controller.ControllerStepAuthority? authority = null)
     {
         if (_entries.FirstOrDefault(item => item.Id == id) is not { } entry)
             return Services.History.HistoryResult.Conflict("That event is no longer in the calendar.");
         if (!string.Equals(entry.Text, text, StringComparison.Ordinal))
             return Services.History.HistoryResult.Conflict("The event was edited since. Nothing was removed.");
         var next = _entries.Where(item => item.Id != id).Select(CloneEntry).ToList();
-        if (!await TryPersistEntriesAsync(next, CancellationToken.None))
+        if (!await TryPersistEntriesAsync(next, authority?.Token ?? CancellationToken.None, authority))
             return Services.History.HistoryResult.Failed("Could not remove: the calendar could not be saved.");
         if (HighlightedEntryId == id)
         {
@@ -959,16 +977,22 @@ public partial class CalendarToolViewModel : ObservableObject
 
     private async Task<bool> TryPersistEntriesAsync(
         List<CalendarEntry> next,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Services.Controller.ControllerStepAuthority? authority = null)
     {
         await _mutationLock.WaitAsync(cancellationToken);
         try
         {
+            // Another change may have been waited for: a Controller step saves only if it may still act.
+            authority?.ThrowIfRevoked();
             if (_calendarStore is not null)
             {
-                await _calendarStore.SaveAsync(
-                    new CalendarState { Entries = next.Select(CloneEntry).ToList() },
-                    cancellationToken);
+                var state = new CalendarState { Entries = next.Select(CloneEntry).ToList() };
+                // For a Controller step the store asks again right before it replaces the saved calendar.
+                // Once it returns, the change is saved, and is kept and reported whatever happens next.
+                await (authority is null
+                    ? _calendarStore.SaveAsync(state, cancellationToken)
+                    : _calendarStore.SaveForStepAsync(state, authority));
             }
 
             _entries = next;

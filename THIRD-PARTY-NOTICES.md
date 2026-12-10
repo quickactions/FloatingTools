@@ -183,7 +183,7 @@ The package does not bundle a license file. The license text is included at
 (`56e9c238584a44a169f174c881855c049768634c`, the commit named in the
 package's own `nuspec`).
 
-## PDFium (bblanchon.PDFium.Win32 157.0.8086)
+## PDFium (bblanchon.PDFium.Win32 160.0.8193)
 
 FloatingTools reads PDF documents attached to Notes inside the app with PDFium,
 the PDF library of the Chromium project: it renders pages, reads their text for
@@ -192,11 +192,15 @@ render only. This build has no JavaScript engine (V8 and XFA are disabled), and
 FloatingTools never runs PDF actions, follows links, opens attachments or
 fetches anything a PDF refers to.
 
-- PDFium: https://pdfium.googlesource.com/pdfium/ (Chromium build 8086)
+- PDFium: https://pdfium.googlesource.com/pdfium/ (Chromium build 8193)
 - Prebuilt binaries: https://github.com/bblanchon/pdfium-binaries, release
-  `chromium/8086` (`pdfium-win-x64.tgz`; its `pdfium.dll` is byte-identical to the
-  NuGet package's, SHA-256 `1f2aee4286b8cf0413ab4562b7121aa454f9cfd9afd6ca8609bcef80927b3f80`)
-- NuGet: https://www.nuget.org/packages/bblanchon.PDFium.Win32/157.0.8086
+  `chromium/8193`. The NuGet package's x64 `pdfium.dll` has SHA-256
+  `c77f05e64e9f096bf2f1259cb0223510463c895232e4aa4eca210a4f5c972341`, byte-identical
+  to `bin/pdfium.dll` in the release archive `pdfium-win-x64.tgz` (SHA-256
+  `7af887b8d1644395b5b2f536c67e58c8901e6cd5d3ae78b6d1aa94e6cb92017f`, as GitHub
+  publishes it for that asset; `VERSION` 160.0.8193.0). Checked on 2026-12-09. Every
+  license text below is byte-identical to that archive's `licenses/` folder.
+- NuGet: https://www.nuget.org/packages/bblanchon.PDFium.Win32/160.0.8193
 - License: BSD-3-Clause and Apache-2.0 (PDFium); the package is published under
   Apache-2.0
 - Copyright: (c) 2014 The PDFium Authors
@@ -213,6 +217,11 @@ binaries' release ships them, are included verbatim in `licenses/PDFium/`:
   software are copyright © The FreeType Project (www.freetype.org). All rights
   reserved.
 - HarfBuzz: `harfbuzz.txt` (Old MIT)
+- Highway (google/highway): `highway.txt` (Apache License 2.0). This is the
+  Highway license file of the revision PDFium 8193 builds with
+  (`third_party/highway/LICENSE`), as the release archive ships it: the
+  standard Apache License 2.0 text, with no copyright line of its own.
+
 - ICU: `icu.txt` (Unicode License V3)
 - Little CMS: `lcms.txt` (MIT)
 - libjpeg-turbo: `libjpeg_turbo-md.txt`, `libjpeg_turbo-ijg.txt` (IJG, BSD-3-Clause,

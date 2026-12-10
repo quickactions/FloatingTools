@@ -78,6 +78,16 @@ public interface IActiveQuickChatConversation
 
     Task NewChatAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// <see cref="NewChatAsync"/> for a Controller step: its authority is asked again after every wait,
+    /// right before a running reply is stopped and before the new conversation opens.
+    /// </summary>
+    Task NewChatForStepAsync(Controller.ControllerStepAuthority authority)
+    {
+        authority.ThrowIfRevoked();
+        return NewChatAsync(authority.Token);
+    }
+
     /// <summary>Opens another saved conversation; a reply still streaming is stopped and kept as it is.</summary>
     Task SwitchToAsync(Guid conversationId, CancellationToken cancellationToken = default) =>
         Task.FromException(new NotSupportedException());

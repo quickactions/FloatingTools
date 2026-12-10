@@ -35,6 +35,9 @@ public sealed class WindowsNoteDocumentService : INoteDocumentService
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         if (!Path.IsPathFullyQualified(path) || !File.Exists(path)) return NoteDocumentLaunchResult.Failed;
+        // The shell runs whatever the file type says: only a real PDF is handed over, so a tampered
+        // notes.json naming another file in the store (a program, a shortcut, a script) opens nothing.
+        if (!IsPdf(path)) return NoteDocumentLaunchResult.Failed;
         try
         {
             await Task.Run(() =>
@@ -55,6 +58,22 @@ public sealed class WindowsNoteDocumentService : INoteDocumentService
         catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or IOException)
         {
             return NoteDocumentLaunchResult.Failed;
+        }
+    }
+
+    /// <summary>A ".pdf" name and a file that starts with the PDF signature ("%PDF-").</summary>
+    public static bool IsPdf(string path)
+    {
+        if (!string.Equals(Path.GetExtension(path), ".pdf", StringComparison.OrdinalIgnoreCase)) return false;
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            Span<byte> header = stackalloc byte[5];
+            return stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false) == header.Length && header.SequenceEqual("%PDF-"u8);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 

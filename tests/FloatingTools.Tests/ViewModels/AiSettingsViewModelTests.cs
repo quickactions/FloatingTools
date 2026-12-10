@@ -2,6 +2,7 @@ using System.Net;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
 using FloatingTools.App.Services.Ai;
+using FloatingTools.App.Services.Ai.Spending;
 using FloatingTools.App.ViewModels;
 
 namespace FloatingTools.Tests.ViewModels;
@@ -242,7 +243,7 @@ public sealed class AiSettingsViewModelTests
             Assert.True(settingsService.Save(settings));
             var vault = new AiCredentialVault(directory, () => null);
             var routing = new AiRouting(settings);
-            using var client = AiClient.Create(routing, vault, new AiModelCatalog());
+            using var client = AiClient.Create(routing, vault, new AiModelCatalog(), AiSpendingLedger.InMemory(), new AiProviderPrivacy(settings.Ai));
             var viewModel = new AiSettingsViewModel(settings, settingsService, routing, client, new ImmediateDispatcher());
 
             Assert.True(viewModel.Providers[0].SaveKey("application-secret-0000"));
@@ -268,7 +269,7 @@ public sealed class AiSettingsViewModelTests
         var directory = Path.Combine(Path.GetTempPath(), "FloatingTools.Tests", Guid.NewGuid().ToString("N"));
         var settings = new AppSettings();
         var routing = new AiRouting(settings);
-        using var client = AiClient.Create(routing, new AiCredentialVault(directory, () => null), new AiModelCatalog());
+        using var client = AiClient.Create(routing, new AiCredentialVault(directory, () => null), new AiModelCatalog(), AiSpendingLedger.InMemory(), new AiProviderPrivacy(settings.Ai));
 
         var viewModel = new AiSettingsViewModel(settings, new InMemoryAppSettingsStore(settings), routing, client, new ImmediateDispatcher());
         foreach (var row in viewModel.Providers) _ = row.KeyStatus;

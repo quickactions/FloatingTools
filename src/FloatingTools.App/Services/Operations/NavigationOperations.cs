@@ -196,6 +196,14 @@ public sealed class ItemOperations
 
     public async Task<OperationResult<string>> RedoAsync(HistoryContext context) => ToResult(await _history.RedoAsync(context));
 
+    /// <summary>The action the next Undo in a context would take back (null: none).</summary>
+    public IReversibleAction? LatestUndo(HistoryContext context) => _history.LatestUndo(context);
+
+    /// <summary>Undoes exactly this action, only while it is still the latest in its history (a Controller receipt's Undo).</summary>
+    public async Task<OperationResult<string>> UndoExactAsync(HistoryContext context, IReversibleAction action,
+        Controller.ControllerStepAuthority? authority = null) =>
+        ToResult(await _history.UndoExactAsync(context, action, authority));
+
     private static OperationResult<string> ToResult(HistoryResult result) => result.Outcome switch
     {
         HistoryOutcome.Succeeded => OperationResult<string>.Success(result.Message),

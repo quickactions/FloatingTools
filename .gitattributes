@@ -1,0 +1,3 @@
+# Third-party license texts are kept byte for byte as upstream ships them (some use CRLF, some LF;
+# abseil.txt ends in a blank line): no line-ending conversion, no whitespace checks.
+licenses/PDFium/*.txt -text -whitespace

@@ -210,6 +210,8 @@ public sealed class AiTranslationRequestTests
         });
         var json = JsonSerializer.Serialize(new
         {
+            // A provider reports its token counts (a reply without them is an unresolved cost).
+            usage = new { input_tokens = 10, output_tokens = 5 },
             output = new[] { new { content = new[] { new { type = "output_text", text = payload } } } }
         });
         return new HttpResponseMessage(HttpStatusCode.OK)

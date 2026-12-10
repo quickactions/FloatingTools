@@ -34,7 +34,7 @@ public sealed class AppStartupTests
         Assert.Contains("var aiCredentials = new AiCredentialVault(credentialDirectory);", source);
         Assert.Contains("aiCredentials.PromoteLegacyOpenAiKey(", source);
         Assert.Contains("var aiRouting = new AiRouting(settings);", source);
-        Assert.Contains("_aiClient = AiClient.Create(aiRouting, aiCredentials, aiModels);", source);
+        Assert.Contains("_aiClient = AiClient.Create(aiRouting, aiCredentials, aiModels, aiSpending, aiPrivacy);", source);
         Assert.Contains("ITranslationService translationService = new AiTranslationService(aiClient);", source);
         Assert.Contains(
             "frequentWordsService,\n            settings,\n            settingsService",

@@ -457,7 +457,7 @@ public sealed class QuickChatUiIntegrationContractTests
         // Every tool shares one client, routed per purpose, with one DPAPI key per provider.
         Assert.Contains("new AiTranslationService(aiClient)", app);
         Assert.Contains("new AiNoteService(aiClient)", app);
-        Assert.Contains("AiClient.Create(aiRouting, aiCredentials, aiModels)", app);
+        Assert.Contains("AiClient.Create(aiRouting, aiCredentials, aiModels, aiSpending, aiPrivacy)", app);
         Assert.Contains("new AiCredentialVault(credentialDirectory)", app);
         Assert.Contains("aiCredentials.PromoteLegacyOpenAiKey(", app);
         Assert.Contains("_activeQuickChatConversation.PrepareForExitAsync()", coordinator);

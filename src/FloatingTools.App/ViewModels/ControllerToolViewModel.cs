@@ -30,6 +30,12 @@ public enum ControllerAvailability
 
     /// <summary>AI Menu is running but has not allowed this FloatingTools (allowed only in AI Menu's own Settings).</summary>
     NotAllowedByAiMenu,
+
+    /// <summary>A program other than the paired AI Menu answered on AI Menu's pipe; nothing was sent to it.</summary>
+    UntrustedServer,
+
+    /// <summary>No AI Menu is paired yet; the program that answered is offered for pairing in Settings. Nothing was sent.</summary>
+    NotPaired,
 }
 
 public enum ControllerEntryKind { Instruction, Answer, Receipt, Question, Notice, Problem, Approval }
@@ -144,7 +150,9 @@ public sealed partial class ControllerToolViewModel : ObservableObject
         init
         {
             _approvals = value;
-            if (value is not null) value.Requested += ShowApproval;
+            if (value is null) return;
+            value.Requested += ShowApproval;
+            value.Noticed += (english, hebrew) => Add(new ControllerEntry(ControllerEntryKind.Notice, Hebrew ? hebrew : english));
         }
     }
 
@@ -162,6 +170,12 @@ public sealed partial class ControllerToolViewModel : ObservableObject
         {
             lines.Add("• " + (Hebrew ? item.Hebrew : item.English));
             if (!string.IsNullOrWhiteSpace(item.Detail)) lines.Add("   “" + item.Detail.Trim() + "”");
+            // Only local copies are previewed; whatever goes to an AI provider is shown in full.
+            if (item.IsPreview)
+                lines.Add(Hebrew
+                    ? $"   (מוצגים {item.Detail!.Length} מתוך {item.DetailLength} התווים שיועתקו)"
+                    : $"   (showing {item.Detail!.Length} of the {item.DetailLength} characters that will be copied)");
+
         }
 
         var entry = new ControllerEntry(ControllerEntryKind.Approval, string.Join("\n", lines)) { Approval = request };
@@ -367,6 +381,12 @@ public sealed partial class ControllerToolViewModel : ObservableObject
         ControllerAvailability.ControlOff => Hebrew
             ? "הבקרה של AI Menu כבויה ב-FloatingTools, לכן AI Menu לא יכול לשנות דבר."
             : "AI Menu control is off in FloatingTools, so AI Menu can't change anything.",
+        ControllerAvailability.UntrustedServer => Hebrew
+            ? "תוכנה אחרת מזו של AI Menu המוכר ענתה בשמו, לכן דבר לא נשלח. אם העברתם או התקנתם מחדש את AI Menu, לחצו על שכחה ב-FloatingTools ← הגדרות ← בקרת AI Menu ואז על נסה שוב."
+            : "A program other than the AI Menu FloatingTools knows answered in its place, so nothing was sent. If you moved or reinstalled AI Menu, select Forget in FloatingTools Settings → AI Menu control, then Retry.",
+        ControllerAvailability.NotPaired => Hebrew
+            ? "FloatingTools עדיין לא מוצמד ל-AI Menu, לכן דבר לא נשלח. ב-FloatingTools פתחו את הגדרות ← בקרת AI Menu, בדקו את הנתיב המוצג ולחצו על הצמדה, ואז על נסה שוב."
+            : "FloatingTools isn't paired with AI Menu yet, so nothing was sent. In FloatingTools Settings → AI Menu control, check the path shown, select Pair, then select Retry.",
         ControllerAvailability.VersionMismatch => Hebrew
             ? "גרסת AI Menu אינה תואמת לגרסה זו של FloatingTools. עדכנו את שתי האפליקציות."
             : "This AI Menu version doesn't match this FloatingTools. Update both apps.",
@@ -464,9 +484,14 @@ public sealed partial class ControllerToolViewModel : ObservableObject
         if (result.Kind == AssistantCallKind.Unavailable)
         {
             // Nothing reached AI Menu: the instruction is offered again in the composer.
-            Availability = ControllerAvailability.AiMenuNotRunning;
+            Availability = UnavailableAs(result);
             if (fromDraft && string.IsNullOrWhiteSpace(DraftText)) DraftText = text;
-            Add(new ControllerEntry(ControllerEntryKind.Problem, Hebrew ? "לא נשלח: AI Menu לא פועל." : "Not sent: AI Menu isn't running."));
+            Add(new ControllerEntry(ControllerEntryKind.Problem, Availability switch
+            {
+                ControllerAvailability.UntrustedServer => Hebrew ? "לא נשלח: תוכנה שאינה AI Menu המוכר ענתה בשמו." : "Not sent: a program other than the known AI Menu answered.",
+                ControllerAvailability.NotPaired => Hebrew ? "לא נשלח: הצמידו קודם את AI Menu בהגדרות ← בקרת AI Menu." : "Not sent: pair with AI Menu first in Settings → AI Menu control.",
+                _ => Hebrew ? "לא נשלח: AI Menu לא פועל." : "Not sent: AI Menu isn't running.",
+            }));
             return;
         }
 
@@ -484,6 +509,14 @@ public sealed partial class ControllerToolViewModel : ObservableObject
             DraftText = text;
         Show(result.Response!);
     }
+
+    private static ControllerAvailability UnavailableAs(AssistantCallResult result) =>
+        result.Code switch
+        {
+            PairedAiMenuServer.UntrustedServerCode => ControllerAvailability.UntrustedServer,
+            PairedAiMenuServer.NotPairedCode => ControllerAvailability.NotPaired,
+            _ => ControllerAvailability.AiMenuNotRunning,
+        };
 
     private bool CanCancel() => IsWorking;
 
@@ -514,7 +547,7 @@ public sealed partial class ControllerToolViewModel : ObservableObject
         {
             case AssistantCallKind.Unavailable:
                 // Nothing reached AI Menu: the handle still works later.
-                Availability = ControllerAvailability.AiMenuNotRunning;
+                Availability = UnavailableAs(result);
                 Add(new ControllerEntry(ControllerEntryKind.Problem, Hebrew ? "לא בוטל: AI Menu לא פועל." : "Not undone: AI Menu isn't running."));
                 return;
             case AssistantCallKind.UnknownOutcome:
@@ -542,7 +575,7 @@ public sealed partial class ControllerToolViewModel : ObservableObject
         {
             // Without AI Menu there is nothing to reset there; the visible conversation starts over either way.
             Entries.Clear();
-            if (result.Kind == AssistantCallKind.Unavailable) Availability = ControllerAvailability.AiMenuNotRunning;
+            if (result.Kind == AssistantCallKind.Unavailable) Availability = UnavailableAs(result);
         }
         else
         {
@@ -580,7 +613,7 @@ public sealed partial class ControllerToolViewModel : ObservableObject
             var result = await _assistant.SendAsync(IAiMenuAssistant.NewRequestId(), AssistantOperations.Hello, new AssistantEmptyArguments(), CancellationToken.None);
             Availability = result switch
             {
-                { Kind: AssistantCallKind.Unavailable } => ControllerAvailability.AiMenuNotRunning,
+                { Kind: AssistantCallKind.Unavailable } => UnavailableAs(result),
                 { Kind: AssistantCallKind.Answered, Response.Status: AssistantStatus.UnsupportedVersion } => ControllerAvailability.VersionMismatch,
                 { Kind: AssistantCallKind.Answered, Response.Hello: { } hello } when !hello.ProtocolVersions.Contains(AssistantProtocol.Version) => ControllerAvailability.VersionMismatch,
                 // Busy with an instruction (perhaps one sent before a tool switch) is still ready.

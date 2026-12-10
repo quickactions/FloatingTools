@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:sharedControls="clr-namespace:FloatingTools.App.SharedUi.Controls"
              xmlns:local="clr-namespace:FloatingTools.App.Views"
+             xmlns:textHistory="clr-namespace:FloatingTools.App.SharedUi.Text"
              Background="{DynamicResource FloatingToolsBrushSurfaceBase}">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
@@ -99,6 +100,249 @@
                     </Style>
                 </local:AiSettingsView.Style>
             </local:AiSettingsView>
+            <!-- AI spending & privacy: limits shared with AI Menu, emergency stop, activity (metadata only),
+                 providers' published data handling, Gemini confirmation. Changed only here or in AI Menu's Settings. -->
+            <StackPanel x:Name="AiSpendingSection"
+                        DataContext="{Binding AiSpending}">
+                <StackPanel.Style>
+                    <Style TargetType="{x:Type StackPanel}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <TextBlock Text="AI spending &amp; privacy"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                           FontSize="11"
+                           Margin="0,14,0,4" />
+                <TextBlock x:Name="AiSpendingStatusText"
+                           Text="{Binding StatusText}"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite" />
+                <TextBlock x:Name="AiSpendingWarningText"
+                           Text="{Binding WarningText}"
+                           Foreground="{DynamicResource FloatingToolsBrushStatusError}"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,0"
+                           AutomationProperties.LiveSetting="Assertive">
+                    <TextBlock.Style>
+                        <Style TargetType="{x:Type TextBlock}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding WarningText}" Value="{x:Null}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                    <Button x:Name="AiSpendingStopButton"
+                            Content="Stop all AI requests"
+                            Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                            Command="{Binding StopAllCommand}"
+                            Visibility="{Binding IsRunning, Converter={StaticResource BooleanToVisibilityConverter}}"
+                            AutomationProperties.Name="Stop all AI requests in FloatingTools and AI Menu" />
+                    <Button x:Name="AiSpendingResumeButton"
+                            Content="Resume AI requests"
+                            Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                            Command="{Binding ResumeCommand}"
+                            Visibility="{Binding CanResume, Converter={StaticResource BooleanToVisibilityConverter}}"
+                            AutomationProperties.Name="Resume AI requests within the limits" />
+                    <Button x:Name="AiSpendingNewRecordButton"
+                            Content="Start a new record"
+                            Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                            Command="{Binding StartNewRecordCommand}"
+                            Visibility="{Binding HasDamagedLedger, Converter={StaticResource BooleanToVisibilityConverter}}"
+                            AutomationProperties.Name="Start a new AI spending record and keep the damaged file" />
+                </StackPanel>
+                <StackPanel Margin="0,6,0,0"
+                            Visibility="{Binding HasUnresolved, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <TextBlock x:Name="AiSpendingUnresolvedText"
+                               Text="{Binding UnresolvedText}"
+                               Foreground="{DynamicResource FloatingToolsBrushStatusError}"
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Assertive" />
+                    <Button x:Name="AiSpendingAcknowledgeButton"
+                            Content="Acknowledge and continue"
+                            Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                            Command="{Binding AcknowledgeUnresolvedCommand}"
+                            HorizontalAlignment="Left"
+                            Margin="0,6,0,0"
+                            AutomationProperties.Name="Acknowledge the AI requests without a reliable cost and allow new requests" />
+                </StackPanel>
+
+
+                <TextBlock Text="Daily limit (US$)"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
+                           FontSize="13"
+                           Margin="0,10,0,0" />
+                <TextBox x:Name="AiSpendingDailyLimitBox"
+                         Margin="0,3,0,0"
+                         Style="{StaticResource FloatingToolsSharedBorderedTextBoxStyle}"
+                         MaxWidth="{StaticResource FloatingToolsSizeFormControlMaxWidth}"
+                         HorizontalAlignment="Stretch"
+                         FlowDirection="LeftToRight"
+                         textHistory:GroupedTextHistory.IsEnabled="True"
+                         Text="{Binding DailyLimitText, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Daily AI spending limit in US dollars" />
+                <TextBlock Text="Monthly limit (US$)"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
+                           FontSize="13"
+                           Margin="0,8,0,0" />
+                <TextBox x:Name="AiSpendingMonthlyLimitBox"
+                         Margin="0,3,0,0"
+                         Style="{StaticResource FloatingToolsSharedBorderedTextBoxStyle}"
+                         MaxWidth="{StaticResource FloatingToolsSizeFormControlMaxWidth}"
+                         HorizontalAlignment="Stretch"
+                         FlowDirection="LeftToRight"
+                         textHistory:GroupedTextHistory.IsEnabled="True"
+                         Text="{Binding MonthlyLimitText, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Monthly AI spending limit in US dollars" />
+                <TextBlock Text="Most one request may cost (US$)"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
+                           FontSize="13"
+                           Margin="0,8,0,0" />
+                <TextBox x:Name="AiSpendingRequestLimitBox"
+                         Margin="0,3,0,0"
+                         Style="{StaticResource FloatingToolsSharedBorderedTextBoxStyle}"
+                         MaxWidth="{StaticResource FloatingToolsSizeFormControlMaxWidth}"
+                         HorizontalAlignment="Stretch"
+                         FlowDirection="LeftToRight"
+                         textHistory:GroupedTextHistory.IsEnabled="True"
+                         Text="{Binding RequestLimitText, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Most one AI request may cost in US dollars" />
+                <Button x:Name="AiSpendingSaveButton"
+                        Content="Save limits"
+                        HorizontalAlignment="Left"
+                        Margin="0,6,0,0"
+                        Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                        Command="{Binding SaveLimitsCommand}"
+                        AutomationProperties.Name="Save the AI spending limits for FloatingTools and AI Menu" />
+                <TextBlock x:Name="AiSpendingAccuracyText"
+                           Text="{Binding AccuracyText}"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                           FontSize="11"
+                           TextWrapping="Wrap"
+                           Margin="0,6,0,0" />
+
+                <TextBlock Text="Recent AI activity (no content is kept)"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                           FontSize="11"
+                           Margin="0,12,0,2" />
+                <ItemsControl x:Name="AiSpendingActivityList"
+                              ItemsSource="{Binding Activity}"
+                              Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
+                                       FontSize="11"
+                                       TextWrapping="Wrap"
+                                       FlowDirection="LeftToRight"
+                                       HorizontalAlignment="Left"
+                                       Margin="0,1,0,1">
+                                <Run Text="{Binding When, Mode=OneWay}" />
+                                <Run Text="·" />
+                                <Run Text="{Binding App, Mode=OneWay}" />
+                                <Run Text="·" />
+                                <Run Text="{Binding Provider, Mode=OneWay}" />
+                                <Run Text="{Binding Model, Mode=OneWay}" />
+                                <Run Text="·" />
+                                <Run Text="{Binding Outcome, Mode=OneWay}" />
+                                <Run Text="·" />
+                                <Run Text="{Binding Amount, Mode=OneWay}" />
+                            </TextBlock>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button x:Name="AiSpendingClearButton"
+                        Content="Clear activity"
+                        HorizontalAlignment="Left"
+                        Margin="0,4,0,0"
+                        Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                        Command="{Binding ClearActivityCommand}"
+                        Visibility="{Binding HasActivity, Converter={StaticResource BooleanToVisibilityConverter}}"
+                        AutomationProperties.Name="Clear recent AI activity; amounts already counted still apply" />
+
+                <TextBlock Text="How providers handle what is sent"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                           FontSize="11"
+                           Margin="0,12,0,2" />
+                <TextBlock Text="These are each provider's published API terms on the date shown. FloatingTools cannot see your account, contract or organization settings, and does not claim zero data retention."
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                           FontSize="11"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,4" />
+                <ItemsControl x:Name="AiProviderPrivacyList"
+                              ItemsSource="{Binding ProviderRows}"
+                              Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="0,4,0,4">
+                                <TextBlock Text="{Binding Provider}"
+                                           Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
+                                           FontSize="12" />
+                                <TextBlock Text="{Binding Status}"
+                                           Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
+                                           FontSize="11"
+                                           TextWrapping="Wrap" />
+                                <ItemsControl ItemsSource="{Binding Details}" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}"
+                                                       Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
+                                                       FontSize="11"
+                                                       TextWrapping="Wrap" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                                           FontSize="11"
+                                           TextWrapping="Wrap"
+                                           FlowDirection="LeftToRight"
+                                           HorizontalAlignment="Left">
+                                    <Run Text="{Binding Source, Mode=OneWay}" />
+                                    <Run Text="(checked" />
+                                    <Run Text="{Binding CheckedOn, Mode=OneWay}" /><Run Text=")" />
+                                </TextBlock>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock x:Name="AiProviderPrivacyLimitsText"
+                           Text="These are the providers' published API terms, not a check of your account. No provider is used as a fallback for another."
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                           FontSize="11"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,4" />
+
+                <TextBlock Text="{Binding ConfirmationMessage}"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
+                           FontSize="12"
+                           Margin="0,4,0,0"
+                           TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite" />
+                <TextBlock Text="{Binding ErrorMessage}"
+                           Foreground="{DynamicResource FloatingToolsBrushStatusError}"
+                           FontSize="12"
+                           Margin="0,4,0,0"
+                           TextWrapping="Wrap">
+                    <TextBlock.Style>
+                        <Style TargetType="{x:Type TextBlock}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ErrorMessage}" Value="{x:Null}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </StackPanel>
             <!-- Tool order: the strip, the panel's arrows and Ctrl+1…4 follow it. -->
             <StackPanel x:Name="ToolOrderSection"
                         DataContext="{Binding ToolOrder}">
@@ -507,6 +751,42 @@
                         Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
                         Command="{Binding ResetPermissionsCommand}"
                         AutomationProperties.Name="Reset AI Menu permissions to their defaults" />
+                <TextBlock x:Name="ControllerPairedAiMenuText"
+                           Text="{Binding PairedAiMenuText}"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                           FontSize="11"
+                           TextWrapping="Wrap"
+                           Margin="0,10,0,0" />
+                <StackPanel x:Name="ControllerPendingAiMenuPanel"
+                            Margin="0,8,0,0"
+                            Visibility="{Binding HasPendingAiMenu, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <TextBlock x:Name="ControllerPendingAiMenuText"
+                               Text="{Binding PendingAiMenuText}"
+                               Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
+                               FontSize="12"
+                               TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                        <Button x:Name="ControllerPairAiMenuButton"
+                                Content="Pair"
+                                Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                                Command="{Binding PairAiMenuCommand}"
+                                AutomationProperties.Name="Pair FloatingTools with the AI Menu program shown" />
+                        <Button x:Name="ControllerIgnoreAiMenuButton"
+                                Content="Ignore"
+                                Margin="8,0,0,0"
+                                Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                                Command="{Binding IgnoreAiMenuCommand}"
+                                AutomationProperties.Name="Ignore the program shown; it is not paired" />
+                    </StackPanel>
+                </StackPanel>
+                <Button x:Name="ControllerForgetAiMenuButton"
+                        Content="Forget AI Menu"
+                        HorizontalAlignment="Left"
+                        Margin="0,6,0,0"
+                        Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                        Command="{Binding ForgetAiMenuCommand}"
+                        Visibility="{Binding CanForgetAiMenu, Converter={StaticResource BooleanToVisibilityConverter}}"
+                        AutomationProperties.Name="Forget the AI Menu program FloatingTools is paired with" />
                 <TextBlock Text="{Binding ErrorMessage}"
                            Foreground="{DynamicResource FloatingToolsBrushStatusError}"
                            FontSize="12"

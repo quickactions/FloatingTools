@@ -245,6 +245,63 @@ public sealed class ControllerEndpointTests
         await Assert.ThrowsAsync<TimeoutException>(() => client.ConnectAsync(300));
     }
 
+    /// <summary>
+    /// A client that sends a request and then never reads or closes: the answer is written (it fits
+    /// the pipe's buffer) but the connection is closed after the response deadline, so neither this
+    /// instance nor FloatingTools' exit waits on it, and the endpoint keeps serving others.
+    /// </summary>
+    [Fact]
+    public async Task AClientThatNeverReads_IsDroppedAfterTheDeadline_AndStopIsNotHeldUp()
+    {
+        var name = NewPipeName();
+        var server = new ControllerPipeServer(name, Echo);
+        Assert.True(server.TryStart(out _));
+
+        await using var silent = await ConnectAsync(name);
+        await ControllerPipeServer.WriteFrameAsync(silent, Request(), CancellationToken.None);
+        // Others are still served meanwhile.
+        Assert.Equal(ControllerStatus.Succeeded, (await SendAsync(name, Request(id: "req-2")))!.Status);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        await server.StopAsync().WaitAsync(ControllerProtocol.ResponseWriteTimeout + TimeSpan.FromSeconds(10));
+        Assert.True(watch.Elapsed < ControllerProtocol.ResponseWriteTimeout + TimeSpan.FromSeconds(5), $"Stop took {watch.Elapsed}.");
+        await server.DisposeAsync();
+    }
+
+    /// <summary>A client that disconnects right after sending: the request may still run, and the endpoint keeps serving.</summary>
+    [Fact]
+    public async Task AClientThatDisconnects_DoesNotStopTheEndpoint()
+    {
+        var name = NewPipeName();
+        var ran = 0;
+        await using var server = new ControllerPipeServer(name, async request =>
+        {
+            Interlocked.Increment(ref ran);
+            return await Echo(request);
+        });
+        Assert.True(server.TryStart(out _));
+
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            await using var leaving = await ConnectAsync(name);
+            await ControllerPipeServer.WriteFrameAsync(leaving, Request(id: $"gone-{attempt}"), CancellationToken.None);
+        }
+
+        Assert.Equal(ControllerStatus.Succeeded, (await SendAsync(name, Request(id: "after")))!.Status);
+    }
+
+    [Fact]
+    public async Task WaitingForTheClientToClose_EndsAtEndOfStream_OrAtTheDeadline()
+    {
+        await ControllerPipeServer.WaitForClientToCloseAsync(new MemoryStream([1, 2, 3]), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
+
+        // An open pipe whose other end never closes: only the deadline ends the wait.
+        using var reader = new System.IO.Pipes.AnonymousPipeServerStream(System.IO.Pipes.PipeDirection.In);
+        await using var writer = new System.IO.Pipes.AnonymousPipeClientStream(System.IO.Pipes.PipeDirection.Out, reader.ClientSafePipeHandle);
+        using var deadline = new CancellationTokenSource(TimeSpan.FromMilliseconds(200));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ControllerPipeServer.WaitForClientToCloseAsync(reader, deadline.Token).WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
     [Fact]
     public async Task Stop_WaitsForARequestInProgress()
     {

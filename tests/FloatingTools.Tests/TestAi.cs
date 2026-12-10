@@ -4,6 +4,7 @@ using FloatingTools.App.Models;
 using FloatingTools.App.Services;
 using FloatingTools.App.Services.Ai;
 using FloatingTools.App.Services.Ai.Providers;
+using FloatingTools.App.Services.Ai.Spending;
 
 namespace FloatingTools.Tests;
 
@@ -23,8 +24,12 @@ internal sealed class TestAi : IDisposable
         AppSettings settings,
         IReadOnlyDictionary<AiProviderId, string?> keys,
         AiClientOptions? options,
-        string? environmentKey)
+        string? environmentKey,
+        bool geminiAdapterTests = false,
+        AiSpendingLedger? spending = null,
+        IAiSpendingGuard? guard = null)
     {
+        Spending = spending ?? AiSpendingLedger.InMemory(GenerousPolicy);
         Settings = settings;
         Routing = new AiRouting(settings);
         Stores = AiProviderCatalog.All.ToDictionary(
@@ -38,6 +43,8 @@ internal sealed class TestAi : IDisposable
             Credentials,
             Models,
             [new OpenAiResponsesAdapter(_http), new AnthropicMessagesAdapter(_http), new GeminiAdapter(_http)],
+            guard ?? Spending,
+            new AiProviderPrivacy(settings.Ai) { GeminiAllowedForAdapterTests = geminiAdapterTests },
             Usage,
             options);
     }
@@ -54,7 +61,25 @@ internal sealed class TestAi : IDisposable
 
     public AiUsageLog Usage { get; } = new();
 
+    /// <summary>
+    /// A private in-memory spending ledger with high limits, so tests about other behavior are
+    /// not refused; the spending tests set their own policy (or pass a ledger of their own).
+    /// </summary>
+    public AiSpendingLedger Spending { get; }
+
+    public static AiSpendingPolicy GenerousPolicy { get; } = new()
+    {
+        DailyLimitUsd = 1_000m,
+        MonthlyLimitUsd = 10_000m,
+        MaxRequestUsd = 100m,
+        MaxRequestsPerHour = 3_600,
+        MaxConcurrentRequests = 16
+    };
+
     public AiClient Client { get; }
+
+    /// <summary>The test HTTP client (answered by the test), for a second client in the same test.</summary>
+    public HttpClient HttpForTests => _http;
 
     /// <summary>Every request the client sent, in order (URI, headers and body read before answering).</summary>
     public List<SentRequest> Requests { get; } = [];
@@ -67,8 +92,10 @@ internal sealed class TestAi : IDisposable
         string? key = Key,
         string model = Model,
         AppSettings? settings = null,
-        AiClientOptions? options = null) =>
-        For(AiProviderId.OpenAI, send, key, model, settings, options);
+        AiClientOptions? options = null,
+        AiSpendingLedger? spending = null,
+        IAiSpendingGuard? guard = null) =>
+        For(AiProviderId.OpenAI, send, key, model, settings, options, spending: spending, guard: guard);
 
     public static TestAi For(
         AiProviderId provider,
@@ -77,17 +104,57 @@ internal sealed class TestAi : IDisposable
         string? model = null,
         AppSettings? settings = null,
         AiClientOptions? options = null,
-        string? environmentKey = null)
+        string? environmentKey = null,
+        bool geminiAdapterTests = true,
+        AiSpendingLedger? spending = null,
+        IAiSpendingGuard? guard = null)
     {
         settings ??= new AppSettings();
+
         var info = AiProviderCatalog.Get(provider);
         settings.Ai.DefaultProvider = info.SettingsId;
         settings.Ai.DefaultModel = model ?? info.RecommendedModel;
         settings.Ai.ConfigurationVersion = AiRouting.CurrentVersion;
-        return new TestAi(send, settings, new Dictionary<AiProviderId, string?> { [provider] = key }, options, environmentKey);
+        // The Gemini adapter tests run against a fake server; production never uses Gemini (the privacy rule has its own tests).
+        return new TestAi(send, settings, new Dictionary<AiProviderId, string?> { [provider] = key }, options, environmentKey,
+            geminiAdapterTests: provider == AiProviderId.Gemini && geminiAdapterTests, spending, guard);
+
+    }
+
+    /// <summary>
+    /// Allows every request without pricing it. Only for tests of routing and cache identity that need a
+    /// model name no price list can have (the same name under two providers); never for spending tests.
+    /// Production has exactly one guard, the shared ledger (checked by AiClientSpendingTests).
+    /// </summary>
+    internal sealed class UnpricedRoutingGuard : IAiSpendingGuard
+    {
+        public AiSpendingDecision Reserve(AiSpendingRequest request) =>
+            new(true, Guid.NewGuid().ToString("N"), null, 0m, 0m, null, false);
+
+        public void Settle(string reservationId, long inputTokens, long cachedInputTokens, long outputTokens, long cacheWriteTokens = 0)
+        {
+        }
+
+        public void MarkUnknown(string reservationId)
+        {
+        }
+
+        public void MarkUnpriced(string reservationId)
+        {
+        }
+
+
+        public void Release(string reservationId)
+        {
+        }
+
+        public AiSpendingStatus ReadStatus(int recent = 50) => AiSpendingLedger.InMemory().ReadStatus(recent);
+        public AiSpendingStopState? ReadStopState() => new(true, 0, null);
+
     }
 
     /// <summary>A client that fails the test if anything is sent.</summary>
+
     public static TestAi NoNetwork(string? key = Key, AppSettings? settings = null) =>
         OpenAi((_, _) => throw new Xunit.Sdk.XunitException("No request may be sent."), key, settings: settings);
 

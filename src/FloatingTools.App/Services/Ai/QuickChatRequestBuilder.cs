@@ -149,10 +149,11 @@ public sealed class QuickChatRequestBuilder(
             _ => throw MissingImageException()
         };
         if (attachmentContentCache is not null
-            && attachmentContentCache.TryGetBase64(attachment.AssetFileName, out var cached))
+            && attachmentContentCache.TryGetImage(attachment.AssetFileName, out var cached, out var cachedWidth, out var cachedHeight)
+            && cachedWidth > 0 && cachedHeight > 0)
         {
             timing.Mark("image_cache_hit");
-            return new AiImagePart(mediaType, cached);
+            return new AiImagePart(mediaType, cached, cachedWidth, cachedHeight);
         }
 
         string path;
@@ -177,10 +178,65 @@ public sealed class QuickChatRequestBuilder(
             throw MissingImageException(exception);
         }
 
-        var base64 = Convert.ToBase64String(bytes);
-        attachmentContentCache?.SetBase64(attachment.AssetFileName, base64);
-        return new AiImagePart(mediaType, base64);
+        var (sent, width, height) = BoundedImage(bytes, mediaType);
+        timing.Mark("image_bounded");
+        var base64 = Convert.ToBase64String(sent);
+        attachmentContentCache?.SetImage(attachment.AssetFileName, base64, width, height);
+        return new AiImagePart(mediaType, base64, width, height);
     }
+
+    /// <summary>
+    /// The image as it is sent: unchanged when neither side is longer than
+    /// <see cref="Spending.AiSpendingEstimate.MaxImageSide"/>, otherwise scaled down to fit (same
+    /// format), so its cost can be reserved before sending. An image that cannot be decoded is
+    /// treated as missing: its size, and so its cost, would not be known.
+    /// </summary>
+    internal static (byte[] Bytes, int PixelWidth, int PixelHeight) BoundedImage(byte[] bytes, string mediaType)
+    {
+        const int maxSide = Spending.AiSpendingEstimate.MaxImageSide;
+        try
+        {
+            using var input = new MemoryStream(bytes, writable: false);
+            var decoder = System.Windows.Media.Imaging.BitmapDecoder.Create(
+                input,
+                System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat,
+                System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+            var frame = decoder.Frames[0];
+            int width = frame.PixelWidth, height = frame.PixelHeight;
+            if (width <= 0 || height <= 0) throw MissingImageException();
+            if (width <= maxSide && height <= maxSide) return (bytes, width, height);
+
+            // The longer side becomes exactly the limit; the shorter keeps the shape (integer arithmetic, rounded down).
+            var longer = Math.Max(width, height);
+            var target = (Width: Math.Max(1, (int)((long)width * maxSide / longer)), Height: Math.Max(1, (int)((long)height * maxSide / longer)));
+            // Decoded straight at the target size (exact pixel dimensions, no rounding surprises).
+            using var again = new MemoryStream(bytes, writable: false);
+            var scaled = new System.Windows.Media.Imaging.BitmapImage();
+            scaled.BeginInit();
+            scaled.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            scaled.StreamSource = again;
+            scaled.DecodePixelWidth = target.Width;
+            scaled.DecodePixelHeight = target.Height;
+            scaled.EndInit();
+            scaled.Freeze();
+            if (scaled.PixelWidth > maxSide || scaled.PixelHeight > maxSide) throw MissingImageException();
+
+            System.Windows.Media.Imaging.BitmapEncoder encoder = mediaType == "image/jpeg"
+                ? new System.Windows.Media.Imaging.JpegBitmapEncoder { QualityLevel = 90 }
+                : new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(scaled));
+            using var output = new MemoryStream();
+            encoder.Save(output);
+            return (output.ToArray(), scaled.PixelWidth, scaled.PixelHeight);
+        }
+        catch (Exception exception) when (exception is NotSupportedException or FileFormatException
+            or ArgumentException or InvalidOperationException or System.Runtime.InteropServices.COMException
+            or OverflowException)
+        {
+            throw MissingImageException(exception);
+        }
+    }
+
 
     private static QuickChatServiceException MissingImageException(Exception? innerException = null) =>
         new(

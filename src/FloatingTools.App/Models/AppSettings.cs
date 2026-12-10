@@ -74,4 +74,11 @@ public sealed class ControllerSettings
 
     /// <summary>The AI Menu program "Always allow" was granted to. Another program is asked again.</summary>
     public string? AlwaysAllowClientPath { get; set; }
+
+    /// <summary>
+    /// The AI Menu program the Controller tool talks to (the first one that answered, shown in
+    /// Settings with Forget). A different program answering on AI Menu's pipe is refused before
+    /// anything is sent to it.
+    /// </summary>
+    public string? PairedAiMenuPath { get; set; }
 }

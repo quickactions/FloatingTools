@@ -453,15 +453,26 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
         }
     }
 
-    public async Task NewChatAsync(CancellationToken cancellationToken = default)
+    public Task NewChatAsync(CancellationToken cancellationToken = default) => NewChatAsync(cancellationToken, authority: null);
+
+    public Task NewChatForStepAsync(Controller.ControllerStepAuthority authority)
     {
-        var generation = await BeginExclusiveOperationAsync(cancellationToken);
+        ArgumentNullException.ThrowIfNull(authority);
+        return NewChatAsync(authority.Token, authority);
+    }
+
+    private async Task NewChatAsync(CancellationToken cancellationToken, Controller.ControllerStepAuthority? authority)
+    {
+        var generation = await BeginExclusiveOperationAsync(cancellationToken, authority: authority);
         try
         {
             await AwaitExpectedGenerationEndAsync(generation, cancellationToken);
             await _stateGate.WaitAsync(cancellationToken);
             try
             {
+                authority?.ThrowIfRevoked();
+                // Once a Controller step's new chat is open it is saved and shown, even when the step is stopped meanwhile.
+                var saving = authority is null ? cancellationToken : CancellationToken.None;
                 if (_library is not null)
                 {
                     // The current conversation stays in the list; a new, empty one opens.
@@ -472,8 +483,8 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
                         return;
                     }
 
-                    await OpenConversationLockedAsync(Guid.NewGuid(), cancellationToken);
-                    await _library.SaveAsync(_libraryState!, cancellationToken);
+                    await OpenConversationLockedAsync(Guid.NewGuid(), cancellationToken, authority: authority);
+                    await _library.SaveAsync(_libraryState!, saving);
                     RaiseChanged(QuickChatConversationChangeKind.Reset);
                     RaiseChanged(QuickChatConversationChangeKind.ConversationsChanged);
                     return;
@@ -488,7 +499,7 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
                 await _store.SaveAsync(freshState, cancellationToken);
                 CurrentState = freshState;
                 RaiseChanged(QuickChatConversationChangeKind.Reset);
-                await DeleteAssetsAsync(previousAssets, cancellationToken);
+                await DeleteAssetsAsync(previousAssets, saving);
             }
             finally
             {
@@ -806,13 +817,16 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
     }
 
     /// <summary>Opens a conversation (gate held): saves the current one, loads the other.</summary>
-    private async Task OpenConversationLockedAsync(Guid id, CancellationToken cancellationToken, bool saveCurrent = true)
+    private async Task OpenConversationLockedAsync(Guid id, CancellationToken cancellationToken, bool saveCurrent = true,
+        Controller.ControllerStepAuthority? authority = null)
     {
         if (saveCurrent && _initialized && CurrentState.Messages.Count > 0)
         {
             await _store.SaveAsync(CurrentState, cancellationToken);
         }
 
+        // Saving the open conversation waited: a Controller step opens the other one only if it may still act.
+        authority?.ThrowIfRevoked();
         _attachmentContentCache?.Clear();
         _pendingDraft = null;
         _currentConversationId = id;
@@ -1051,11 +1065,13 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
 
     private async Task<Task?> BeginExclusiveOperationAsync(
         CancellationToken cancellationToken,
-        bool stopGeneration = true)
+        bool stopGeneration = true,
+        Controller.ControllerStepAuthority? authority = null)
     {
         await _stateGate.WaitAsync(cancellationToken);
         try
         {
+            authority?.ThrowIfRevoked();
             EnsureInitialized();
             if (_exclusiveOperation)
             {

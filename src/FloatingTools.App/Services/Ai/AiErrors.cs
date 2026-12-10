@@ -31,7 +31,13 @@ public enum AiErrorKind
     /// <summary>The provider ended the reply early for another reason.</summary>
     Incomplete,
     /// <summary>The request needs something the model is not known to support (images).</summary>
-    UnsupportedInput
+    UnsupportedInput,
+    /// <summary>The shared AI spending rules refused the request before anything was sent.</summary>
+    SpendingLimit,
+    /// <summary>External AI is turned off (the emergency stop): nothing is sent, running requests are stopped.</summary>
+    AiDisabled,
+    /// <summary>The provider is not used until the owner confirms its privacy terms (Settings → Privacy &amp; security).</summary>
+    PrivacyBlocked
 }
 
 /// <summary>
@@ -84,6 +90,9 @@ public static class AiErrorMessages
             AiErrorKind.StreamInterrupted => "The response ended before it was complete.",
             AiErrorKind.Incomplete => "The AI provider returned an incomplete response.",
             AiErrorKind.UnsupportedInput => "The selected model is not known to accept images. Choose an image-capable model or remove the image.",
+            AiErrorKind.SpendingLimit => "The AI spending limit was reached. Nothing was sent. Change the limits in Settings → Privacy & security.",
+            AiErrorKind.AiDisabled => "External AI is turned off. Turn it back on in Settings → Privacy & security.",
+            AiErrorKind.PrivacyBlocked => $"{name} is not used until you confirm its privacy terms in Settings → Privacy & security.",
             _ => "The AI request could not be completed."
         };
     }

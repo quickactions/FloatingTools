@@ -23,6 +23,11 @@ internal sealed class RequestRecordingTranslationService : ITranslationService
 
     public List<CancellationToken> Tokens { get; } = [];
 
+    /// <summary>Answers even when the request was cancelled meanwhile (a provider that had already worked).</summary>
+    public bool IgnoreCancellation { get; set; }
+
+    public Func<Task>? BeforeAnswering { get; set; }
+
     public async Task<TranslationResult> TranslateAsync(TranslationRequest request, CancellationToken cancellationToken)
     {
         lock (_gate)
@@ -32,7 +37,8 @@ internal sealed class RequestRecordingTranslationService : ITranslationService
         }
 
         if (Gate is { } gate) await gate.Task.WaitAsync(cancellationToken);
-        cancellationToken.ThrowIfCancellationRequested();
+        if (BeforeAnswering is { } before) await before();
+        if (!IgnoreCancellation) cancellationToken.ThrowIfCancellationRequested();
         if (Failure is { } failure) throw failure;
         return Answer(request);
     }

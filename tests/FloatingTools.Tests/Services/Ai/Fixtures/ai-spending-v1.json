@@ -1,0 +1,73 @@
+{
+  "description": "Shared AI spending ledger v1. FloatingTools and Adaptive AI Menu each keep a byte-identical copy and pin its SHA-256 (LF line endings); both implementations must reproduce every expectation. A quote without a listed price has no cost and a reservation for it is refused (price_unknown); upper_bound_usd is what a reservation of that size holds. running names the reserved entries an app holds now; one nobody holds has no recorded outcome and is unresolved (expect_not_running). Synthetic data only.",
+  "now": "2026-12-06T12:00:00Z",
+  "time_zone": "UTC",
+  "policy": {
+    "version": 1,
+    "external_ai_enabled": true,
+    "daily_limit_usd": 1.00,
+    "monthly_limit_usd": 10.00,
+    "max_request_usd": 0.50,
+    "max_requests_per_hour": 120,
+    "max_concurrent_requests": 4,
+    "warning_percents": [50, 80, 100],
+    "provider_monthly_limits_usd": { "anthropic": 2.00 }
+  },
+  "ledger": {
+    "version": 1,
+    "entries": [
+      { "id": "e1", "app": "floatingtools", "tool": "quick_chat", "provider": "openai", "model": "gpt-6-luna", "started": "2026-12-06T11:30:00+00:00", "day": "2026-12-06", "state": "settled", "reserved_usd": 0.01, "cost_usd": 0.25, "estimated_input_tokens": 100, "max_output_tokens": 100, "input_tokens": 90, "cached_input_tokens": 0, "output_tokens": 80, "priced": true, "price_source": "fixture" },
+      { "id": "e2", "app": "aimenu", "tool": "assistant", "provider": "anthropic", "model": "claude-sonnet-5-5", "started": "2026-12-06T11:40:00+00:00", "day": "2026-12-06", "state": "unknown", "reserved_usd": 0.15, "estimated_input_tokens": 100, "max_output_tokens": 100, "priced": false, "price_source": "fixture" },
+      { "id": "e3", "app": "floatingtools", "tool": "translation", "provider": "openai", "model": "gpt-6-luna", "started": "2026-12-06T11:45:00+00:00", "day": "2026-12-06", "state": "released", "reserved_usd": 0.30, "estimated_input_tokens": 100, "max_output_tokens": 100, "priced": true, "price_source": "fixture" },
+      { "id": "e4", "app": "floatingtools", "tool": "quick_chat", "provider": "openai", "model": "gpt-6-luna", "started": "2026-12-06T11:58:00+00:00", "day": "2026-12-06", "state": "reserved", "reserved_usd": 0.05, "estimated_input_tokens": 100, "max_output_tokens": 100, "priced": true, "price_source": "fixture" },
+      { "id": "e5", "app": "aimenu", "tool": "assistant", "provider": "anthropic", "model": "claude-sonnet-5-5", "started": "2026-12-06T11:00:00+00:00", "day": "2026-12-06", "state": "unknown", "reserved_usd": 0.10, "estimated_input_tokens": 100, "max_output_tokens": 100, "priced": true, "price_source": "fixture" },
+      { "id": "e6", "app": "floatingtools", "tool": "notes_editing", "provider": "gemini", "model": "gemini-3.8-flash", "started": "2026-12-01T09:00:00+00:00", "day": "2026-12-01", "state": "settled", "reserved_usd": 1.20, "cost_usd": 1.00, "estimated_input_tokens": 100, "max_output_tokens": 100, "input_tokens": 90, "cached_input_tokens": 0, "output_tokens": 80, "priced": true, "price_source": "fixture" },
+      { "id": "e7", "app": "aimenu", "tool": "assistant", "provider": "openai", "model": "gpt-6-luna", "started": "2026-11-30T09:00:00+00:00", "day": "2026-11-30", "state": "settled", "reserved_usd": 6.00, "cost_usd": 5.00, "estimated_input_tokens": 100, "max_output_tokens": 100, "input_tokens": 90, "cached_input_tokens": 0, "output_tokens": 80, "priced": true, "price_source": "fixture" }
+    ],
+    "daily_totals": {
+      "2026-12-02": { "total_usd": 2.00, "requests": 3, "providers": { "anthropic": 1.50, "openai": 0.50 } },
+      "2026-11-15": { "total_usd": 3.00, "requests": 2, "providers": { "openai": 3.00 } }
+    },
+    "warnings": {}
+  },
+  "running": ["e4"],
+  "expect_not_running": { "today_usd": 0.55, "active_requests": 0, "unknown_this_month": 3, "unresolved": 1, "code": "spending_unresolved" },
+  "expect_status": {
+    "today_usd": 0.55,
+    "month_usd": 3.55,
+    "provider_month_usd": { "openai": 0.80, "anthropic": 1.75, "gemini": 1.00 },
+    "active_requests": 1,
+    "requests_last_hour": 4,
+    "unknown_this_month": 2,
+    "unpriced_this_month": 1
+  },
+  "quotes": [
+    { "provider": "openai", "model": "gpt-6-luna", "at": "2026-12-06T12:00:00Z", "input": 100000, "cached": 20000, "output": 10000, "cost_usd": 0.0152, "upper_bound_usd": 0.0175, "priced": true },
+    { "provider": "openai", "model": "gpt-6-luna-2026-11-20", "at": "2026-12-06T12:00:00Z", "input": 1000, "cached": 0, "output": 1000, "cost_usd": 0.000625, "upper_bound_usd": 0.000625, "priced": true },
+    { "provider": "openai", "model": "gpt-6-luna", "at": "2026-12-06T12:00:00Z", "input": 1, "cached": 0, "output": 0, "cost_usd": 0.000001, "upper_bound_usd": 0.000001, "priced": true },
+    { "provider": "openai", "model": "gpt-5.4-nano", "at": "2026-12-06T12:00:00Z", "input": 10000, "cached": 0, "output": 1000, "cost_usd": 0.00325, "upper_bound_usd": 0.00325, "priced": true },
+    { "provider": "openai", "model": "gpt-6-luna", "at": "2026-12-06T12:00:00Z", "input": 300000, "cached": 0, "output": 0, "priced": false },
+    { "provider": "openai", "model": "gpt-7-preview", "at": "2026-12-06T12:00:00Z", "input": 10000, "cached": 0, "output": 1000, "priced": false },
+    { "provider": "anthropic", "model": "claude-haiku-5-5", "at": "2026-12-06T12:00:00Z", "input": 150000, "cached": 0, "output": 1000, "cost_usd": 0.0775, "upper_bound_usd": 0.1525, "priced": true },
+    { "provider": "anthropic", "model": "claude-haiku-5-5", "at": "2026-12-06T12:00:00Z", "input": 100000, "cached": 0, "output": 1000, "cost_usd": 0.0105, "upper_bound_usd": 0.0205, "priced": true },
+    { "provider": "anthropic", "model": "claude-sonnet-5-5", "at": "2026-12-06T12:00:00Z", "input": 10000, "cached": 0, "cache_write": 4000, "output": 1000, "cost_usd": 0.038, "upper_bound_usd": 0.05, "priced": true },
+    { "provider": "gemini", "model": "gemini-3.8-flash", "at": "2026-12-31T12:00:00Z", "input": 10000, "cached": 0, "output": 1000, "cost_usd": 0.01125, "upper_bound_usd": 0.01125, "priced": true },
+    { "provider": "gemini", "model": "models/gemini-3.8-flash", "at": "2027-01-01T00:00:00Z", "input": 10000, "cached": 0, "output": 1000, "cost_usd": 0.0225, "upper_bound_usd": 0.0225, "priced": true },
+    { "provider": "compatible", "model": "local-model", "at": "2026-12-06T12:00:00Z", "input": 10000, "cached": 0, "output": 1000, "priced": false }
+  ],
+  "estimates": [
+    { "utf8_bytes": 0, "images": 0, "messages": 1, "tokens": 72 },
+    { "utf8_bytes": 1000, "images": 1, "messages": 1, "tokens": 7072 },
+    { "utf8_bytes": 14, "images": 0, "messages": 3, "tokens": 102 }
+  ],
+  "reservations": [
+    { "provider": "openai", "model": "gpt-6-luna", "estimated_input_tokens": 10000, "max_output_tokens": 2000, "allowed": true, "reserved_usd": 0.00225, "warning": "day:50" },
+    { "provider": "anthropic", "model": "claude-sonnet-5-5", "estimated_input_tokens": 10000, "max_output_tokens": 30000, "allowed": false, "code": "provider_limit" },
+    { "provider": "openai", "model": "gpt-5.6-sol", "estimated_input_tokens": 10000, "max_output_tokens": 20000, "allowed": false, "code": "request_limit" },
+    { "provider": "openai", "model": "gpt-6-sol", "estimated_input_tokens": 10000, "max_output_tokens": 46000, "allowed": false, "code": "daily_limit" },
+    { "provider": "openai", "model": "gpt-7-preview", "estimated_input_tokens": 1000, "max_output_tokens": 1000, "allowed": false, "code": "price_unknown" },
+    { "provider": "openai", "model": "gpt-6-luna", "estimated_input_tokens": 300000, "max_output_tokens": 1000, "allowed": false, "code": "price_unknown" },
+    { "provider": "compatible", "model": "local-model", "estimated_input_tokens": 1000, "max_output_tokens": 1000, "allowed": false, "code": "price_unknown" }
+
+  ]
+}

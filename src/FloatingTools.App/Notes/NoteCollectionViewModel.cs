@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services;
+using FloatingTools.App.Services.Controller;
 
 namespace FloatingTools.App.Notes;
 
@@ -87,14 +88,30 @@ public sealed partial class NoteCollectionViewModel : ObservableObject
         IsMenuOpen = !IsMenuOpen;
     }
 
-    public async Task NewNoteAsync()
+    /// <param name="authority">A Controller step's authority, asked again right before the note is created; null: the owner's own command.</param>
+    public async Task<NoteDocument> NewNoteAsync(ControllerStepAuthority? authority = null)
     {
-        if (_activeNote() is { } active) await _resolveCurrentForLeaving(active);
+        var leaving = await LeaveCurrentAsync(authority);
+        // Saving the note being left waited: nothing below waits until the note is created and open.
+        authority?.ThrowIfRevoked();
         var note = CreateNote(false);
         EnsureSavedMembership(note);
         _setActive(note);
         IsMenuOpen = false;
+        if (leaving is not null) await _resolveCurrentForLeaving(leaving);
         await _saveSnapshot();
+        return note;
+    }
+
+    // Leaves the open note as usual (saves it, or discards a temporary one). For a Controller step a
+    // temporary note is not discarded yet, since the step may turn out not to be allowed to go on:
+    // it is returned, and discarded by the caller once another note is open.
+    private async Task<NoteDocument?> LeaveCurrentAsync(ControllerStepAuthority? authority)
+    {
+        if (_activeNote() is not { } active) return null;
+        if (authority is not null && active.IsTemporary) return active;
+        await _resolveCurrentForLeaving(active);
+        return null;
     }
 
     public async Task NewTemporaryNoteAsync()
@@ -114,12 +131,18 @@ public sealed partial class NoteCollectionViewModel : ObservableObject
         await _saveSnapshot();
     }
 
-    public async Task SelectNoteAsync(NoteDocument? note)
+    /// <param name="authority">A Controller step's authority, asked again right before the note is selected; null: the owner's own command.</param>
+    public async Task SelectNoteAsync(NoteDocument? note, ControllerStepAuthority? authority = null)
     {
         if (note is null || ReferenceEquals(note, _activeNote())) { IsMenuOpen = false; return; }
-        if (_activeNote() is { } active) await _resolveCurrentForLeaving(active);
+        var leaving = await LeaveCurrentAsync(authority);
+        // Saving the note being left waited: a step that may no longer act, or a note deleted
+        // meanwhile, selects nothing.
+        authority?.ThrowIfRevoked();
+        if (authority is not null && !Notes.Contains(note)) return;
         _setActive(note);
         IsMenuOpen = false;
+        if (leaving is not null) await _resolveCurrentForLeaving(leaving);
         await _saveSnapshot();
     }
 
@@ -325,10 +348,12 @@ public sealed partial class NoteCollectionViewModel : ObservableObject
     /// any other. Its title is automatic (its first heading or line), unless the import had
     /// nothing to show: then <paramref name="emptyTitle"/> (the file's name), as a manual title.
     /// </summary>
-    public async Task<NoteDocument> AddImportedNoteAsync(IReadOnlyList<NoteBlock> blocks, string emptyTitle)
+    /// <param name="authority">A Controller step's authority, asked again right before the note is created; null: the owner's own command.</param>
+    public async Task<NoteDocument> AddImportedNoteAsync(IReadOnlyList<NoteBlock> blocks, string emptyTitle, ControllerStepAuthority? authority = null)
     {
         ArgumentNullException.ThrowIfNull(blocks);
-        if (_activeNote() is { } active) await _resolveCurrentForLeaving(active);
+        var leaving = await LeaveCurrentAsync(authority);
+        authority?.ThrowIfRevoked();
         var note = CreateNote(false, blocks);
         if (blocks.Count == 0)
         {
@@ -340,6 +365,7 @@ public sealed partial class NoteCollectionViewModel : ObservableObject
         EnsureSavedMembership(note);
         _setActive(note);
         IsMenuOpen = false;
+        if (leaving is not null) await _resolveCurrentForLeaving(leaving);
         await _saveSnapshot();
         return note;
     }

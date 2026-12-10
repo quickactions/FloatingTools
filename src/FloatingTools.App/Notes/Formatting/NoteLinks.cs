@@ -56,10 +56,11 @@ public static class NoteLinks
     /// <summary>Opens <paramref name="url"/> when it is a supported link; false when it is not (or the shell refuses).</summary>
     public static bool TryOpen(string? url)
     {
-        if (url is null || !NoteLinkPolicy.IsSupported(url)) return false;
+        if (url is null || !NoteLinkPolicy.IsSupported(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
         try
         {
-            Launcher.Open(url);
+            // The canonical form the URL parser accepted, so the shell sees the same http(s) link.
+            Launcher.Open(uri.AbsoluteUri);
             return true;
         }
         catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or PlatformNotSupportedException)

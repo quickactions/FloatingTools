@@ -1,6 +1,7 @@
 using FloatingTools.App.Models;
 using FloatingTools.App.Notes.Import;
 using FloatingTools.App.Notes.MathInput;
+using FloatingTools.App.Services.Controller;
 using FloatingTools.App.Services.Operations;
 
 namespace FloatingTools.App.ViewModels;
@@ -62,19 +63,22 @@ public partial class NotesToolViewModel
     /// <paramref name="content"/> as a new note (<paramref name="appendTo"/> null) or at the end
     /// of that saved note — never replacing anything in it, as one step Undo takes back — then
     /// saved and opened. Nothing is created or changed when the content cannot be read or the
-    /// note is gone.
+    /// note is gone. <paramref name="authority"/> is a Controller step's (null: the owner's own
+    /// action): asked again after every wait, right before the note is created, selected or changed.
     /// </summary>
     public async Task<OperationResult<Guid>> AddToNotesAsync(
         string content,
         NotesContentKind kind,
         Guid? appendTo,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        ControllerStepAuthority? authority = null)
     {
         if (string.IsNullOrWhiteSpace(content))
             return OperationResult<Guid>.Failure(OperationStatus.InvalidInput, "There is no text to add.");
         if (IsReadOnly || HasLoadFailure)
             return OperationResult<Guid>.Failure(OperationStatus.Unavailable, UnavailableMessage);
         cancellationToken.ThrowIfCancellationRequested();
+        authority?.ThrowIfRevoked();
 
         IReadOnlyList<NoteBlock> blocks;
         try
@@ -90,16 +94,19 @@ public partial class NotesToolViewModel
 
         if (blocks.Count == 0)
             return OperationResult<Guid>.Failure(OperationStatus.InvalidInput, "There is no text to add.");
-        // The note is looked up after the (background) conversion: it may have gone meanwhile.
+        // The note is looked up after the (background) conversion: it may have gone meanwhile, and
+        // a caller that stopped meanwhile changes nothing.
         if (IsReadOnly || HasLoadFailure)
             return OperationResult<Guid>.Failure(OperationStatus.Unavailable, UnavailableMessage);
+        cancellationToken.ThrowIfCancellationRequested();
+        authority?.ThrowIfRevoked();
 
         try
         {
             if (appendTo is not Guid id)
             {
                 ShowNotePage();
-                var added = await _collection.AddImportedNoteAsync(blocks, kind == NotesContentKind.Markdown ? "Quick Chat answer" : "Captured text");
+                var added = await _collection.AddImportedNoteAsync(blocks, kind == NotesContentKind.Markdown ? "Quick Chat answer" : "Captured text", authority);
                 return OperationResult<Guid>.Success(added.Id);
             }
 
@@ -107,11 +114,18 @@ public partial class NotesToolViewModel
                 return OperationResult<Guid>.Failure(OperationStatus.Unavailable, MissingNoteMessage);
 
             ShowNotePage();
-            if (!ReferenceEquals(target, ActiveNote)) await _collection.SelectNoteAsync(target);
+            if (!ReferenceEquals(target, ActiveNote)) await _collection.SelectNoteAsync(target, authority);
+            // Opening the note waited for a save: its content changes only if the caller may still act.
+            cancellationToken.ThrowIfCancellationRequested();
+            authority?.ThrowIfRevoked();
+            if (authority is not null && !Notes.Contains(target))
+                return OperationResult<Guid>.Failure(OperationStatus.Unavailable, MissingNoteMessage);
             var evicted = _activeNoteEditor.AppendBlocks(target, blocks, MaximumUndoOperationsPerNote) ?? [];
             MarkNoteChanged(target, scheduleSave: false);
-            await SaveSnapshotAsync(cancellationToken);
-            await DeleteUnreferencedAssetsAsync(evicted, cancellationToken);
+            // A Controller step's text is in the note now: it is saved and reported as added, even when the step is stopped meanwhile.
+            var saving = authority is null ? cancellationToken : CancellationToken.None;
+            await SaveSnapshotAsync(saving);
+            await DeleteUnreferencedAssetsAsync(evicted, saving);
             return OperationResult<Guid>.Success(target.Id);
         }
         catch (OperationCanceledException)

@@ -96,12 +96,19 @@ public sealed class QuickChatOperations(
     public OperationResult<bool> Open() => open();
 
     /// <summary>A new, empty conversation (the open one is kept in the list).</summary>
-    public async Task<OperationResult<Guid>> CreateConversationAsync(CancellationToken cancellationToken = default)
+    public async Task<OperationResult<Guid>> CreateConversationAsync(
+        CancellationToken cancellationToken = default, Controller.ControllerStepAuthority? authority = null)
     {
         try
         {
-            await conversation.InitializeAsync(cancellationToken).ConfigureAwait(false);
-            await conversation.NewChatAsync(cancellationToken).ConfigureAwait(false);
+            await conversation.InitializeAsync(cancellationToken);
+            // Loading waited: a caller that stopped meanwhile creates nothing.
+            cancellationToken.ThrowIfCancellationRequested();
+            // For a Controller step the conversation asks its authority again after its own waits
+            // (on the caller's thread: the authority is asked where the Controller runs).
+            if (authority is null) await conversation.NewChatAsync(cancellationToken);
+            else await conversation.NewChatForStepAsync(authority);
+
             return OperationResult<Guid>.Success(conversation.CurrentConversationId);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

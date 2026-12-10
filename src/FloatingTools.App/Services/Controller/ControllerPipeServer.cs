@@ -273,8 +273,18 @@ public sealed class ControllerPipeServer : IAsyncDisposable
                 if (bytes.Length > ControllerProtocol.MaximumResponseBytes)
                     bytes = JsonSerializer.SerializeToUtf8Bytes(ControllerRequestParser.Error(response.RequestId,
                         ControllerStatus.Failed, "response_too_large", "The answer was too large."), ControllerProtocol.Json);
-                await WriteFrameAsync(pipe, bytes, CancellationToken.None).ConfigureAwait(false);
-                pipe.WaitForPipeDrain();
+                // A deadline, never an unbounded wait: a client that stops reading cannot keep this
+                // instance (or FloatingTools' exit) waiting. Delivered once the client has read the
+                // answer and closed its end.
+                // Not tied to stopping: a request already answered still gets its answer while FloatingTools closes.
+                using var write = new CancellationTokenSource(ControllerProtocol.ResponseWriteTimeout);
+                await WriteFrameAsync(pipe, bytes, write.Token).ConfigureAwait(false);
+                await WaitForClientToCloseAsync(pipe, write.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Too slow: the connection is closed. The request may still
+                // have completed (the client reports an unknown outcome and does not repeat it).
             }
             catch (IOException)
             {
@@ -284,6 +294,16 @@ public sealed class ControllerPipeServer : IAsyncDisposable
     }
 
     /// <summary>Reads one frame; null when its declared length is zero or above <paramref name="maximum"/>.</summary>
+    /// <summary>Waits until the client closes its end (it reads one answer, then closes), or the token ends.</summary>
+    public static async Task WaitForClientToCloseAsync(Stream stream, CancellationToken cancellationToken)
+    {
+        var scratch = new byte[256];
+        while (await stream.ReadAsync(scratch, cancellationToken).ConfigureAwait(false) > 0)
+        {
+            // Nothing more is expected after a request; anything sent is ignored.
+        }
+    }
+
     public static async Task<byte[]?> ReadFrameAsync(Stream stream, int maximum, CancellationToken cancellationToken)
     {
         var header = new byte[4];

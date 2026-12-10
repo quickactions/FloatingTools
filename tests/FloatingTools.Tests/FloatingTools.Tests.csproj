@@ -27,6 +27,8 @@
     <None Update="Services\Controller\Fixtures\controller-protocol-v3.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- AI Menu's assistant contract: a byte-for-byte copy of AI Menu's tests/AiMenu.Tests/Core/Fixtures/aimenu-assistant-protocol-v1.json. -->
     <None Update="Services\Controller\Fixtures\aimenu-assistant-protocol-v1.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The shared AI spending ledger: a byte-for-byte copy of AI Menu's tests/AiMenu.Tests/Core/Fixtures/ai-spending-v1.json. -->
+    <None Update="Services\Ai\Fixtures\ai-spending-v1.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

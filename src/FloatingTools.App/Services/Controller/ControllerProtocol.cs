@@ -32,6 +32,13 @@ public static class ControllerProtocol
     /// <summary>Most concurrent connections (requests still run one at a time).</summary>
     public const int MaximumConnections = 4;
 
+    /// <summary>
+    /// How long an answer may take to be written and read by the client. A client that connects
+    /// and then stops reading loses its answer after this, and its connection is closed, so it can
+    /// hold one of the <see cref="MaximumConnections"/> instances only this long.
+    /// </summary>
+    public static readonly TimeSpan ResponseWriteTimeout = TimeSpan.FromSeconds(5);
+
     /// <summary>The most steps one batch.run may hold.</summary>
     public const int MaximumBatchSteps = 3;
 
@@ -184,7 +191,18 @@ public static class ControllerOperations
     /// policy for the category decides whether it runs, is asked for, or is refused. hello,
     /// state.read and capabilities.read carry no content and are always answered.
     /// </summary>
+    /// <summary>
+    /// The category of one request: an Undo in a content history (with its receipt) takes back a
+    /// change the Controller made to content, so it is authorized like adding content, never as
+    /// App Control. Everything else by its operation.
+    /// </summary>
+    public static ControllerPermissionCategory? Category(string operation, object? arguments) =>
+        operation is HistoryUndo or HistoryRedo && arguments is HistoryArguments { Context: not ControllerHistoryContext.ToolOrder }
+            ? ControllerPermissionCategory.ItemCreate
+            : Category(operation);
+
     public static ControllerPermissionCategory? Category(string operation) => operation switch
+
     {
         Hello or StateRead or CapabilitiesRead or BatchRun => null,
         SettingsRead => ControllerPermissionCategory.SettingsRead,
@@ -296,12 +314,16 @@ public sealed record OrderArguments(IReadOnlyList<ControllerTool>? ExpectedOrder
 /// <summary>
 /// Undo or redo in one context's own history. For the tool order, an Undo of a controller
 /// change names the order it expects and how many steps the history should hold, so a manual
-/// change made since is never undone in its place.
+/// change made since is never undone in its place. In any other context (Notes, Quick Chat,
+/// Translation, Calendar) only an Undo with a <see cref="Receipt"/> runs: the receipt FloatingTools
+/// returned (in the inverse) for one change the Controller made there, and only while that change
+/// is still the latest in its history. The owner's own changes are never undone from here.
 /// </summary>
 public sealed record HistoryArguments(
     ControllerHistoryContext Context,
     IReadOnlyList<ControllerTool>? ExpectedOrder = null,
-    int? ExpectedUndoCount = null);
+    int? ExpectedUndoCount = null,
+    string? Receipt = null);
 
 /// <summary>
 /// batch.run: one to three changes, run in order under one queue slot, stopping at the first step
@@ -468,6 +490,12 @@ public sealed record ControllerShortcutData(
 public sealed record ControllerAiData(IReadOnlyList<ControllerAiRouteData> Routes, IReadOnlyList<ControllerAiProviderData> Providers);
 
 public sealed record ControllerAiRouteData(string Purpose, string Provider, string Model, bool Ready);
+
+/// <summary>The provider and model an approval named (wire names): what the approved request may use.</summary>
+public sealed record ControllerRouteBinding(string Provider, string Model)
+{
+    public override string ToString() => $"{Provider} · {Model}";
+}
 
 public sealed record ControllerAiProviderData(string Provider, string Name, bool HasKey);
 

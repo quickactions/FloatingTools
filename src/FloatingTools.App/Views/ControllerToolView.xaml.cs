@@ -93,9 +93,11 @@ public partial class ControllerToolView : UserControl
 
     // ------------------------------------------------------------------ approvals
 
-    // An approval counts only when the owner pressed that very button (mouse or Space/Enter) and the
-    // approval had been on screen for a moment. A Click raised by code or by UI Automation's Invoke
-    // has no press before it, so it is refused; the request then waits for a real answer or expires.
+    // An approval counts only after a press on that very button (mouse or Space/Enter), once the
+    // approval had been on screen for a moment. A bare Click raised by code or by UI Automation's
+    // Invoke has no press before it, so it is refused; the request then waits for an answer or expires.
+    // This guards against accidental activation and bare Invoke. It does not prove that the input came
+    // from a person: synthesized input (SendInput, or events raised in this process) passes it.
     private void ApprovalButton_OnPreviewPress(object sender, MouseButtonEventArgs e) => NotePress(sender);
 
     private void ApprovalButton_OnPreviewKey(object sender, KeyEventArgs e)

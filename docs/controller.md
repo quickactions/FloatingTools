@@ -34,7 +34,7 @@ The section uses the shared compact form styles. It follows the Light and Dark t
 | Window | dock left, right or top | |
 | Appearance | System, Dark, Light | |
 | Tool order | move a tool to a position (1–5); reset to the default order | Recorded in the tool-order history, like a drag in Settings. |
-| History | Undo in a tool's history or in the tool order; Redo in the tool order only | Redoing an item step would delete again, so it stays in FloatingTools' own UI. |
+| History | Undo and Redo in the tool order; Undo of the Controller's own latest change in an item history, with its receipt | Redoing an item step would delete again, so it stays in FloatingTools' own UI. Your own changes are never undone from AI Menu: there is no receipt for them. |
 | Pages | open a settings page, the shortcut guide, the formula guide, or a tool's page | Settings is one page: a section is scrolled into view. |
 | Shortcuts | set one shortcut to keys you name, restore its default, or turn it off | The same checks as Settings → Keyboard shortcuts (conflicts are refused). Undo puts the earlier keys back. |
 | Notes (Controller only) | open the last opened note ("open my last notebook") or a note by its title; start a new note; add text to the end of a note | Opening the last note never falls back to the Notes overview: with no last note the answer says so. Adding text asks you first by default. Undo it in Notes with Ctrl+Z. |
@@ -44,7 +44,8 @@ The section uses the shared compact form styles. It follows the Light and Dark t
 | Conversation (Controller only) | copy AI Menu's last answer, the selected messages or the whole conversation; put them in a new note or at the end of a note | FloatingTools copies its own messages exactly; AI Menu sends only which messages. Adding to a note asks you first by default. |
 | Several changes | up to three of the changes above in one `batch.run`, in order, stopping at the first that does not succeed | Each step is checked against the real state; partial completion is reported as such and nothing is retried or rolled back. |
 
-AI Menu cannot delete anything, read note or calendar text, export, import, change API keys, file locations, Controller access or its own permissions. Requests for these are refused because no such operation exists in the protocol (or, for reading content, because it is not available yet). The "Controller only" rows run only during an instruction you are giving in the Controller tool, never from AI Menu's quick input. Whether each kind of operation runs, asks you first or is refused is your choice in Settings; see [controller-permissions.md](controller-permissions.md). Only a real press on a button in FloatingTools counts as approval: a value sent by another process, text in a note, or a model's output never does.
+AI Menu cannot delete anything, read note or calendar text, export, import, change API keys, file locations, Controller access or its own permissions. Requests for these are refused because no such operation exists in the protocol (or, for reading content, because it is not available yet). The "Controller only" rows run only during an instruction you are giving in the Controller tool, never from AI Menu's quick input. Whether each kind of operation runs, asks you first or is refused is your choice in Settings; see [controller-permissions.md](controller-permissions.md). Only a press on a button in FloatingTools counts as approval. A value sent by another process, text in a note, or a model's output never does. The button refuses clicks raised by code or UI Automation, but it cannot tell a person from input synthesized by a program running as you.
+
 
 ## What FloatingTools guarantees
 

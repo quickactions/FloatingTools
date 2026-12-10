@@ -9,6 +9,7 @@ using FloatingTools.App.Notes.MathInput;
 using FloatingTools.App.Platform.Windows;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services.Ai;
+using FloatingTools.App.Services.Ai.Spending;
 using FloatingTools.App.Services;
 using FloatingTools.App.Services.Controller;
 using FloatingTools.App.Services.Languages;
@@ -25,6 +26,7 @@ namespace FloatingTools.App;
 public partial class App : Application
 {
     private AiClient? _aiClient;
+    private AiSpendingWatcher? _aiSpendingWatcher;
     private ILocalOcrService? _localOcrService;
     private PdfiumEngine? _pdfEngine;
     private JsonNotesReaderStateStore? _notesReaderState;
@@ -82,8 +84,17 @@ public partial class App : Application
             new WindowsDpapiApiKeyStore(Path.Combine(credentialDirectory, AiCredentialVault.LegacyQuickChatFileName)));
         var aiRouting = new AiRouting(settings);
         var aiModels = new AiModelCatalog(Path.Combine(credentialDirectory, "ai-models.json"));
-        _aiClient = AiClient.Create(aiRouting, aiCredentials, aiModels);
+        // The shared AI spending ledger (FloatingTools and AI Menu both count in it) and the
+        // provider privacy rule: every billable request passes both before anything is sent.
+        var aiSpending = AiSpendingLedger.Open(AiSpendingFiles.DefaultRoot());
+        var aiPrivacy = new AiProviderPrivacy(settings.Ai);
+        _aiClient = AiClient.Create(aiRouting, aiCredentials, aiModels, aiSpending, aiPrivacy);
         var aiClient = _aiClient;
+        // The emergency stop can be pressed in either app: running requests here stop as soon as
+        // the folder event or the one-second check sees it (also after a quick Stop and Resume).
+        _aiSpendingWatcher = new AiSpendingWatcher(aiSpending.Root!, aiSpending.ReadStopState);
+        _aiSpendingWatcher.StopRequested += (_, _) => aiClient.StopAll();
+
         var aiSettings = new AiSettingsViewModel(settings, settingsService, aiRouting, aiClient, new SynchronizationContextUiDispatcher());
         AiRouteChoiceViewModel RouteChoice(AiPurpose purpose) => aiSettings.RouteFor(purpose);
         ITranslationService translationService = new AiTranslationService(aiClient);
@@ -198,7 +209,15 @@ public partial class App : Application
                 if (added.Succeeded) toolbarForHandoff?.SelectToolCommand.Execute(ToolId.Notes);
                 return added;
             },
-            lastOpenedNote: () => notesToolViewModel.LastOpenedNoteTarget);
+            lastOpenedNote: () => notesToolViewModel.LastOpenedNoteTarget,
+            addToNotesForStep: async (text, kind, noteId, authority) =>
+            {
+                // The Controller's: Notes asks the step's authority again at the change itself;
+                // showing Notes afterwards is one more effect, only while the step may still act.
+                var added = await notesToolViewModel.AddToNotesAsync(text, kind, noteId, authority.Token, authority);
+                if (added.Succeeded && authority.MayStillAct) toolbarForHandoff?.SelectToolCommand.Execute(ToolId.Notes);
+                return added;
+            });
         var quickChatViewModel = new QuickChatViewModel(
             activeQuickChatConversation,
             quickChatImageStore,
@@ -275,9 +294,11 @@ public partial class App : Application
         ControllerSettingsViewModel? controllerSettingsForTool = null;
         // The owner's running instruction and the approvals shown for it (docs/controller-permissions.md).
         var controllerInstruction = new ControllerInstructionScope();
+        // The AI Menu program the Controller tool talks to: paired on first use, shown in Settings with Forget.
+        var aiMenuPairing = new PairedAiMenuServer(settings, settingsService);
         var controllerApprovals = new ControllerApprovals();
         var controllerToolViewModel = new ControllerToolViewModel(
-            AiMenuAssistantPipeClient.ForCurrentUser(controllerInstruction),
+            AiMenuAssistantPipeClient.ForCurrentUser(controllerInstruction, aiMenuPairing),
             () => settings.Controller.Enabled,
             () => { if (controllerSettingsForTool is not null) controllerSettingsForTool.IsEnabled = true; })
         {
@@ -380,8 +401,9 @@ public partial class App : Application
         };
 
         // AI Menu control (docs/controller.md): the endpoint exists only while the user has it on.
-        var controllerPermissions = new ControllerPermissions(settings.Controller, coordinator.RequestSettingsSave,
-            ControllerPermissions.StageAllowsContentDisclosure());
+        // Content disclosure (notes.read, calendar.read) stays unavailable: nothing here can turn it on.
+        var controllerPermissions = new ControllerPermissions(settings.Controller, coordinator.RequestSettingsSave);
+
         var controllerDispatcher = new ControllerDispatcher(
             Operations,
             () => translationToolViewModel.Settings.SelectedApplicationLanguage,
@@ -415,14 +437,22 @@ public partial class App : Application
                 new WindowsClipboardService()),
             Permissions = controllerPermissions,
             Approvals = controllerApprovals,
-            Instruction = controllerInstruction
+            Instruction = controllerInstruction,
+            ClientTrust = aiMenuPairing
         };
         var controllerPipeName = ControllerProtocol.PipeName(AppDataLocation.InstanceHash(AppDataLocation.IsolationScope));
         var uiDispatcher = Dispatcher;
         _controllerHost = new ControllerHost(() => new ControllerPipeServer(
             controllerPipeName,
             (request, peer) => uiDispatcher.InvokeAsync(() => controllerDispatcher.ExecuteAsync(request, peer)).Task.Unwrap()));
-        var controllerSettings = new ControllerSettingsViewModel(settings, settingsService, _controllerHost) { Permissions = controllerPermissions };
+        var controllerSettings = new ControllerSettingsViewModel(settings, settingsService, _controllerHost)
+        {
+            Permissions = controllerPermissions,
+            Pairing = aiMenuPairing,
+            // Control off or the pairing changed: the request running now stops (Codex review H2).
+            AuthorizationChanged = controllerDispatcher.CancelRunning
+        };
+
         controllerDispatcher.Activity += controllerSettings.Record;
         controllerDispatcher.Activity += controllerToolViewModel.OnActivity;
         controllerSettingsForTool = controllerSettings;
@@ -442,6 +472,12 @@ public partial class App : Application
             };
         };
         translationToolViewModel.Settings.Controller = controllerSettings;
+        // Settings → AI spending & privacy: follows the shared record (changes here, in AI Menu or by requests).
+        var aiSpendingSettings = new AiSpendingSettingsViewModel(aiSpending, aiClient, settings, settingsService);
+        aiSpendingSettings.Refresh();
+        translationToolViewModel.Settings.AiSpending = aiSpendingSettings;
+        _aiSpendingWatcher.Changed += (_, _) => uiDispatcher.BeginInvoke(aiSpendingSettings.Refresh);
+        aiClient.SpendingWarning += (_, warning) => uiDispatcher.BeginInvoke(() => aiSpendingSettings.ShowWarning(warning));
         var controllerHost = _controllerHost;
         coordinator.StopExternalControl = () => controllerHost.ApplyAsync(false);
         _instance?.ListenForActivation(() => uiDispatcher.BeginInvoke(coordinator.ShowForSecondLaunch));
@@ -461,6 +497,7 @@ public partial class App : Application
         _pdfEngine?.Dispose();
         _notesReaderState?.Dispose();
         _localOcrService?.Dispose();
+        _aiSpendingWatcher?.Dispose();
         // Cancels anything still in flight and releases the shared connection pool.
         _aiClient?.Dispose();
         base.OnExit(e);

@@ -3,6 +3,7 @@ using System.Text;
 using FloatingTools.App.Models;
 using FloatingTools.App.Notes.Tables;
 using FloatingTools.App.Services.Ai;
+using FloatingTools.App.Services.History;
 using FloatingTools.App.Services.Languages;
 using FloatingTools.App.Services.Operations;
 using FloatingTools.App.Services.Shortcuts;
@@ -13,11 +14,14 @@ namespace FloatingTools.App.Services.Controller;
 /// <summary>
 /// What the Controller can do inside FloatingTools' tools, beyond windows and navigation. Every
 /// member is the tool's own operation (the same command, handoff or history the owner's clicks
-/// use); nothing here is a second implementation. Called on the UI thread.
+/// use); nothing here is a second implementation. Called on the UI thread. Each operation that
+/// acts runs under the step's <see cref="ControllerStepAuthority"/>: it calls
+/// <see cref="ControllerStepAuthority.ThrowIfRevoked"/> right before each side effect, also after
+/// every wait, and passes its token to the tools.
 /// </summary>
 public interface IControllerWorkspace
 {
-    Task<OperationResult<bool>> OpenPageAsync(ControllerPage page);
+    Task<OperationResult<bool>> OpenPageAsync(ControllerPage page, ControllerStepAuthority authority);
 
     ControllerLanguagesData Languages();
     IReadOnlyList<ControllerShortcutData> Shortcuts();
@@ -32,28 +36,38 @@ public interface IControllerWorkspace
     /// <summary>The note a target names: the note opened last, or exactly one note whose title matches.</summary>
     OperationResult<NoteHandoffTarget> FindNote(ControllerNoteTarget target, string? title);
 
-    Task<OperationResult<bool>> OpenNoteAsync(Guid id);
-    Task<OperationResult<Guid>> CreateNoteAsync(string? text, CancellationToken cancellationToken);
-    Task<OperationResult<Guid>> AppendToNoteAsync(Guid id, string text, CancellationToken cancellationToken);
+    Task<OperationResult<bool>> OpenNoteAsync(Guid id, ControllerStepAuthority authority);
+    Task<OperationResult<Guid>> CreateNoteAsync(string? text, ControllerStepAuthority authority);
+    Task<OperationResult<Guid>> AppendToNoteAsync(Guid id, string text, ControllerStepAuthority authority);
     ControllerNoteData ReadNote(Guid id, int maximumCharacters);
 
-    Task<OperationResult<bool>> ShowCalendarDateAsync(DateOnly date);
+    Task<OperationResult<bool>> ShowCalendarDateAsync(DateOnly date, ControllerStepAuthority authority);
 
     /// <summary>The page the panel shows now (null: the panel is closed or shows the tool menu).</summary>
     ControllerPage? CurrentPage();
-    Task<OperationResult<Guid>> AddCalendarEventAsync(DateOnly date, string text, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Adds the event with the Calendar's own command. The value names the event and the exact
+    /// history step that command recorded for it (Codex closure review H3): the receipt is issued
+    /// for that step only, never for whichever step happens to be latest afterwards.
+    /// </summary>
+    Task<OperationResult<ControllerAddedItem>> AddCalendarEventAsync(DateOnly date, string text, ControllerStepAuthority authority);
     ControllerCalendarData ReadCalendar(DateOnly from, DateOnly to, int maximumEvents);
 
-    Task<OperationResult<Guid>> NewChatAsync(CancellationToken cancellationToken);
-    Task<OperationResult<bool>> DraftChatAsync(string text, CancellationToken cancellationToken);
+    Task<OperationResult<Guid>> NewChatAsync(ControllerStepAuthority authority);
+    Task<OperationResult<bool>> DraftChatAsync(string text, ControllerStepAuthority authority);
 
-    Task<OperationResult<bool>> PrepareTranslationAsync(string text, CancellationToken cancellationToken);
+    Task<OperationResult<bool>> PrepareTranslationAsync(string text, ControllerStepAuthority authority);
 
     /// <summary>
     /// Translates with the Translation tool (its own route, or into <paramref name="language"/> when
-    /// given); the result joins its feed. Returns the translation.
+    /// given); the result joins its feed. Succeeds once the result is saved in the history, also when
+    /// the step was revoked after that (what was saved is reported as saved). With <paramref name="approvedRoute"/>,
+    /// nothing is sent unless the Translation route is still that provider and model at the moment
+    /// of sending (code approval_stale otherwise). Cancelling stops the request; text already
+    /// sent stays with the provider.
     /// </summary>
-    Task<OperationResult<string>> TranslateAsync(string text, string? language, CancellationToken cancellationToken);
+    Task<OperationResult<ControllerTranslation>> TranslateAsync(string text, string? language, ControllerRouteBinding? approvedRoute, ControllerStepAuthority authority);
 
     /// <summary>Starts the capture the owner draws (nothing is captured until they select an area).</summary>
     OperationResult<bool> StartTextCapture();
@@ -65,8 +79,11 @@ public interface IControllerWorkspace
     OperationResult<bool> CopyTranscript(ControllerTranscript transcript);
 
     /// <summary>The transcript as a new note (<paramref name="noteId"/> null) or at the end of that note; one Undo in Notes takes it back.</summary>
-    Task<OperationResult<Guid>> TranscriptToNoteAsync(ControllerTranscript transcript, Guid? noteId, CancellationToken cancellationToken);
+    Task<OperationResult<Guid>> TranscriptToNoteAsync(ControllerTranscript transcript, Guid? noteId, ControllerStepAuthority authority);
 }
+
+/// <summary>An item a Controller operation added, and the exact history step its command recorded for it (null: none).</summary>
+public sealed record ControllerAddedItem(Guid Id, IReversibleAction? Recorded);
 
 /// <summary>Finds notes by title in FloatingTools itself (titles never leave it).</summary>
 public static class ControllerNoteMatch
@@ -93,6 +110,9 @@ public static class ControllerNoteMatch
             .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 }
 
+/// <summary>A translation saved in the history. <paramref name="Text"/> is null when the text was ambiguous: saved, but without a translation.</summary>
+public sealed record ControllerTranslation(string? Text);
+
 /// <summary>The application's workspace, built from the tools' own view models and services.</summary>
 public sealed class ApplicationControllerWorkspace(
     FloatingToolbarViewModel toolbar,
@@ -114,8 +134,9 @@ public sealed class ApplicationControllerWorkspace(
     Func<ControllerConversationScope, ControllerTranscript?> transcript,
     IClipboardService clipboard) : IControllerWorkspace
 {
-    public async Task<OperationResult<bool>> OpenPageAsync(ControllerPage page)
+    public async Task<OperationResult<bool>> OpenPageAsync(ControllerPage page, ControllerStepAuthority authority)
     {
+        authority.ThrowIfRevoked();
         switch (page)
         {
             case ControllerPage.Settings or ControllerPage.SettingsGeneral or ControllerPage.SettingsAi or ControllerPage.SettingsToolOrder
@@ -126,6 +147,7 @@ public sealed class ApplicationControllerWorkspace(
                 toolbar.OpenApplicationSettingsCommand.Execute(null);
                 if (!await window.WaitUntilAsync(() => toolbar.PanelState == PanelState.ApplicationSettings && window.IsPanelShown))
                     return OperationResult<bool>.Failure(OperationStatus.Failed, "FloatingTools did not show Settings in time.", WindowBlockers.NotShown);
+                authority.ThrowIfRevoked();
                 showSettingsSection(page);
                 return OperationResult<bool>.Success(true);
             }
@@ -149,6 +171,7 @@ public sealed class ApplicationControllerWorkspace(
         };
         var opened = await navigation.ActivateAsync(tool);
         if (!opened.Succeeded) return OperationResult<bool>.Failure(opened.Status, opened.Message ?? "The tool could not be opened.", opened.FailureCode);
+        authority.ThrowIfRevoked();
         switch (page)
         {
             case ControllerPage.Notes: notes.BackToNoteCommand.Execute(null); break;
@@ -220,34 +243,45 @@ public sealed class ApplicationControllerWorkspace(
         return ControllerNoteMatch.Find(notes.Notes.Where(note => !note.IsTemporary).Select(note => (note.Id, note.Title)), title ?? string.Empty);
     }
 
-    public async Task<OperationResult<bool>> OpenNoteAsync(Guid id)
+    public async Task<OperationResult<bool>> OpenNoteAsync(Guid id, ControllerStepAuthority authority)
     {
+        authority.ThrowIfRevoked();
         if (notes.Notes.FirstOrDefault(note => note.Id == id) is not { } note)
             return OperationResult<bool>.Failure(OperationStatus.NothingFound, "That note is no longer available.", "note_not_found");
         var opened = await navigation.ActivateAsync(ToolId.Notes);
         if (!opened.Succeeded) return OperationResult<bool>.Failure(opened.Status, opened.Message ?? "Notes could not be opened.", opened.FailureCode);
+        // Opening Notes waited for the windows: the note is selected only if the step may still act.
+        authority.ThrowIfRevoked();
+        if (!notes.Notes.Contains(note))
+            return OperationResult<bool>.Failure(OperationStatus.NothingFound, "That note is no longer available.", "note_not_found");
         notes.BackToNoteCommand.Execute(null);
-        await notes.SelectNoteCommand.ExecuteAsync(note);
+        // Notes saves the note being left first, then asks the authority again before it selects.
+        await notes.SelectNoteForStepAsync(note, authority);
         return ReferenceEquals(notes.ActiveNote, note)
             ? OperationResult<bool>.Success(true)
             : OperationResult<bool>.Failure(OperationStatus.Failed, "The note could not be opened.", "not_opened");
     }
 
-    public async Task<OperationResult<Guid>> CreateNoteAsync(string? text, CancellationToken cancellationToken)
+    public async Task<OperationResult<Guid>> CreateNoteAsync(string? text, ControllerStepAuthority authority)
     {
-        if (!string.IsNullOrWhiteSpace(text)) return await handoff.AddToNotesAsync(text, cancellationToken);
+        authority.ThrowIfRevoked();
+        if (!string.IsNullOrWhiteSpace(text)) return await handoff.AddToNotesForStepAsync(text, NotesContentKind.PlainText, null, authority);
         var opened = await navigation.ActivateAsync(ToolId.Notes);
         if (!opened.Succeeded) return OperationResult<Guid>.Failure(opened.Status, opened.Message ?? "Notes could not be opened.", opened.FailureCode);
+        // Opening Notes waited for the windows: the note is created only if the step may still act.
+        authority.ThrowIfRevoked();
         notes.BackToNoteCommand.Execute(null);
-        var before = notes.ActiveNote;
-        await notes.NewNoteCommand.ExecuteAsync(null);
-        return notes.ActiveNote is { } created && !ReferenceEquals(created, before)
+        // Notes saves the note being left first, then asks the authority again before it creates.
+        return await notes.CreateNoteForStepAsync(authority) is { } created
             ? OperationResult<Guid>.Success(created.Id)
             : OperationResult<Guid>.Failure(OperationStatus.Failed, "A new note could not be started.", "not_created");
     }
 
-    public Task<OperationResult<Guid>> AppendToNoteAsync(Guid id, string text, CancellationToken cancellationToken) =>
-        handoff.AddToNotesAsync(text, NotesContentKind.PlainText, id, cancellationToken);
+    public Task<OperationResult<Guid>> AppendToNoteAsync(Guid id, string text, ControllerStepAuthority authority)
+    {
+        authority.ThrowIfRevoked();
+        return handoff.AddToNotesForStepAsync(text, NotesContentKind.PlainText, id, authority);
+    }
 
     public ControllerNoteData ReadNote(Guid id, int maximumCharacters)
     {
@@ -269,12 +303,14 @@ public sealed class ApplicationControllerWorkspace(
         return new(note.Title, truncated ? text.ToString(0, maximumCharacters) : text.ToString(), truncated);
     }
 
-    public async Task<OperationResult<bool>> ShowCalendarDateAsync(DateOnly date)
+    public async Task<OperationResult<bool>> ShowCalendarDateAsync(DateOnly date, ControllerStepAuthority authority)
     {
+        authority.ThrowIfRevoked();
         if (!CalendarSupportedDateRange.Contains(date))
             return OperationResult<bool>.Failure(OperationStatus.InvalidInput, "That date is outside the calendar.", "date_out_of_range");
         var opened = await navigation.ActivateAsync(ToolId.Calendar);
         if (!opened.Succeeded) return OperationResult<bool>.Failure(opened.Status, opened.Message ?? "Calendar could not be opened.", opened.FailureCode);
+        authority.ThrowIfRevoked();
         return calendar.ShowDate(date);
     }
 
@@ -308,13 +344,18 @@ public sealed class ApplicationControllerWorkspace(
         };
     }
 
-    public async Task<OperationResult<Guid>> AddCalendarEventAsync(DateOnly date, string text, CancellationToken cancellationToken)
+    public async Task<OperationResult<ControllerAddedItem>> AddCalendarEventAsync(DateOnly date, string text, ControllerStepAuthority authority)
     {
         // Added (and saved) by the Calendar's own command, with its Undo; then Calendar is shown at
-        // that day, as after adding by hand. Not showing it does not undo the event.
-        var added = await calendar.AddEventAsync(date, text, cancellationToken);
-        if (added.Succeeded) await navigation.ActivateAsync(ToolId.Calendar);
-        return added;
+        // that day, as after adding by hand. Not showing it does not undo the event. The step the
+        // command recorded is taken from the command itself, not from the history afterwards.
+        authority.ThrowIfRevoked();
+        var (added, recorded) = await calendar.AddEventRecordingAsync(date, text, authority.Token, authority);
+        if (!added.Succeeded)
+            return OperationResult<ControllerAddedItem>.Failure(added.Status, added.Message ?? "The event was not added.", added.FailureCode);
+        // Showing Calendar is one more effect: only while the step may still act (the event stays added either way).
+        if (authority.MayStillAct) await navigation.ActivateAsync(ToolId.Calendar);
+        return OperationResult<ControllerAddedItem>.Success(new ControllerAddedItem(added.Value, recorded));
     }
 
     public ControllerCalendarData ReadCalendar(DateOnly from, DateOnly to, int maximumEvents)
@@ -324,41 +365,68 @@ public sealed class ApplicationControllerWorkspace(
             events.Length > maximumEvents);
     }
 
-    public async Task<OperationResult<Guid>> NewChatAsync(CancellationToken cancellationToken)
+    public async Task<OperationResult<Guid>> NewChatAsync(ControllerStepAuthority authority)
     {
-        var created = await quickChatOperations.CreateConversationAsync(cancellationToken);
-        if (created.Succeeded) quickChatOperations.Open();
+        authority.ThrowIfRevoked();
+        var created = await quickChatOperations.CreateConversationAsync(authority.Token, authority);
+        // The new chat exists (its creation asked the authority after each wait); showing it is one more effect.
+        if (created.Succeeded && authority.MayStillAct) quickChatOperations.Open();
         return created;
     }
 
-    public Task<OperationResult<bool>> DraftChatAsync(string text, CancellationToken cancellationToken) =>
-        quickChatOperations.PrepareDraftAsync(text, cancellationToken);
-
-    public Task<OperationResult<bool>> PrepareTranslationAsync(string text, CancellationToken cancellationToken) =>
-        handoff.OpenInTranslationAsync(text, cancellationToken);
-
-    public async Task<OperationResult<string>> TranslateAsync(string text, string? language, CancellationToken cancellationToken)
+    public Task<OperationResult<bool>> DraftChatAsync(string text, ControllerStepAuthority authority)
     {
+        authority.ThrowIfRevoked();
+        return quickChatOperations.PrepareDraftAsync(text, authority.Token);
+    }
+
+    public Task<OperationResult<bool>> PrepareTranslationAsync(string text, ControllerStepAuthority authority)
+    {
+        authority.ThrowIfRevoked();
+        return handoff.OpenInTranslationAsync(text, authority.Token);
+    }
+
+    public async Task<OperationResult<ControllerTranslation>> TranslateAsync(string text, string? language, ControllerRouteBinding? approvedRoute, ControllerStepAuthority authority)
+    {
+        var cancellationToken = authority.Token;
+        authority.ThrowIfRevoked();
         if (translation.IsTranslating)
-            return OperationResult<string>.Failure(OperationStatus.Unavailable, "Translation is busy.", "translation_busy");
+            return OperationResult<ControllerTranslation>.Failure(OperationStatus.Unavailable, "Translation is busy.", "translation_busy");
         string? target = null;
         if (language is not null && (target = SupportedLanguages.Normalize(language)) is null)
-            return OperationResult<string>.Failure(OperationStatus.InvalidInput, "That language is not supported.", "unsupported_language");
+            return OperationResult<ControllerTranslation>.Failure(OperationStatus.InvalidInput, "That language is not supported.", "unsupported_language");
         var received = await handoff.OpenInTranslationAsync(text, cancellationToken);
-        if (!received.Succeeded) return OperationResult<string>.Failure(received.Status, received.Message ?? "Translation is not available.", received.FailureCode);
-        var latest = translation.Items.Count > 0 ? translation.Items[^1] : null;
+        if (!received.Succeeded) return OperationResult<ControllerTranslation>.Failure(received.Status, received.Message ?? "Translation is not available.", received.FailureCode);
+        // What the owner approved is where it goes: checked after the handoff above and right before
+        // the send below, in the same UI-thread step, so no change of route can come in between.
+        if (approvedRoute is not null && TranslationRoute() != approvedRoute)
+            return OperationResult<ControllerTranslation>.Failure(OperationStatus.InvalidInput,
+                "The translation provider or model changed after the owner approved it. Nothing was sent.", "approval_stale");
+        authority.ThrowIfRevoked();
         // One provider request, sent by the Translation tool itself (its route, or the language asked for).
-        if (await translation.TranslateComposerAsync(target) is { } refusal)
-            return OperationResult<string>.Failure(OperationStatus.InvalidInput, refusal, "not_translatable");
-        var added = translation.Items.Count > 0 ? translation.Items[^1] : null;
-        if (added is null || ReferenceEquals(added, latest) || !added.HasTranslation
-            || !string.Equals(added.SourceText.Trim(), text.Trim(), StringComparison.Ordinal))
-            return OperationResult<string>.Failure(OperationStatus.Failed, translation.ErrorMessage ?? "The text was not translated.", "not_translated");
-        return OperationResult<string>.Success(added.MainTranslation);
+        var (refusal, saved) = await translation.TranslateComposerForStepAsync(target, authority);
+        if (refusal is not null)
+            return OperationResult<ControllerTranslation>.Failure(OperationStatus.InvalidInput, refusal, "not_translatable");
+        if (saved is null)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return OperationResult<ControllerTranslation>.Failure(OperationStatus.Failed, translation.ErrorMessage ?? "The text was not translated.", "not_translated");
+        }
+
+        // Saved: reported as saved from here on, also when the step was revoked since.
+        return OperationResult<ControllerTranslation>.Success(new ControllerTranslation(
+            saved.Result.CorrectionStatus == TranslationCorrectionStatus.Ambiguous || string.IsNullOrWhiteSpace(saved.Result.MainTranslation)
+                ? null
+                : saved.Result.MainTranslation));
     }
+
+    /// <summary>The provider and model a translation would use now.</summary>
+    public ControllerRouteBinding? TranslationRoute() =>
+        AiModels().Routes.FirstOrDefault(route => route.Purpose == "translation") is { } route ? new(route.Provider, route.Model) : null;
 
     public OperationResult<bool> StartTextCapture()
     {
+
         if (translation.IsCapturingText || window.Blocker(allowHidden: true) is WindowBlockers.CaptureActive)
             return OperationResult<bool>.Failure(OperationStatus.Unavailable, "A capture is already running.", WindowBlockers.CaptureActive);
         // The owner draws the area; this request does not wait for it.
@@ -374,10 +442,12 @@ public sealed class ApplicationControllerWorkspace(
         return OperationResult<bool>.Success(true);
     }
 
-    public Task<OperationResult<Guid>> TranscriptToNoteAsync(ControllerTranscript transcript, Guid? noteId, CancellationToken cancellationToken) =>
-        noteId is { } id
-            ? handoff.AddToNotesAsync(transcript.Markdown, NotesContentKind.Markdown, id, cancellationToken)
-            : handoff.AddMarkdownToNotesAsync(transcript.Markdown, cancellationToken);
+    public Task<OperationResult<Guid>> TranscriptToNoteAsync(ControllerTranscript transcript, Guid? noteId, ControllerStepAuthority authority)
+    {
+        authority.ThrowIfRevoked();
+        return handoff.AddToNotesForStepAsync(transcript.Markdown, NotesContentKind.Markdown, noteId, authority);
+    }
+
 
     private static string Wire(string name) => System.Text.Json.JsonNamingPolicy.SnakeCaseLower.ConvertName(name);
 }

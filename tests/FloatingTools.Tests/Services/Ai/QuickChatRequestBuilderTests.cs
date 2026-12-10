@@ -25,7 +25,7 @@ public sealed class QuickChatRequestBuilderTests : IDisposable
     {
         var imageStore = new CountingImageStore(_directory);
         var attachment = CreateImageAttachment("a.png");
-        await File.WriteAllBytesAsync(Path.Combine(_directory, "a.png"), [1, 2, 3]);
+        await File.WriteAllBytesAsync(Path.Combine(_directory, "a.png"), TestImages.Png(4, 3, 1));
         var conversation = Conversation(UserWithImage(attachment));
         var builder = new QuickChatRequestBuilder(imageStore);
 
@@ -42,7 +42,7 @@ public sealed class QuickChatRequestBuilderTests : IDisposable
         var cache = new QuickChatAttachmentContentCache();
         var attachment = CreateImageAttachment("a.png");
         var filePath = Path.Combine(_directory, "a.png");
-        await File.WriteAllBytesAsync(filePath, [1, 2, 3]);
+        await File.WriteAllBytesAsync(filePath, TestImages.Png(4, 3, 1));
         var conversation = Conversation(UserWithImage(attachment));
         var builder = new QuickChatRequestBuilder(imageStore, cache);
 
@@ -54,7 +54,8 @@ public sealed class QuickChatRequestBuilderTests : IDisposable
 
         Assert.Equal(Image(first), Image(second));
         Assert.Equal("image/png", Image(first).MediaType);
-        Assert.Equal(Convert.ToBase64String([1, 2, 3]), Image(first).Base64Data);
+        Assert.Equal(Convert.ToBase64String(TestImages.Png(4, 3, 1)), Image(first).Base64Data); // within the limit: sent unchanged
+        Assert.Equal((4, 3), (Image(first).PixelWidth, Image(first).PixelHeight));
     }
 
     [Fact]
@@ -62,7 +63,7 @@ public sealed class QuickChatRequestBuilderTests : IDisposable
     {
         var cache = new QuickChatAttachmentContentCache();
         var attachment = CreateImageAttachment("a.png");
-        await File.WriteAllBytesAsync(Path.Combine(_directory, "a.png"), [10, 20, 30, 40, 50]);
+        await File.WriteAllBytesAsync(Path.Combine(_directory, "a.png"), TestImages.Png(5, 5, 10));
         var conversation = Conversation(UserWithImage(attachment));
         var cachedBuilder = new QuickChatRequestBuilder(new CountingImageStore(_directory), cache);
         var freshBuilder = new QuickChatRequestBuilder(new CountingImageStore(_directory));
@@ -163,7 +164,7 @@ public sealed class QuickChatRequestBuilderTests : IDisposable
         for (var index = 0; index < 5; index++)
         {
             var name = $"{index}.png";
-            await File.WriteAllBytesAsync(Path.Combine(_directory, name), [(byte)index]);
+            await File.WriteAllBytesAsync(Path.Combine(_directory, name), TestImages.Png(2, 2, (byte)index));
             messages.Add(UserWithImage(CreateImageAttachment(name), $"Image {index}"));
             messages.Add(Assistant($"Seen {index}"));
         }
@@ -182,7 +183,7 @@ public sealed class QuickChatRequestBuilderTests : IDisposable
     [Fact]
     public async Task AModelNotKnownToAcceptImages_GetsNoEarlierImages()
     {
-        await File.WriteAllBytesAsync(Path.Combine(_directory, "a.png"), [1]);
+        await File.WriteAllBytesAsync(Path.Combine(_directory, "a.png"), TestImages.Png(2, 2, 1));
         var conversation = Conversation(
             UserWithImage(CreateImageAttachment("a.png"), "What is this?"),
             Assistant("A cat."),
@@ -205,7 +206,41 @@ public sealed class QuickChatRequestBuilderTests : IDisposable
         Assert.Equal(QuickChatFailureKind.MissingManagedImage, failure.FailureKind);
     }
 
+    /// <summary>Codex closure review (spending uncertainty): an image is bounded before sending, so its cost can be reserved.</summary>
+    [Theory]
+    [InlineData("big.png", "image/png")]
+    [InlineData("big.jpg", "image/jpeg")]
+    public async Task AnImageLargerThanTheLimit_IsScaledDownToFit_InTheSameFormat_KeepingItsShape(string name, string mediaType)
+    {
+        await File.WriteAllBytesAsync(Path.Combine(_directory, name), name.EndsWith(".png") ? TestImages.Png(3_000, 1_000, 7) : TestImages.Jpeg(3_000, 1_000, 7));
+        var cache = new QuickChatAttachmentContentCache();
+        var builder = new QuickChatRequestBuilder(new CountingImageStore(_directory), cache);
+
+        var image = Image(await builder.BuildAsync(Conversation(UserWithImage(CreateImageAttachment(name))), WithImages));
+
+        Assert.Equal(mediaType, image.MediaType);
+        Assert.Equal((1_568, 522), (image.PixelWidth, image.PixelHeight));
+        Assert.True(image.HasBoundedSize);
+        var decoded = TestImages.Size(Convert.FromBase64String(image.Base64Data));
+        Assert.Equal((image.PixelWidth, image.PixelHeight), decoded);
+        // A cached image keeps its bounded size.
+        File.Delete(Path.Combine(_directory, name));
+        Assert.Equal(image, Image(await builder.BuildAsync(Conversation(UserWithImage(CreateImageAttachment(name))), WithImages)));
+    }
+
+    [Fact]
+    public async Task AFileThatIsNotADecodableImage_IsNotSent()
+    {
+        await File.WriteAllBytesAsync(Path.Combine(_directory, "a.png"), [1, 2, 3]);
+
+        var failure = await Assert.ThrowsAsync<QuickChatServiceException>(
+            () => Builder().BuildAsync(Conversation(UserWithImage(CreateImageAttachment("a.png"))), WithImages));
+
+        Assert.Equal(QuickChatFailureKind.MissingManagedImage, failure.FailureKind);
+    }
+
     public void Dispose()
+
     {
         if (Directory.Exists(_directory))
         {

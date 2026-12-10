@@ -383,17 +383,31 @@ public partial class TranslationToolViewModel : ObservableObject
     /// when given (else the usual route). Unlike a repeated capture, it is never skipped as a
     /// duplicate. Returns why it could not be sent, or null once the request ran.
     /// </summary>
-    public async Task<string?> TranslateComposerAsync(string? targetLanguage)
+    public async Task<string?> TranslateComposerAsync(string? targetLanguage, CancellationToken cancellationToken = default) =>
+        (await TranslateComposerAsync(targetLanguage, cancellationToken, authority: null)).Refusal;
+
+    /// <summary>
+    /// <see cref="TranslateComposerAsync(string?, CancellationToken)"/> for a Controller step: also the
+    /// entry this request saved in the history (null: none), known from the save itself, so a step
+    /// revoked after it is still reported as having saved it.
+    /// </summary>
+    public Task<(string? Refusal, TranslationEntry? Saved)> TranslateComposerForStepAsync(string? targetLanguage, Services.Controller.ControllerStepAuthority authority) =>
+        TranslateComposerAsync(targetLanguage, authority.Token, authority);
+
+    private async Task<(string? Refusal, TranslationEntry? Saved)> TranslateComposerAsync(string? targetLanguage, CancellationToken cancellationToken,
+        Services.Controller.ControllerStepAuthority? authority)
     {
         var sourceText = InputText;
         var origin = _composerOrigin;
-        if (TranslationOperations.Validate(sourceText, origin) is { } refusal) return refusal;
-        await ExecuteTranslationAsync(
+        if (TranslationOperations.Validate(sourceText, origin) is { } refusal) return (refusal, null);
+        var saved = await ExecuteTranslationAsync(
             sourceText,
             clearComposerOnSuccess: true,
             "controller_pipeline",
-            cancellationToken => Translation.TranslateTextAsync(sourceText, origin, targetLanguage, cancellationToken));
-        return null;
+            token => Translation.TranslateTextAsync(sourceText, origin, targetLanguage, token),
+            cancellationToken,
+            authority);
+        return (null, saved);
     }
 
     private bool IsRepeatOfLatestEntry(string sourceText) =>
@@ -427,15 +441,21 @@ public partial class TranslationToolViewModel : ObservableObject
         !IsTranslating
         && request is { Word.Length: > 0, Context.Length: > 0 };
 
-    private async Task ExecuteTranslationAsync(
+    /// <summary>Runs one translation request. Returns the entry it saved in the history; null when it saved none.</summary>
+    private async Task<TranslationEntry?> ExecuteTranslationAsync(
         string sourceText,
         bool clearComposerOnSuccess,
         string timingOperation,
-        Func<CancellationToken, Task<OperationResult<TextTranslation>>> translateAsync)
+        Func<CancellationToken, Task<OperationResult<TextTranslation>>> translateAsync,
+        CancellationToken externalCancellation = default,
+        Services.Controller.ControllerStepAuthority? authority = null)
     {
         using var timing = DebugAiRequestTiming.Start("translation", timingOperation);
         var requestId = Interlocked.Increment(ref _latestTranslationRequestId);
         var requestCancellation = new CancellationTokenSource();
+        // The Controller's own stop (instruction ended, permission or pairing changed) reaches the request.
+        using var external = externalCancellation.CanBeCanceled ? externalCancellation.Register(requestCancellation.Cancel) : default;
+
         var previousCancellation = Interlocked.Exchange(
             ref _translationCancellation,
             requestCancellation);
@@ -444,6 +464,7 @@ public partial class TranslationToolViewModel : ObservableObject
         IsTranslating = true;
         ErrorMessage = null;
         timing.Mark("local_state_prepared");
+        TranslationEntry? saved = null;
 
         try
         {
@@ -453,7 +474,7 @@ public partial class TranslationToolViewModel : ObservableObject
             if (requestId != Volatile.Read(ref _latestTranslationRequestId))
             {
                 timing.Complete("superseded");
-                return;
+                return null;
             }
 
             if (!operation.Succeeded)
@@ -462,7 +483,7 @@ public partial class TranslationToolViewModel : ObservableObject
                 if (operation.Status != OperationStatus.Cancelled)
                     ErrorMessage = operation.Message;
                 timing.Complete(operation.Status.ToString());
-                return;
+                return null;
             }
 
             var translation = operation.Value!;
@@ -481,12 +502,16 @@ public partial class TranslationToolViewModel : ObservableObject
                 LastUsedAt = now
             };
 
+            // The provider's answer was waited for: a Controller step that may no longer act keeps nothing
+            // (asking cancels its token, and so this request).
+            authority?.ThrowIfRevoked();
             await _historyStore.AddOrUpdateAsync(entry, requestCancellation.Token);
+            saved = entry; // saved: whatever happens below, the caller is told so
             timing.Mark("history_persisted");
             if (requestId != Volatile.Read(ref _latestTranslationRequestId))
             {
                 timing.Complete("superseded");
-                return;
+                return saved;
             }
 
             Items.Add(CreateEntryViewModel(entry));
@@ -563,7 +588,10 @@ public partial class TranslationToolViewModel : ObservableObject
 
             requestCancellation.Dispose();
         }
+
+        return saved;
     }
+
     [RelayCommand(CanExecute = nameof(CanClearInput))]
     private void ClearInput()
     {

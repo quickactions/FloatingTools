@@ -81,6 +81,21 @@ public sealed class ControllerToolViewModelTests
         Assert.Equal(ControllerAvailability.Ready, model.Availability);
     }
 
+    [Theory]
+    [InlineData(PairedAiMenuServer.NotPairedCode, ControllerAvailability.NotPaired, "Pair")]
+    [InlineData(PairedAiMenuServer.UntrustedServerCode, ControllerAvailability.UntrustedServer, "nothing was sent")]
+    public async Task AnUnpairedOrUntrustedAiMenu_IsShownAsSuch_NotAsNotRunning(string code, ControllerAvailability expected, string recovery)
+    {
+        var (model, assistant, _) = Create();
+        assistant.Then(new AssistantCallResult(AssistantCallKind.Unavailable, null, code));
+
+        await model.ActivateAsync();
+
+        Assert.Equal(expected, model.Availability);
+        Assert.Contains(recovery, model.RecoveryText);
+        Assert.True(model.RetryCommand.CanExecute(null));
+    }
+
     [Fact]
     public async Task ControlOff_IsKnownLocally_AndTurningItOnIsTheOwnersClick()
     {

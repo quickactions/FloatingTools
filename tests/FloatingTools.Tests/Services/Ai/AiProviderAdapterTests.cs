@@ -4,6 +4,8 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FloatingTools.App.Services.Ai;
+using FloatingTools.App.Services.Ai.Spending;
+using FloatingTools.App.Services.Ai.Providers;
 
 namespace FloatingTools.Tests.Services.Ai;
 
@@ -34,7 +36,7 @@ public sealed class AiProviderAdapterTests
         [
             AiMessage.UserText("First"),
             AiMessage.AssistantText("Reply"),
-            new AiMessage(AiRole.User, [new AiTextPart("Look"), new AiImagePart("image/png", "AAAA")])
+            new AiMessage(AiRole.User, [new AiTextPart("Look"), new AiImagePart("image/png", "AAAA", 4, 3)])
         ]
     };
 
@@ -89,7 +91,9 @@ public sealed class AiProviderAdapterTests
     {
         using var ai = TestAi.OpenAi((_, _) => Task.FromResult(TestAi.Json(HttpStatusCode.OK, TestAi.OpenAiText("Hi"))));
 
-        await ai.Client.CompleteAsync(Route(AiProviderId.OpenAI, "gpt-4.1"), Structured, CancellationToken.None);
+        // The adapter itself: FloatingTools no longer sends to gpt-4.1 (it has no listed price), but the
+        // adapter must still shape a request for an older model correctly.
+        await new OpenAiResponsesAdapter(ai.HttpForTests).CompleteAsync("gpt-4.1", Structured, TestAi.Key, CancellationToken.None);
 
         Assert.False(ai.LastRequest.Json().TryGetProperty("reasoning", out _));
     }
@@ -218,7 +222,8 @@ public sealed class AiProviderAdapterTests
         using var ai = TestAi.For(AiProviderId.Anthropic, (_, _) => Task.FromResult(TestAi.Json(HttpStatusCode.OK,
             """{"stop_reason":"end_turn","content":[{"type":"text","text":"Hi"}]}""")));
 
-        await ai.Client.CompleteAsync(Route(AiProviderId.Anthropic, "claude-3-5-haiku-20241022"), Structured with { StructuredOutput = null }, CancellationToken.None);
+        // The adapter itself: an older model has no listed price, so FloatingTools would not send to it.
+        await new AnthropicMessagesAdapter(ai.HttpForTests).CompleteAsync("claude-3-5-haiku-20241022", Structured with { StructuredOutput = null }, TestAi.Key, CancellationToken.None);
 
         Assert.False(ai.LastRequest.Json().TryGetProperty("output_config", out _));
     }
@@ -438,6 +443,45 @@ public sealed class AiProviderAdapterTests
         Assert.False(result.Succeeded);
         Assert.Equal(kind, result.Error);
         Assert.Equal(message, result.Message);
+    }
+
+    /// <summary>
+    /// The emergency stop covers all provider traffic: while external AI is stopped (or its rules
+    /// cannot be read), neither a connection test nor a model list is sent, before any key is read.
+    /// </summary>
+    [Fact]
+    public async Task WhileStopped_NoConnectionTestOrModelListIsSent()
+    {
+        using var ai = TestAi.OpenAi((_, _) => Task.FromResult(TestAi.Json(HttpStatusCode.OK, "{\"data\":[]}")));
+        ai.Spending.Stop();
+
+        var test = await ai.Client.TestConnectionAsync(AiProviderId.OpenAI, "gpt-5.6-luna", CancellationToken.None);
+        var refresh = await Assert.ThrowsAsync<AiProviderException>(() => ai.Client.RefreshModelsAsync(AiProviderId.OpenAI, CancellationToken.None));
+
+        Assert.False(test.Succeeded);
+        Assert.Equal(AiErrorKind.AiDisabled, test.Error);
+        Assert.Equal(AiErrorKind.AiDisabled, refresh.Kind);
+        Assert.Contains("not even to list models", refresh.Message, StringComparison.Ordinal);
+        Assert.Empty(ai.Requests);
+
+        // Unreadable rules count as stopped too.
+        ai.Spending.Resume();
+        ai.Spending.PutRawForTests(AiSpendingFiles.PolicyFileName, "{ not json");
+        Assert.Equal(AiErrorKind.AiDisabled, (await ai.Client.TestConnectionAsync(AiProviderId.OpenAI, "gpt-5.6-luna", CancellationToken.None)).Error);
+        Assert.Empty(ai.Requests);
+    }
+
+    [Fact]
+    public async Task Gemini_IsBlocked_ForMetadataToo_BeforeAnythingIsSent()
+    {
+        using var ai = TestAi.For(AiProviderId.Gemini, (_, _) => Task.FromResult(TestAi.Json(HttpStatusCode.OK, "{}")), geminiAdapterTests: false);
+
+        var test = await ai.Client.TestConnectionAsync(AiProviderId.Gemini, "gemini-3.8-flash", CancellationToken.None);
+        var refresh = await Assert.ThrowsAsync<AiProviderException>(() => ai.Client.RefreshModelsAsync(AiProviderId.Gemini, CancellationToken.None));
+
+        Assert.False(test.Succeeded);
+        Assert.Equal(AiErrorKind.PrivacyBlocked, refresh.Kind);
+        Assert.Empty(ai.Requests);
     }
 
     [Fact]
