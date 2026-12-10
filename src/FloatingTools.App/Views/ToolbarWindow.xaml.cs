@@ -793,6 +793,9 @@ public partial class ToolbarWindow : Window
         ToolsMenuGlyph.Visibility = topDocked ? Visibility.Collapsed : Visibility.Visible;
         TopDockDots.Visibility = topDocked ? Visibility.Visible : Visibility.Collapsed;
         _layout = layout;
+        if (DataContext is ViewModels.FloatingToolbarViewModel toolbarViewModel)
+            toolbarViewModel.IsToolStripRightToLeft = ToolStripLayoutCalculator.ToolsRunRightToLeft(dockSide,
+                _settings.WindowPlacement?.TopOpeningDirection ?? TopOpeningDirection.Right);
         _layoutDock = dockSide;
         _layoutOpening = _settings.WindowPlacement?.TopOpeningDirection ?? TopOpeningDirection.Right;
         _layoutExpanded = _isToolStripExpanded;

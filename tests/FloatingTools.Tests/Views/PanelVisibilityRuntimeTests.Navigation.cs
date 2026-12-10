@@ -32,8 +32,8 @@ public sealed partial class PanelVisibilityRuntimeTests
             using var harness = ShortcutHarness.Create(ToolId.Translation, null);
             harness.ViewModel.SelectPanelSizeCommand.Execute(size);
             DrainDispatcher();
-            var next = (Button)harness.Panel.FindName("NextToolButton");
-            var previous = (Button)harness.Panel.FindName("PreviousToolButton");
+            var next = (Button)harness.Panel.FindName("RightToolButton");
+            var previous = (Button)harness.Panel.FindName("LeftToolButton");
             Assert.True(next.IsVisible && previous.IsVisible);
             Assert.Equal("Next tool: Notes (Alt+PageDown)", next.ToolTip);
             Assert.Equal("Previous tool: Controller (Alt+PageUp)", previous.ToolTip);
@@ -56,6 +56,38 @@ public sealed partial class PanelVisibilityRuntimeTests
             Assert.Equal(0, openings);                                    // never closed and reopened
             Assert.Equal(PanelState.ActiveTool, harness.ViewModel.PanelState);
             Assert.Equal(bounds, (harness.Panel.Left, harness.Panel.Top, harness.Panel.ActualWidth, harness.Panel.ActualHeight));
+        });
+
+    [Fact]
+    public void HeaderArrows_GoToTheirOwnSide_OnAHebrewTopStrip_AndFlipBackInEnglish_WithoutClosingThePanel()
+        => WpfTestApplication.Run(() =>
+        {
+            using var harness = ShortcutHarness.Create(ToolId.Translation, null, topDockLanguage: ApplicationLanguageMode.Hebrew);
+            var left = (Button)harness.Panel.FindName("LeftToolButton");
+            var right = (Button)harness.Panel.FindName("RightToolButton");
+            Assert.Equal(TopOpeningDirection.Left, harness.Settings.WindowPlacement!.TopOpeningDirection);
+            Assert.True(harness.ViewModel.IsToolStripRightToLeft);
+            // The strip runs right to left: Controller, Translation, Notes ... from the right edge.
+            Assert.StartsWith("Next tool: Notes", (string)left.ToolTip);
+            Assert.StartsWith("Previous tool: Controller", (string)right.ToolTip);
+
+            Invoke(left);
+            Assert.Equal(ToolId.Notes, harness.ViewModel.ActiveTool);
+            Invoke(right);
+            Invoke(right);
+            Assert.Equal(ToolId.Controller, harness.ViewModel.ActiveTool);
+            Invoke(right);
+            Assert.Equal(ToolId.Calendar, harness.ViewModel.ActiveTool); // circular, still towards the right edge
+
+            harness.Settings.ApplicationLanguage = ApplicationLanguageMode.English;
+            harness.Coordinator.RefreshTopOpeningDirection();
+            DrainDispatcher();
+            Assert.False(harness.ViewModel.IsToolStripRightToLeft);
+            Assert.True(harness.Panel.IsVisible);
+            Invoke(left);
+            Assert.Equal(ToolId.QuickChat, harness.ViewModel.ActiveTool);
+            Invoke(right);
+            Assert.Equal(ToolId.Calendar, harness.ViewModel.ActiveTool);
         });
 
     [Fact]

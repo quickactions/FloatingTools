@@ -21,6 +21,8 @@ public partial class FloatingToolbarViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(PreviousToolName))]
     [NotifyPropertyChangedFor(nameof(NextToolToolTip))]
     [NotifyPropertyChangedFor(nameof(PreviousToolToolTip))]
+    [NotifyPropertyChangedFor(nameof(LeftToolToolTip))]
+    [NotifyPropertyChangedFor(nameof(RightToolToolTip))]
     private ToolId _lastUsedTool;
 
     private PanelSizePreset _activeToolPanelSize;
@@ -140,6 +142,34 @@ public partial class FloatingToolbarViewModel : ObservableObject
 
     public string PreviousToolName => GetToolName(ToolOrder.Step(OrderedTools, ActiveTool, -1));
 
+    /// <summary>
+    /// The strip lists the tools from right to left (top dock opening leftward). The header's
+    /// left and right arrows then step forward and backward the other way round, so each arrow
+    /// goes to the neighbour on its own side (Alt+PageUp/PageDown are not directional and stay).
+    /// </summary>
+    public bool IsToolStripRightToLeft
+    {
+        get => _isToolStripRightToLeft;
+        set
+        {
+            if (!SetProperty(ref _isToolStripRightToLeft, value)) return;
+            OnPropertyChanged(nameof(LeftToolCommand));
+            OnPropertyChanged(nameof(RightToolCommand));
+            OnPropertyChanged(nameof(LeftToolToolTip));
+            OnPropertyChanged(nameof(RightToolToolTip));
+        }
+    }
+
+    private bool _isToolStripRightToLeft;
+
+    public IRelayCommand LeftToolCommand => _isToolStripRightToLeft ? NextToolCommand : PreviousToolCommand;
+
+    public IRelayCommand RightToolCommand => _isToolStripRightToLeft ? PreviousToolCommand : NextToolCommand;
+
+    public string LeftToolToolTip => _isToolStripRightToLeft ? NextToolToolTip : PreviousToolToolTip;
+
+    public string RightToolToolTip => _isToolStripRightToLeft ? PreviousToolToolTip : NextToolToolTip;
+
     public string NextToolToolTip => WithGesture($"Next tool: {NextToolName}", NextToolGesture);
 
     public string PreviousToolToolTip => WithGesture($"Previous tool: {PreviousToolName}", PreviousToolGesture);
@@ -151,7 +181,11 @@ public partial class FloatingToolbarViewModel : ObservableObject
         set
         {
             if (SetProperty(ref _nextToolGesture, value ?? string.Empty))
+            {
                 OnPropertyChanged(nameof(NextToolToolTip));
+                OnPropertyChanged(nameof(LeftToolToolTip));
+                OnPropertyChanged(nameof(RightToolToolTip));
+            }
         }
     }
 
@@ -161,7 +195,11 @@ public partial class FloatingToolbarViewModel : ObservableObject
         set
         {
             if (SetProperty(ref _previousToolGesture, value ?? string.Empty))
+            {
                 OnPropertyChanged(nameof(PreviousToolToolTip));
+                OnPropertyChanged(nameof(LeftToolToolTip));
+                OnPropertyChanged(nameof(RightToolToolTip));
+            }
         }
     }
 
@@ -179,6 +217,8 @@ public partial class FloatingToolbarViewModel : ObservableObject
         OnPropertyChanged(nameof(PreviousToolName));
         OnPropertyChanged(nameof(NextToolToolTip));
         OnPropertyChanged(nameof(PreviousToolToolTip));
+        OnPropertyChanged(nameof(LeftToolToolTip));
+        OnPropertyChanged(nameof(RightToolToolTip));
         return true;
     }
 

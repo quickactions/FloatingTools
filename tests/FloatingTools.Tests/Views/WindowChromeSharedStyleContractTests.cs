@@ -68,7 +68,7 @@ public sealed class WindowChromeSharedStyleContractTests
 
         // Tools, size, close and settings, plus Previous/Next tool and the undo notice's Undo.
         Assert.Equal(Enum.GetValues<ToolId>().Length + 6, buttons.Length);
-        foreach (var name in new[] { "PreviousToolButton", "NextToolButton", "UndoNoticeUndoButton" })
+        foreach (var name in new[] { "LeftToolButton", "RightToolButton", "UndoNoticeUndoButton" })
             Assert.Equal("{StaticResource FloatingToolsSharedChromeButtonStyle}",
                 (string?)buttons.Single(button => (string?)button.Attribute(X + "Name") == name).Attribute("Style"));
         Assert.Empty(document.Descendants(Presentation + "ContextMenu"));

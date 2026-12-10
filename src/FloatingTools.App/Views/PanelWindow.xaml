@@ -284,13 +284,13 @@
                                     </Style.Triggers>
                                 </Style>
                             </StackPanel.Style>
-                            <Button x:Name="PreviousToolButton"
+                            <Button x:Name="LeftToolButton"
                                     Width="28"
                                     Height="32"
                                     Style="{StaticResource FloatingToolsSharedChromeButtonStyle}"
-                                    Command="{Binding PreviousToolCommand}"
-                                    ToolTip="{Binding PreviousToolToolTip}"
-                                    AutomationProperties.Name="{Binding PreviousToolToolTip}">
+                                    Command="{Binding LeftToolCommand}"
+                                    ToolTip="{Binding LeftToolToolTip}"
+                                    AutomationProperties.Name="{Binding LeftToolToolTip}">
                                 <Path Data="M 6,1 L 1,6 L 6,11"
                                       Width="8"
                                       Height="12"
@@ -302,13 +302,13 @@
                                       StrokeLineJoin="Round"
                                       SnapsToDevicePixels="False" />
                             </Button>
-                            <Button x:Name="NextToolButton"
+                            <Button x:Name="RightToolButton"
                                     Width="28"
                                     Height="32"
                                     Style="{StaticResource FloatingToolsSharedChromeButtonStyle}"
-                                    Command="{Binding NextToolCommand}"
-                                    ToolTip="{Binding NextToolToolTip}"
-                                    AutomationProperties.Name="{Binding NextToolToolTip}">
+                                    Command="{Binding RightToolCommand}"
+                                    ToolTip="{Binding RightToolToolTip}"
+                                    AutomationProperties.Name="{Binding RightToolToolTip}">
                                 <Path Data="M 1,1 L 6,6 L 1,11"
                                       Width="8"
                                       Height="12"

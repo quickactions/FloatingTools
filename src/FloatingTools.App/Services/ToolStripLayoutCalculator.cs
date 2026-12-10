@@ -21,6 +21,15 @@ internal static class ToolStripLayoutCalculator
 {
     internal const double TileSize = 48;
     internal const double ChevronSize = 32;
+
+    /// <summary>
+    /// True when the strip lists the tools from right to left on screen: docked at the top and opening
+    /// leftward (the Hebrew default). Left and right docks list them top to bottom, in the same
+    /// left-to-right reading as an English top strip. The panel's header arrows follow this.
+    /// </summary>
+    internal static bool ToolsRunRightToLeft(DockSide dockSide, TopOpeningDirection opening) =>
+        dockSide == DockSide.Top && opening == TopOpeningDirection.Left;
+
     internal static ToolStripLayout Calculate(
         DockSide dockSide,
         TopOpeningDirection opening,
