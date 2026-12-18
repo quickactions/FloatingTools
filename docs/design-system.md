@@ -22,10 +22,11 @@ The ratchet tests in `tests/FloatingTools.Tests/Views/DesignSystemRatchetTests.c
 | Scrolling | `FloatingToolsSharedScrollViewerStyle` (overlay `FloatingToolsSharedMinimalScrollBarStyle`). Add `Padding="{StaticResource FloatingToolsSpacingScrollContentGutter}"` so the bar never covers content, and `controls:SmoothWheelScrollBehavior.IsEnabled="True"` for the panel's wheel feel |
 | Buttons | `Buttons.xaml`: icon, chrome (window header), action, row, navigation and tool-tile buttons; the shared remove X (`FloatingToolsSharedRemoveItemButtonStyle`, or the hover-revealed variant) and the hover-revealed icon action (`FloatingToolsSharedRevealIconButtonStyle`, e.g. copying one Controller message) |
 | Selection check in a list | `FloatingToolsSharedSelectionCheckStyle`, with `ItemSelectionBehavior.Check` so a click on it toggles the item |
-| Text inputs | `TextBoxes.xaml` (`FloatingToolsSharedTextBoxStyle`, `FloatingToolsSharedBorderedTextBoxStyle`), `Inputs.xaml` (search box, composer surface) |
+| Text inputs | `TextBoxes.xaml` (`FloatingToolsSharedTextBoxStyle`, `FloatingToolsSharedBorderedTextBoxStyle`), `Inputs.xaml` (search box, composer surface). The bordered box is single-line, 30 high, with the line centred. Its Padding's left and right are the text inset, and its top and bottom only need to leave room for the line. Don't override them to make text fit. |
 | Drop-downs | `SettingsComboBoxes.xaml` (`SettingsComboBoxStyle`, `CompactFormComboBoxStyle`) |
 | Menus and popups | `ContextMenus.xaml`, `SharedUi/Controls/AnchoredMenu.cs`, `SharedUi/Popups/AnchoredPopupHost` |
-| Tool headers and settings pages | `ToolHeader.xaml` / `ToolHeaderControl`, `SettingsPageShell` |
+| Tool headers and settings pages | `ToolHeader.xaml` / `ToolHeaderControl`, `SettingsPageShell` (`ContentFlowDirection` sets the direction of the page content, which is the shell's logical child: set it, not `FlowDirection` on an inner element; `HeaderFlowDirection` and `TitleFlowDirection` set the header) |
+| Settings text, rows and sections | `Settings.xaml`: section heading, label, note, status and error text; the category row and link row buttons; `FloatingToolsSettingsRowComboBoxStyle` (a fixed-width choice beside its label, so the label keeps the row); `FloatingToolsSharedDisclosureStyle` (an `Expander` for details that may be collapsed); `FloatingToolsSharedCompactActionButtonStyle`; `FloatingToolsSharedPasswordBoxStyle`. See [settings.md](settings.md) |
 | Tooltips | `Tooltips.xaml` |
 | Hover, pressed, focus and selected states | the shared styles above together with `SharedUi/Controls/InteractionState.cs`, not local triggers |
 

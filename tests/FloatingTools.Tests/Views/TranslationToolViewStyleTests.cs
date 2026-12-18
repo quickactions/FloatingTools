@@ -77,10 +77,10 @@ public sealed class TranslationToolViewStyleTests
             sharedComboBoxes, presentation, x, "SettingsComboBoxStyle");
         Assert.Equal("{StaticResource SettingsComboBoxStyle}",
             (string?)FindStyle(sharedComboBoxes, presentation, x, "CompactFormComboBoxStyle").Attribute("BasedOn"));
-        // API keys are entered once, in Settings → AI (dark custom template there too).
-        var aiSettings = XDocument.Load(Path.Combine(Path.GetDirectoryName(FindTranslationToolViewPath())!, "AiSettingsView.xaml"));
+        // API keys are entered once, in Settings → AI providers, with the shared dark custom template.
+        var sharedSettings = XDocument.Load(Path.Combine(Path.GetDirectoryName(FindTranslationToolViewPath())!, "..", "SharedUi", "Styles", "Settings.xaml"));
         var passwordStyle = FindStyle(
-            aiSettings, presentation, x, "AiSettingsPasswordBoxStyle");
+            sharedSettings, presentation, x, "FloatingToolsSharedPasswordBoxStyle");
 
         Assert.Equal(
             "{DynamicResource FloatingToolsBrushSurfaceInput}",
@@ -103,11 +103,12 @@ public sealed class TranslationToolViewStyleTests
                 (string?)element.Attribute("Style")
                 == "{StaticResource CompactFormComboBoxStyle}"));
         Assert.Empty(document.Descendants(presentation + "PasswordBox"));
+        var aiSettings = XDocument.Load(Path.Combine(Path.GetDirectoryName(FindTranslationToolViewPath())!, "AiSettingsView.xaml"));
         Assert.NotEmpty(aiSettings.Descendants(presentation + "PasswordBox"));
         Assert.All(
             aiSettings.Descendants(presentation + "PasswordBox"),
             passwordBox => Assert.Equal(
-                "{StaticResource AiSettingsPasswordBoxStyle}",
+                "{StaticResource FloatingToolsSharedPasswordBoxStyle}",
                 (string?)passwordBox.Attribute("Style")));
     }
 

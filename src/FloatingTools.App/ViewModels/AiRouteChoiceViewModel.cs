@@ -75,7 +75,7 @@ public sealed partial class AiRouteChoiceViewModel : ObservableObject
             if (!_settingsStore.Save(_settings))
             {
                 (tool.Provider, tool.Model) = previous;
-                ErrorMessage = "Could not save settings.";
+                ErrorMessage = Text.CouldNotSave;
                 OnPropertyChanged();
                 return;
             }
@@ -108,7 +108,16 @@ public sealed partial class AiRouteChoiceViewModel : ObservableObject
     }
 
     /// <summary>Why this tool cannot send right now (its provider has no key), or empty.</summary>
-    public string ReadinessText => _client.CheckReady(_routing.Resolve(Purpose))?.Message ?? string.Empty;
+    public string ReadinessText => _client.CheckReady(_routing.Resolve(Purpose)) is { } problem ? Text.AiProblem(problem) : string.Empty;
+
+    /// <summary>The words of this selector, in the app's language (Settings hands them over).</summary>
+    public SettingsStrings Text { get; private set; } = SettingsStrings.English;
+
+    public void UseText(SettingsStrings text)
+    {
+        Text = text ?? SettingsStrings.English;
+        Refresh();
+    }
 
     public bool HasReadinessProblem => ReadinessText.Length > 0;
 
@@ -121,7 +130,7 @@ public sealed partial class AiRouteChoiceViewModel : ObservableObject
             Options.Clear();
             var (defaultProvider, defaultModel) = AiRouting.DefaultRoute(_settings.Ai);
             Options.Add(new AiRouteOption(null, null,
-                $"App default ({AiProviderCatalog.Get(defaultProvider).DisplayName} · {_client.Models.Describe(defaultProvider, defaultModel).DisplayName})"));
+                Text.AppDefaultRoute($"{AiProviderCatalog.Get(defaultProvider).DisplayName} · {_client.Models.Describe(defaultProvider, defaultModel).DisplayName}")));
             foreach (var provider in AiProviderCatalog.All)
             {
                 foreach (var model in _client.Models.ModelsFor(provider.Id))

@@ -32,8 +32,15 @@ public sealed class CompactSettingsFormRuntimeTests
             {
                 window.Show();
                 window.UpdateLayout();
-                var combos = Descendants(view).OfType<ComboBox>().Where(combo => combo.IsVisible).ToArray(); // AI Menu control is hidden without a controller
-                Assert.Equal(12, combos.Length); // Language, My language, Second language, Appearance, Default provider, Default model, six per-tool models
+                // The form selects of General and AI providers (panel size is absent outside the panel).
+                var combos = new List<ComboBox>();
+                foreach (var page in new[] { FloatingTools.App.ViewModels.SettingsPage.General, FloatingTools.App.ViewModels.SettingsPage.AiProviders })
+                {
+                    view.Navigation!.Open(page);
+                    window.UpdateLayout();
+                    combos.AddRange(Descendants(view.Page(page)).OfType<ComboBox>().Where(combo => combo.IsVisible));
+                }
+                Assert.Equal(12, combos.Count); // Theme, App language, My language, Second language, Default provider, Default model, six per-tool models
                 foreach (var combo in combos)
                 {
                     // Application Settings currently has an English shell. Exercise the
@@ -42,16 +49,20 @@ public sealed class CompactSettingsFormRuntimeTests
                     combo.ItemsSource = new[] { new { DisplayName = "System / Default model" } };
                     combo.SelectedIndex = 0;
                 }
-                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
-                window.UpdateLayout();
-                foreach (var combo in combos)
+                foreach (var page in new[] { FloatingTools.App.ViewModels.SettingsPage.General, FloatingTools.App.ViewModels.SettingsPage.AiProviders })
                 {
+                    view.Navigation!.Open(page);
+                    Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+                    window.UpdateLayout();
+                    foreach (var combo in combos.Where(combo => combo.IsVisible))
+                    {
                     var parent = (StackPanel)combo.Parent;
                     Assert.InRange(combo.ActualWidth, Math.Min(300, parent.ActualWidth) - 1, Math.Min(300, parent.ActualWidth) + 1);
                     var bounds = combo.TransformToAncestor(parent).TransformBounds(new Rect(combo.RenderSize));
                     Assert.InRange(bounds.Left, -1, 1); // logical leading edge; parent mirrors in RTL
                     Assert.Equal(flow, combo.FlowDirection);
                     Assert.True(bounds.Right <= parent.ActualWidth + 1);
+                    }
                 }
             }
             finally { window.Close(); }

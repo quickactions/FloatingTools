@@ -232,6 +232,28 @@ public sealed class CalendarContentDirectionRuntimeTests
     private static InkSide SideOf(FlowDirection direction) =>
         direction == FlowDirection.RightToLeft ? InkSide.Right : InkSide.Left;
 
+    [Theory]
+    [InlineData(CalendarLanguageMode.English, false)]
+    [InlineData(CalendarLanguageMode.Hebrew, true)]
+    public void EventEditor_KeepsItsSizeAndInset_WithTheSharedBorderedTemplate(CalendarLanguageMode language, bool topDocked)
+        => WpfTestApplication.Run(() =>
+        {
+            // The editor overrode the shared padding (7,0) to escape the clipped line; the shared
+            // template's fix must leave it exactly where it was: 30 high, text 17 in, line centred.
+            using var fixture = Fixture.Create(language, topDocked);
+            fixture.ViewModel.BeginAddEventCommand.Execute(null);
+            fixture.Layout();
+            var editor = fixture.Named<TextBox>("EventEditorTextBox");
+            editor.Text = language == CalendarLanguageMode.Hebrew ? Hebrew : English;
+            fixture.Layout();
+            var host = (ScrollViewer)editor.Template.FindName("PART_ContentHost", editor);
+            Assert.Equal(30, editor.ActualHeight, 1);
+            Assert.True(host.ViewportHeight >= host.ExtentHeight - 0.5);
+            var caret = editor.GetRectFromCharacterIndex(0);
+            Assert.Equal(17, caret.X, 1);
+            Assert.Equal(editor.ActualHeight / 2, caret.Top + caret.Height / 2, 1);
+        });
+
     private sealed class Fixture : IDisposable
     {
         private readonly Window _window;

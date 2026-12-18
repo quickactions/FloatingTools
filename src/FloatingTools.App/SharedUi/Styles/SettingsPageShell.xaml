@@ -4,7 +4,10 @@
                     xmlns:sharedControls="clr-namespace:FloatingTools.App.SharedUi.Controls">
     <Style TargetType="{x:Type sharedControls:SettingsPageShell}">
         <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceBase}" />
-        <Setter Property="FlowDirection" Value="LeftToRight" />
+        <!-- The page content is the shell's logical child, so it inherits the shell's own direction
+             (not the body ScrollViewer's): the shell takes ContentFlowDirection, and the header keeps
+             its own (HeaderFlowDirection). Left to right unless a page sets it. -->
+        <Setter Property="FlowDirection" Value="{Binding ContentFlowDirection, RelativeSource={RelativeSource Self}}" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="Template">
             <Setter.Value>
@@ -65,7 +68,7 @@
                                       controls:SmoothWheelScrollBehavior.IsEnabled="True"
                                       VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled"
-                                      FlowDirection="LeftToRight">
+                                      FlowDirection="{TemplateBinding ContentFlowDirection}">
                             <ContentPresenter Margin="{TemplateBinding BodyMargin}"
                                               ContentSource="Content"
                                               HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" />

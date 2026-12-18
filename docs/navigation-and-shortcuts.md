@@ -15,12 +15,12 @@ The toolbar view model (`FloatingToolbarViewModel`: `NextToolCommand`, `Previous
 
 ## Tool order
 
-**Settings → Tool order** lists the tools in order:
+**Settings → Tools** lists the tools in order:
 
 - **Drag** a row to a new place. A line shows where it will land.
 - **Keyboard:** click a row or Tab to it, then press Alt+Up / Alt+Down; Up / Down move between rows. The ↑ ↓ buttons do the same.
 - **Reset** restores the default order: Controller, Translation, Notes, Quick Chat, Calendar.
-- **Undo:** each change is one action, so Ctrl+Z on the Settings page undoes it and Ctrl+Y redoes it (see [item-history.md](item-history.md)).
+- **Undo:** each change is one action, so Ctrl+Z on the Settings → Tools page undoes it and Ctrl+Y redoes it (on the other Settings pages Ctrl+Z never reorders tools out of sight; a text box keeps its own undo) (see [item-history.md](item-history.md)).
 - Reordering never opens or activates a tool.
 
 The order is saved as `ToolOrder` in the settings file.
@@ -40,7 +40,7 @@ All shortcuts are listed in one registry (`Services/Shortcuts/ShortcutCatalog.cs
 | Anywhere in Windows (global) | Show or hide (Ctrl+Alt+H), capture and translate (Ctrl+Alt+T), capture text (Ctrl+Alt+C) | Yes |
 | In FloatingTools | Next / previous tool (Alt+PageDown / Alt+PageUp), return to the last tool (Alt+Q), tool 1–5 (Ctrl+1…5), shortcut guide (F1) | Yes |
 | In FloatingTools | Zoom (Ctrl+Plus / Ctrl+Minus / Ctrl+0), close a menu then the panel (Esc), Undo (Ctrl+Z), Redo (Ctrl+Y, Ctrl+Shift+Z) | No |
-| In a tool | Search (Ctrl+F), lists (Ctrl+A, Ctrl+Click, Shift+Click, Delete, Esc), Notes, Quick Chat, Translation and PDF reader keys | No |
+| In a tool | Search (Ctrl+F, also in Settings), lists (Ctrl+A, Ctrl+Click, Shift+Click, Delete, Esc), Notes, Quick Chat, Translation and PDF reader keys, Back in narrow Settings (Alt+Left, mouse back button) | No |
 | In a text box | Typing, select all, copy and paste, Notes formatting (Ctrl+B, Ctrl+I, Ctrl+K, Alt+F10) | No |
 
 ### Choices made in the audit

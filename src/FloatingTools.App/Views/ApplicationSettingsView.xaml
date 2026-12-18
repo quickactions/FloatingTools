@@ -2,807 +2,241 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:sharedControls="clr-namespace:FloatingTools.App.SharedUi.Controls"
-             xmlns:local="clr-namespace:FloatingTools.App.Views"
+             xmlns:controls="clr-namespace:FloatingTools.App.Controls"
              xmlns:textHistory="clr-namespace:FloatingTools.App.SharedUi.Text"
              Background="{DynamicResource FloatingToolsBrushSurfaceBase}">
+    <!-- Application Settings (DataContext: SettingsViewModel). One category list and one view per
+         page. Narrow (the 300-unit side panel): the list is the home page and a page has Back.
+         Wide: the list is a sidebar beside the page, which the owner may hide. Pages are built on
+         first visit and kept; changing the layout only changes columns and visibility, so a page's
+         scroll position, open sections and unsaved edits stay (see SettingsNavigationViewModel). -->
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
 
         <Style TargetType="{x:Type ToolTip}"
                BasedOn="{StaticResource FloatingToolsSharedToolTipStyle}" />
+
+        <Style x:Key="SettingsHeaderButtonStyle"
+               TargetType="{x:Type Button}"
+               BasedOn="{StaticResource FloatingToolsSharedIconButtonStyle}">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundMuted}" />
+        </Style>
     </UserControl.Resources>
 
-    <sharedControls:SettingsPageShell IsHeaderVisible="False"
-                                      IsBackVisible="False"
-                                      BodyMargin="18,12,2,18">
-        <StackPanel>
-            <TextBlock x:Name="GeneralSection"
-                       Text="Application"
-                       Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                       FontSize="11"
-                       Margin="0,4,0,7" />
-            <TextBlock Text="Language"
-                       Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
-                       FontSize="13" />
-            <ComboBox Margin="0,3,0,4"
-                      Style="{StaticResource CompactFormComboBoxStyle}"
-                      ItemsSource="{Binding ApplicationLanguageChoices}"
-                      SelectedValuePath="Value"
-                      SelectedValue="{Binding SelectedApplicationLanguage, Mode=TwoWay}">
-                <ComboBox.ItemTemplate>
-                    <DataTemplate>
-                        <TextBlock Text="{Binding DisplayName}" />
-                    </DataTemplate>
-                </ComboBox.ItemTemplate>
-            </ComboBox>
+    <Grid x:Name="SettingsLayout"
+          FlowDirection="{Binding Navigation.FlowDirection}">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition x:Name="CategoryColumn" Width="*" />
+            <ColumnDefinition x:Name="PageColumn" Width="0" />
+        </Grid.ColumnDefinitions>
 
-            <TextBlock Text="My language"
-                       Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
-                       FontSize="13"
-                       Margin="0,8,0,0" />
-            <ComboBox Margin="0,3,0,4"
-                      Style="{StaticResource CompactFormComboBoxStyle}"
-                      ItemsSource="{Binding LanguageChoices}"
-                      SelectedValuePath="Value"
-                      SelectedValue="{Binding SelectedPrimaryLanguage, Mode=TwoWay}"
-                      ToolTip="Translations go into this language"
-                      AutomationProperties.Name="My language">
-                <ComboBox.ItemTemplate>
-                    <DataTemplate>
-                        <TextBlock Text="{Binding DisplayName}" />
-                    </DataTemplate>
-                </ComboBox.ItemTemplate>
-            </ComboBox>
-
-            <TextBlock Text="Second language"
-                       Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
-                       FontSize="13"
-                       Margin="0,8,0,0" />
-            <ComboBox Margin="0,3,0,4"
-                      Style="{StaticResource CompactFormComboBoxStyle}"
-                      ItemsSource="{Binding LanguageChoices}"
-                      SelectedValuePath="Value"
-                      SelectedValue="{Binding SelectedSecondaryLanguage, Mode=TwoWay}"
-                      ToolTip="Text already in my language is translated into this one"
-                      AutomationProperties.Name="Second language">
-                <ComboBox.ItemTemplate>
-                    <DataTemplate>
-                        <TextBlock Text="{Binding DisplayName}" />
-                    </DataTemplate>
-                </ComboBox.ItemTemplate>
-            </ComboBox>
-
-            <TextBlock Text="Appearance"
-                       Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
-                       FontSize="13"
-                       Margin="0,8,0,0" />
-            <ComboBox Margin="0,3,0,4"
-                      Style="{StaticResource CompactFormComboBoxStyle}"
-                      ItemsSource="{Binding AppearanceChoices}"
-                      SelectedValuePath="Value"
-                      SelectedValue="{Binding SelectedAppearance, Mode=TwoWay}">
-                <ComboBox.ItemTemplate>
-                    <DataTemplate>
-                        <TextBlock Text="{Binding DisplayName}" />
-                    </DataTemplate>
-                </ComboBox.ItemTemplate>
-            </ComboBox>
-
-            <!-- Settings → AI: keys, default and per-tool models, usage (absent in tests without AI). -->
-            <local:AiSettingsView x:Name="AiSection" DataContext="{Binding Ai}">
-                <local:AiSettingsView.Style>
-                    <Style TargetType="{x:Type local:AiSettingsView}">
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding}" Value="{x:Null}">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </local:AiSettingsView.Style>
-            </local:AiSettingsView>
-            <!-- AI spending & privacy: limits shared with AI Menu, emergency stop, activity (metadata only),
-                 providers' published data handling, Gemini confirmation. Changed only here or in AI Menu's Settings. -->
-            <StackPanel x:Name="AiSpendingSection"
-                        DataContext="{Binding AiSpending}">
-                <StackPanel.Style>
-                    <Style TargetType="{x:Type StackPanel}">
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding}" Value="{x:Null}">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </StackPanel.Style>
-                <TextBlock Text="AI spending &amp; privacy"
-                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                           FontSize="11"
-                           Margin="0,14,0,4" />
-                <TextBlock x:Name="AiSpendingStatusText"
-                           Text="{Binding StatusText}"
-                           Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
-                           FontSize="12"
-                           TextWrapping="Wrap"
-                           AutomationProperties.LiveSetting="Polite" />
-                <TextBlock x:Name="AiSpendingWarningText"
-                           Text="{Binding WarningText}"
-                           Foreground="{DynamicResource FloatingToolsBrushStatusError}"
-                           FontSize="12"
-                           TextWrapping="Wrap"
-                           Margin="0,4,0,0"
-                           AutomationProperties.LiveSetting="Assertive">
-                    <TextBlock.Style>
-                        <Style TargetType="{x:Type TextBlock}">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding WarningText}" Value="{x:Null}">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
-                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                    <Button x:Name="AiSpendingStopButton"
-                            Content="Stop all AI requests"
-                            Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
-                            Command="{Binding StopAllCommand}"
-                            Visibility="{Binding IsRunning, Converter={StaticResource BooleanToVisibilityConverter}}"
-                            AutomationProperties.Name="Stop all AI requests in FloatingTools and AI Menu" />
-                    <Button x:Name="AiSpendingResumeButton"
-                            Content="Resume AI requests"
-                            Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
-                            Command="{Binding ResumeCommand}"
-                            Visibility="{Binding CanResume, Converter={StaticResource BooleanToVisibilityConverter}}"
-                            AutomationProperties.Name="Resume AI requests within the limits" />
-                    <Button x:Name="AiSpendingNewRecordButton"
-                            Content="Start a new record"
-                            Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
-                            Command="{Binding StartNewRecordCommand}"
-                            Visibility="{Binding HasDamagedLedger, Converter={StaticResource BooleanToVisibilityConverter}}"
-                            AutomationProperties.Name="Start a new AI spending record and keep the damaged file" />
-                </StackPanel>
-                <StackPanel Margin="0,6,0,0"
-                            Visibility="{Binding HasUnresolved, Converter={StaticResource BooleanToVisibilityConverter}}">
-                    <TextBlock x:Name="AiSpendingUnresolvedText"
-                               Text="{Binding UnresolvedText}"
-                               Foreground="{DynamicResource FloatingToolsBrushStatusError}"
-                               FontSize="12"
-                               TextWrapping="Wrap"
-                               AutomationProperties.LiveSetting="Assertive" />
-                    <Button x:Name="AiSpendingAcknowledgeButton"
-                            Content="Acknowledge and continue"
-                            Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
-                            Command="{Binding AcknowledgeUnresolvedCommand}"
-                            HorizontalAlignment="Left"
-                            Margin="0,6,0,0"
-                            AutomationProperties.Name="Acknowledge the AI requests without a reliable cost and allow new requests" />
-                </StackPanel>
-
-
-                <TextBlock Text="Daily limit (US$)"
-                           Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
-                           FontSize="13"
-                           Margin="0,10,0,0" />
-                <TextBox x:Name="AiSpendingDailyLimitBox"
-                         Margin="0,3,0,0"
-                         Style="{StaticResource FloatingToolsSharedBorderedTextBoxStyle}"
-                         MaxWidth="{StaticResource FloatingToolsSizeFormControlMaxWidth}"
-                         HorizontalAlignment="Stretch"
-                         FlowDirection="LeftToRight"
-                         textHistory:GroupedTextHistory.IsEnabled="True"
-                         Text="{Binding DailyLimitText, UpdateSourceTrigger=PropertyChanged}"
-                         AutomationProperties.Name="Daily AI spending limit in US dollars" />
-                <TextBlock Text="Monthly limit (US$)"
-                           Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
-                           FontSize="13"
-                           Margin="0,8,0,0" />
-                <TextBox x:Name="AiSpendingMonthlyLimitBox"
-                         Margin="0,3,0,0"
-                         Style="{StaticResource FloatingToolsSharedBorderedTextBoxStyle}"
-                         MaxWidth="{StaticResource FloatingToolsSizeFormControlMaxWidth}"
-                         HorizontalAlignment="Stretch"
-                         FlowDirection="LeftToRight"
-                         textHistory:GroupedTextHistory.IsEnabled="True"
-                         Text="{Binding MonthlyLimitText, UpdateSourceTrigger=PropertyChanged}"
-                         AutomationProperties.Name="Monthly AI spending limit in US dollars" />
-                <TextBlock Text="Most one request may cost (US$)"
-                           Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
-                           FontSize="13"
-                           Margin="0,8,0,0" />
-                <TextBox x:Name="AiSpendingRequestLimitBox"
-                         Margin="0,3,0,0"
-                         Style="{StaticResource FloatingToolsSharedBorderedTextBoxStyle}"
-                         MaxWidth="{StaticResource FloatingToolsSizeFormControlMaxWidth}"
-                         HorizontalAlignment="Stretch"
-                         FlowDirection="LeftToRight"
-                         textHistory:GroupedTextHistory.IsEnabled="True"
-                         Text="{Binding RequestLimitText, UpdateSourceTrigger=PropertyChanged}"
-                         AutomationProperties.Name="Most one AI request may cost in US dollars" />
-                <Button x:Name="AiSpendingSaveButton"
-                        Content="Save limits"
-                        HorizontalAlignment="Left"
-                        Margin="0,6,0,0"
-                        Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
-                        Command="{Binding SaveLimitsCommand}"
-                        AutomationProperties.Name="Save the AI spending limits for FloatingTools and AI Menu" />
-                <TextBlock x:Name="AiSpendingAccuracyText"
-                           Text="{Binding AccuracyText}"
-                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                           FontSize="11"
-                           TextWrapping="Wrap"
-                           Margin="0,6,0,0" />
-
-                <TextBlock Text="Recent AI activity (no content is kept)"
-                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                           FontSize="11"
-                           Margin="0,12,0,2" />
-                <ItemsControl x:Name="AiSpendingActivityList"
-                              ItemsSource="{Binding Activity}"
-                              Focusable="False">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
-                                       FontSize="11"
-                                       TextWrapping="Wrap"
-                                       FlowDirection="LeftToRight"
-                                       HorizontalAlignment="Left"
-                                       Margin="0,1,0,1">
-                                <Run Text="{Binding When, Mode=OneWay}" />
-                                <Run Text="·" />
-                                <Run Text="{Binding App, Mode=OneWay}" />
-                                <Run Text="·" />
-                                <Run Text="{Binding Provider, Mode=OneWay}" />
-                                <Run Text="{Binding Model, Mode=OneWay}" />
-                                <Run Text="·" />
-                                <Run Text="{Binding Outcome, Mode=OneWay}" />
-                                <Run Text="·" />
-                                <Run Text="{Binding Amount, Mode=OneWay}" />
-                            </TextBlock>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <Button x:Name="AiSpendingClearButton"
-                        Content="Clear activity"
-                        HorizontalAlignment="Left"
-                        Margin="0,4,0,0"
-                        Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
-                        Command="{Binding ClearActivityCommand}"
-                        Visibility="{Binding HasActivity, Converter={StaticResource BooleanToVisibilityConverter}}"
-                        AutomationProperties.Name="Clear recent AI activity; amounts already counted still apply" />
-
-                <TextBlock Text="How providers handle what is sent"
-                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                           FontSize="11"
-                           Margin="0,12,0,2" />
-                <TextBlock Text="These are each provider's published API terms on the date shown. FloatingTools cannot see your account, contract or organization settings, and does not claim zero data retention."
-                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                           FontSize="11"
-                           TextWrapping="Wrap"
-                           Margin="0,0,0,4" />
-                <ItemsControl x:Name="AiProviderPrivacyList"
-                              ItemsSource="{Binding ProviderRows}"
-                              Focusable="False">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <StackPanel Margin="0,4,0,4">
-                                <TextBlock Text="{Binding Provider}"
-                                           Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
-                                           FontSize="12" />
-                                <TextBlock Text="{Binding Status}"
-                                           Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
-                                           FontSize="11"
-                                           TextWrapping="Wrap" />
-                                <ItemsControl ItemsSource="{Binding Details}" Focusable="False">
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <TextBlock Text="{Binding}"
-                                                       Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
-                                                       FontSize="11"
-                                                       TextWrapping="Wrap" />
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                                <TextBlock Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                                           FontSize="11"
-                                           TextWrapping="Wrap"
-                                           FlowDirection="LeftToRight"
-                                           HorizontalAlignment="Left">
-                                    <Run Text="{Binding Source, Mode=OneWay}" />
-                                    <Run Text="(checked" />
-                                    <Run Text="{Binding CheckedOn, Mode=OneWay}" /><Run Text=")" />
-                                </TextBlock>
-                            </StackPanel>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <TextBlock x:Name="AiProviderPrivacyLimitsText"
-                           Text="These are the providers' published API terms, not a check of your account. No provider is used as a fallback for another."
-                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                           FontSize="11"
-                           TextWrapping="Wrap"
-                           Margin="0,4,0,4" />
-
-                <TextBlock Text="{Binding ConfirmationMessage}"
-                           Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
-                           FontSize="12"
-                           Margin="0,4,0,0"
-                           TextWrapping="Wrap"
-                           AutomationProperties.LiveSetting="Polite" />
-                <TextBlock Text="{Binding ErrorMessage}"
-                           Foreground="{DynamicResource FloatingToolsBrushStatusError}"
-                           FontSize="12"
-                           Margin="0,4,0,0"
-                           TextWrapping="Wrap">
-                    <TextBlock.Style>
-                        <Style TargetType="{x:Type TextBlock}">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding ErrorMessage}" Value="{x:Null}">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
-            </StackPanel>
-            <!-- Tool order: the strip, the panel's arrows and Ctrl+1…4 follow it. -->
-            <StackPanel x:Name="ToolOrderSection"
-                        DataContext="{Binding ToolOrder}">
-                <StackPanel.Style>
-                    <Style TargetType="{x:Type StackPanel}">
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding}" Value="{x:Null}">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </StackPanel.Style>
-                <TextBlock Text="Tool order"
-                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                           FontSize="11"
-                           Margin="0,14,0,4" />
-                <TextBlock Text="Drag a tool, or use its arrows (Alt+Up, Alt+Down). The toolbar, the panel's arrows and Ctrl+1…4 follow this order."
-                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                           FontSize="12"
-                           TextWrapping="Wrap"
-                           Margin="0,0,0,4" />
-                <Grid>
-                    <ItemsControl x:Name="ToolOrderList"
-                                  ItemsSource="{Binding Items}"
-                                  AllowDrop="True"
-                                  Focusable="False"
-                                  AutomationProperties.Name="Tool order"
-                                  DragOver="ToolOrderList_OnDragOver"
-                                  DragLeave="ToolOrderList_OnDragLeave"
-                                  Drop="ToolOrderList_OnDrop">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border x:Name="ToolOrderRow"
-                                        Height="34"
-                                        Margin="0,2"
-                                        Padding="4,0,2,0"
-                                        CornerRadius="4"
-                                        Focusable="True"
-                                        Cursor="SizeAll"
-                                        Background="{DynamicResource FloatingToolsBrushSurfaceControl}"
-                                        BorderThickness="1"
-                                        BorderBrush="Transparent"
-                                        AutomationProperties.Name="{Binding AutomationName}"
-                                        AutomationProperties.HelpText="Alt+Up or Alt+Down moves the tool"
-                                        PreviewMouseLeftButtonDown="ToolOrderRow_OnPreviewMouseLeftButtonDown"
-                                        MouseLeftButtonDown="ToolOrderRow_OnMouseLeftButtonDown"
-                                        PreviewMouseMove="ToolOrderRow_OnPreviewMouseMove"
-                                        KeyDown="ToolOrderRow_OnKeyDown">
-                                    <DockPanel LastChildFill="True">
-                                        <Button DockPanel.Dock="Right"
-                                                Width="28"
-                                                Height="28"
-                                                Style="{StaticResource FloatingToolsSharedIconButtonStyle}"
-                                                Command="{Binding DataContext.MoveDownCommand, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"
-                                                CommandParameter="{Binding}"
-                                                IsEnabled="{Binding CanMoveDown}"
-                                                Cursor="Arrow"
-                                                ToolTip="Move down (Alt+Down)"
-                                                AutomationProperties.Name="Move down">
-                                            <Path Data="M 1,1 L 6,6 L 11,1" Width="12" Height="7" Stretch="None"
-                                                  Stroke="{DynamicResource FloatingToolsBrushForegroundSecondary}" StrokeThickness="1.5"
-                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
-                                        </Button>
-                                        <Button DockPanel.Dock="Right"
-                                                Width="28"
-                                                Height="28"
-                                                Style="{StaticResource FloatingToolsSharedIconButtonStyle}"
-                                                Command="{Binding DataContext.MoveUpCommand, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"
-                                                CommandParameter="{Binding}"
-                                                IsEnabled="{Binding CanMoveUp}"
-                                                Cursor="Arrow"
-                                                ToolTip="Move up (Alt+Up)"
-                                                AutomationProperties.Name="Move up">
-                                            <Path Data="M 1,6 L 6,1 L 11,6" Width="12" Height="7" Stretch="None"
-                                                  Stroke="{DynamicResource FloatingToolsBrushForegroundSecondary}" StrokeThickness="1.5"
-                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
-                                        </Button>
-                                        <TextBlock DockPanel.Dock="Left"
-                                                   Text="&#x2807;"
-                                                   Width="12"
-                                                   FontSize="14"
-                                                   VerticalAlignment="Center"
-                                                   Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}" />
-                                        <TextBlock DockPanel.Dock="Left"
-                                                   Text="{Binding Position}"
-                                                   Width="16"
-                                                   FontSize="12"
-                                                   VerticalAlignment="Center"
-                                                   Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}" />
-                                        <ContentControl DockPanel.Dock="Left"
-                                                        Width="20"
-                                                        Height="20"
-                                                        Margin="2,0,8,0"
-                                                        Style="{StaticResource ToolIconContentStyle}"
-                                                        VerticalAlignment="Center" />
-                                        <TextBlock Text="{Binding Name}"
-                                                   FontSize="13"
-                                                   VerticalAlignment="Center"
-                                                   Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
-                                    </DockPanel>
-                                </Border>
-                                <DataTemplate.Triggers>
-                                    <Trigger SourceName="ToolOrderRow" Property="IsKeyboardFocused" Value="True">
-                                        <Setter TargetName="ToolOrderRow" Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushAccent}" />
-                                    </Trigger>
-                                    <Trigger SourceName="ToolOrderRow" Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="ToolOrderRow" Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceHover}" />
-                                    </Trigger>
-                                </DataTemplate.Triggers>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <!-- Where a dragged tool will land: a line between rows (drawn over them, nothing moves). -->
-                    <Canvas IsHitTestVisible="False">
-                        <Border x:Name="ToolOrderDropIndicator"
-                                Height="2"
-                                CornerRadius="1"
-                                Visibility="Collapsed"
-                                Background="{DynamicResource FloatingToolsBrushAccent}" />
-                    </Canvas>
-                </Grid>
-                <DockPanel Margin="0,4,0,0" LastChildFill="True">
-                    <Button DockPanel.Dock="Right"
-                            Content="Reset to default"
-                            Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
-                            Command="{Binding ResetToDefaultCommand}"
-                            IsEnabled="{Binding CanReset}"
-                            AutomationProperties.Name="Reset the tool order to the default" />
-                    <TextBlock Text="{Binding StatusMessage}"
-                               Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                               FontSize="12"
-                               TextWrapping="Wrap"
-                               VerticalAlignment="Center"
-                               AutomationProperties.LiveSetting="Polite" />
-                </DockPanel>
-            </StackPanel>
-
-            <!-- Keyboard shortcuts: the changeable ones; the guide (F1) lists them all. -->
-            <StackPanel x:Name="ShortcutsSection"
-                        DataContext="{Binding Shortcuts}">
-                <StackPanel.Style>
-                    <Style TargetType="{x:Type StackPanel}">
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding}" Value="{x:Null}">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </StackPanel.Style>
-                <TextBlock Text="Keyboard shortcuts"
-                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                           FontSize="11"
-                           Margin="0,14,0,4" />
-                <TextBlock Text="Press a shortcut's keys button, then the new keys (Esc cancels, Backspace turns it off)."
-                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                           FontSize="12"
-                           TextWrapping="Wrap"
-                           Margin="0,0,0,4" />
-                <ItemsControl x:Name="ShortcutList"
-                              ItemsSource="{Binding Items}"
+        <!-- The category list: the home page (title and description) or the sidebar (titles). -->
+        <Border x:Name="CategoryPane"
+                BorderBrush="{DynamicResource FloatingToolsBrushBorderDefault}"
+                BorderThickness="0">
+            <DockPanel>
+            <!-- Search: its results replace the list where it already is (home page or sidebar). -->
+            <TextBox x:Name="SettingsSearchBox"
+                     DockPanel.Dock="Top"
+                     Margin="8,6,8,2"
+                     Style="{StaticResource FloatingToolsSearchTextBoxStyle}"
+                     textHistory:GroupedTextHistory.IsEnabled="True"
+                     Text="{Binding Navigation.SearchText, UpdateSourceTrigger=PropertyChanged}"
+                     controls:TextBoxWatermark.Text="{Binding Navigation.Text.SearchPlaceholder}"
+                     AutomationProperties.Name="{Binding Navigation.Text.SearchName}"
+                     ToolTip="{Binding Navigation.Text.SearchToolTip}"
+                     PreviewKeyDown="SettingsSearchBox_OnPreviewKeyDown"
+                     LostKeyboardFocus="SettingsSearchBox_OnLostKeyboardFocus" />
+            <ScrollViewer x:Name="CategoryScrollViewer"
+                          Style="{StaticResource FloatingToolsSharedScrollViewerStyle}"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <StackPanel>
+                <ItemsControl x:Name="CategoryList"
+                              Margin="6,4,6,4"
+                              ItemsSource="{Binding Navigation.Categories}"
                               Focusable="False"
-                              AutomationProperties.Name="Keyboard shortcuts">
+                              KeyboardNavigation.DirectionalNavigation="Contained"
+                              KeyboardNavigation.TabNavigation="Once"
+                              AutomationProperties.Name="{Binding Navigation.Text.CategoriesName}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Grid Margin="0,2">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="30" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding Name}"
-                                               FontSize="12.5"
-                                               TextWrapping="Wrap"
-                                               Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
-                                    <TextBlock Text="{Binding ScopeText}"
-                                               FontSize="11"
-                                               Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}" />
-                                </StackPanel>
-                                <Button x:Name="ShortcutRecorderButton"
-                                        Grid.Column="1"
-                                        MinWidth="96"
-                                        Height="28"
-                                        Margin="6,0,2,0"
-                                        Padding="8,0"
-                                        Style="{StaticResource FloatingToolsSharedChromeButtonStyle}"
-                                        Click="ShortcutRecorderButton_OnClick"
-                                        PreviewKeyDown="ShortcutRecorderButton_OnPreviewKeyDown"
-                                        LostKeyboardFocus="ShortcutRecorderButton_OnLostKeyboardFocus"
-                                        ToolTip="Change the keys"
-                                        AutomationProperties.Name="{Binding AutomationName}"
-                                        AutomationProperties.HelpText="Press Enter, then the new keys. Escape cancels, Backspace turns the shortcut off.">
-                                    <TextBlock FontSize="12"
-                                               FlowDirection="LeftToRight"
-                                               Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}">
-                                        <TextBlock.Style>
-                                            <Style TargetType="{x:Type TextBlock}">
-                                                <Setter Property="Text" Value="{Binding GestureText}" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding GestureText}" Value="">
-                                                        <Setter Property="Text" Value="Off" />
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding IsRecording}" Value="True">
-                                                        <Setter Property="Text" Value="Press keys…" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
-                                </Button>
-                                <Button Grid.Column="2"
-                                        Width="28"
-                                        Height="28"
-                                        Style="{StaticResource FloatingToolsSharedIconButtonStyle}"
-                                        Command="{Binding DataContext.ResetCommand, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"
-                                        CommandParameter="{Binding}"
-                                        Visibility="{Binding IsCustomized, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                        ToolTip="Restore the default keys"
-                                        AutomationProperties.Name="Restore the default keys">
-                                    <TextBlock Text="&#x21BA;"
-                                               FontSize="14"
-                                               Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}" />
-                                </Button>
-                            </Grid>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <TextBlock Text="{Binding StatusMessage}"
-                           FontSize="12"
-                           TextWrapping="Wrap"
-                           Margin="0,4,0,0"
-                           AutomationProperties.LiveSetting="Assertive">
-                    <TextBlock.Style>
-                        <Style TargetType="{x:Type TextBlock}">
-                            <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundMuted}" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsStatusError}" Value="True">
-                                    <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushStatusError}" />
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding StatusMessage}" Value="{x:Null}">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
-                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                    <Button Content="All shortcuts (F1)"
-                            Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
-                            Command="{Binding OpenGuideCommand}"
-                            AutomationProperties.Name="Show all keyboard shortcuts" />
-                    <Button Content="Reset all"
-                            Margin="6,0,0,0"
-                            Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
-                            Command="{Binding ResetAllCommand}"
-                            IsEnabled="{Binding HasCustomizations}"
-                            AutomationProperties.Name="Restore the default keys of all shortcuts" />
-                </StackPanel>
-            </StackPanel>
-            <TextBlock Text="{Binding GlobalShortcutsStatusMessage}"
-                       Foreground="{DynamicResource FloatingToolsBrushStatusError}"
-                       FontSize="12"
-                       Margin="0,4,0,0"
-                       TextWrapping="Wrap">
-                <TextBlock.Style>
-                    <Style TargetType="{x:Type TextBlock}">
-                        <Setter Property="Visibility" Value="Visible" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding GlobalShortcutsStatusMessage}"
-                                         Value="{x:Null}">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding GlobalShortcutsStatusMessage}"
-                                         Value="">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </TextBlock.Style>
-            </TextBlock>
-
-            <!-- AI Menu control: whether Adaptive AI Menu may control FloatingTools (docs/controller.md). -->
-            <StackPanel x:Name="ControllerSection"
-                        DataContext="{Binding Controller}">
-                <StackPanel.Style>
-                    <Style TargetType="{x:Type StackPanel}">
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding}" Value="{x:Null}">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </StackPanel.Style>
-                <TextBlock Text="AI Menu control"
-                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                           FontSize="11"
-                           Margin="0,14,0,4" />
-                <TextBlock Text="Lets Adaptive AI Menu work in FloatingTools within the permissions below. It never deletes anything, and it does not read your notes, chats or events."
-                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                           FontSize="12"
-                           TextWrapping="Wrap"
-                           Margin="0,0,0,4" />
-                <ComboBox x:Name="ControllerAccessComboBox"
-                          Margin="0,3,0,4"
-                          Style="{StaticResource CompactFormComboBoxStyle}"
-                          ItemsSource="{Binding AccessChoices}"
-                          SelectedValuePath="Value"
-                          SelectedValue="{Binding IsEnabled, Mode=TwoWay}"
-                          AutomationProperties.Name="AI Menu control">
-                    <ComboBox.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding DisplayName}" />
-                        </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                </ComboBox>
-                <TextBlock x:Name="ControllerStatusText"
-                           Text="{Binding StatusText}"
-                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                           FontSize="12"
-                           TextWrapping="Wrap"
-                           AutomationProperties.LiveSetting="Polite" />
-                <TextBlock Text="Permissions"
-                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                           FontSize="11"
-                           Margin="0,12,0,2" />
-                <ItemsControl x:Name="ControllerPermissionsList"
-                              ItemsSource="{Binding PermissionRows}"
-                              Focusable="False">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Grid Margin="0,4,0,4">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
-                                    <TextBlock Text="{Binding Title}"
-                                               Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
-                                               FontSize="12"
-                                               TextWrapping="Wrap" />
-                                    <TextBlock Text="{Binding Description}"
+                            <Button x:Name="CategoryButton"
+                                    Style="{StaticResource FloatingToolsSettingsCategoryButtonStyle}"
+                                    MinHeight="44"
+                                    Command="{Binding DataContext.Navigation.OpenCommand, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"
+                                    CommandParameter="{Binding Page}"
+                                    sharedControls:InteractionState.IsSelected="{Binding IsSelected}"
+                                    AutomationProperties.Name="{Binding Title}"
+                                    AutomationProperties.HelpText="{Binding AutomationHelpText}">
+                                <StackPanel>
+                                    <DockPanel LastChildFill="True">
+                                        <!-- Something waits for the owner on that page. -->
+                                        <Ellipse DockPanel.Dock="Right"
+                                                 Width="7"
+                                                 Height="7"
+                                                 Margin="6,0,0,0"
+                                                 VerticalAlignment="Center"
+                                                 Fill="{DynamicResource FloatingToolsBrushStatusWarning}"
+                                                 Visibility="{Binding NeedsAttention, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                        <TextBlock x:Name="CategoryTitle"
+                                                   Text="{Binding Title}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   VerticalAlignment="Center" />
+                                    </DockPanel>
+                                    <TextBlock x:Name="CategoryDescription"
+                                               Text="{Binding Description}"
                                                Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
                                                FontSize="11"
-                                               TextWrapping="Wrap">
-                                        <TextBlock.Style>
-                                            <Style TargetType="{x:Type TextBlock}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding HasDescription}" Value="False">
-                                                        <Setter Property="Visibility" Value="Collapsed" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
+                                               TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
-                                <ComboBox Grid.Column="1"
-                                          MinWidth="118"
-                                          VerticalAlignment="Center"
-                                          ItemsSource="{Binding Choices}"
-                                          SelectedValuePath="Value"
-                                          SelectedValue="{Binding Policy, Mode=TwoWay}"
-                                          AutomationProperties.Name="{Binding AutomationName}">
-                                    <ComboBox.ItemTemplate>
-                                        <DataTemplate>
-                                            <TextBlock Text="{Binding DisplayName}" />
-                                        </DataTemplate>
-                                    </ComboBox.ItemTemplate>
-                                    <ComboBox.Style>
-                                        <Style TargetType="{x:Type ComboBox}" BasedOn="{StaticResource CompactFormComboBoxStyle}">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding CanChoose}" Value="False">
-                                                    <Setter Property="Visibility" Value="Collapsed" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </ComboBox.Style>
-                                </ComboBox>
-                                <TextBlock Grid.Column="1"
-                                           Text="Off"
-                                           VerticalAlignment="Center"
-                                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                                           FontSize="12">
-                                    <TextBlock.Style>
-                                        <Style TargetType="{x:Type TextBlock}">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding CanChoose}" Value="True">
-                                                    <Setter Property="Visibility" Value="Collapsed" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                            </Grid>
+                            </Button>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding DataContext.Navigation.IsSidebarLayout, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"
+                                             Value="True">
+                                    <Setter TargetName="CategoryDescription" Property="Visibility" Value="Collapsed" />
+                                    <Setter TargetName="CategoryButton" Property="MinHeight" Value="30" />
+                                    <Setter TargetName="CategoryButton" Property="Padding" Value="8,3" />
+                                    <Setter TargetName="CategoryTitle" Property="FontSize" Value="12.5" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <TextBlock Text="{Binding BoundClientText}"
-                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                           FontSize="11"
-                           TextWrapping="Wrap"
-                           Margin="0,4,0,0" />
-                <Button x:Name="ControllerResetPermissionsButton"
-                        Content="Reset permissions"
-                        HorizontalAlignment="Left"
-                        Margin="0,6,0,0"
-                        Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
-                        Command="{Binding ResetPermissionsCommand}"
-                        AutomationProperties.Name="Reset AI Menu permissions to their defaults" />
-                <TextBlock x:Name="ControllerPairedAiMenuText"
-                           Text="{Binding PairedAiMenuText}"
-                           Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
-                           FontSize="11"
-                           TextWrapping="Wrap"
-                           Margin="0,10,0,0" />
-                <StackPanel x:Name="ControllerPendingAiMenuPanel"
-                            Margin="0,8,0,0"
-                            Visibility="{Binding HasPendingAiMenu, Converter={StaticResource BooleanToVisibilityConverter}}">
-                    <TextBlock x:Name="ControllerPendingAiMenuText"
-                               Text="{Binding PendingAiMenuText}"
-                               Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
-                               FontSize="12"
-                               TextWrapping="Wrap" />
-                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                        <Button x:Name="ControllerPairAiMenuButton"
-                                Content="Pair"
-                                Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
-                                Command="{Binding PairAiMenuCommand}"
-                                AutomationProperties.Name="Pair FloatingTools with the AI Menu program shown" />
-                        <Button x:Name="ControllerIgnoreAiMenuButton"
-                                Content="Ignore"
-                                Margin="8,0,0,0"
-                                Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
-                                Command="{Binding IgnoreAiMenuCommand}"
-                                AutomationProperties.Name="Ignore the program shown; it is not paired" />
-                    </StackPanel>
+
+                <!-- Search results: the setting, and its category under it. Choosing one only navigates. -->
+                <ItemsControl x:Name="SearchResultsList"
+                              Margin="6,4,6,4"
+                              Visibility="Collapsed"
+                              ItemsSource="{Binding Navigation.SearchResults}"
+                              Focusable="False"
+                              KeyboardNavigation.DirectionalNavigation="Contained"
+                              KeyboardNavigation.TabNavigation="Once"
+                              PreviewKeyDown="SearchResultsList_OnPreviewKeyDown"
+                              AutomationProperties.Name="{Binding Navigation.Text.SearchResultsName}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button x:Name="SearchResultButton"
+                                    Style="{StaticResource FloatingToolsSettingsCategoryButtonStyle}"
+                                    Padding="8,4"
+                                    Command="{Binding DataContext.Navigation.ChooseCommand, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"
+                                    CommandParameter="{Binding}"
+                                    AutomationProperties.Name="{Binding AutomationName}">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Title}"
+                                               TextWrapping="Wrap"
+                                               MaxHeight="36"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding Category}"
+                                               Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                                               FontSize="11"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock x:Name="NoResultsText"
+                           Margin="14,6,10,4"
+                           Text="{Binding Navigation.Text.NoResults}"
+                           Style="{StaticResource FloatingToolsSettingsNoteStyle}"
+                           Visibility="{Binding Navigation.HasNoResults, Converter={StaticResource BooleanToVisibilityConverter}}"
+                           AutomationProperties.LiveSetting="Polite" />
                 </StackPanel>
-                <Button x:Name="ControllerForgetAiMenuButton"
-                        Content="Forget AI Menu"
-                        HorizontalAlignment="Left"
-                        Margin="0,6,0,0"
-                        Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
-                        Command="{Binding ForgetAiMenuCommand}"
-                        Visibility="{Binding CanForgetAiMenu, Converter={StaticResource BooleanToVisibilityConverter}}"
-                        AutomationProperties.Name="Forget the AI Menu program FloatingTools is paired with" />
-                <TextBlock Text="{Binding ErrorMessage}"
-                           Foreground="{DynamicResource FloatingToolsBrushStatusError}"
-                           FontSize="12"
-                           Margin="0,4,0,0"
-                           TextWrapping="Wrap">
-                    <TextBlock.Style>
-                        <Style TargetType="{x:Type TextBlock}">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding ErrorMessage}" Value="{x:Null}">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
-            </StackPanel>
-        </StackPanel>
-    </sharedControls:SettingsPageShell>
+            </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <!-- The page: a header (Back when narrow, the sidebar switch when wide) and the page itself. -->
+        <Grid x:Name="PagePane"
+              Grid.Column="1"
+              Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="40" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid x:Name="PageHeader" Margin="8,0,10,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Button x:Name="BackButton"
+                        Style="{StaticResource SettingsHeaderButtonStyle}"
+                        Command="{Binding Navigation.BackCommand}"
+                        Visibility="{Binding Navigation.IsBackVisible, Converter={StaticResource BooleanToVisibilityConverter}}"
+                        ToolTip="{Binding Navigation.Text.Back}"
+                        AutomationProperties.Name="{Binding Navigation.Text.Back}">
+                    <Path Width="12"
+                          Height="12"
+                          Data="M 10,1 L 3,6 L 10,11"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1.3"
+                          StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round"
+                          StrokeLineJoin="Round" />
+                </Button>
+                <Button x:Name="SidebarToggleButton"
+                        Grid.Column="1"
+                        Style="{StaticResource SettingsHeaderButtonStyle}"
+                        Command="{Binding Navigation.ToggleSidebarCommand}"
+                        Visibility="{Binding Navigation.IsSidebarToggleVisible, Converter={StaticResource BooleanToVisibilityConverter}}"
+                        ToolTip="{Binding Navigation.SidebarToggleText}"
+                        AutomationProperties.Name="{Binding Navigation.SidebarToggleText}">
+                    <Path Width="14"
+                          Height="12"
+                          Data="M 1,2 L 13,2 M 1,6 L 13,6 M 1,10 L 13,10"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                          StrokeThickness="1.3"
+                          StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round" />
+                </Button>
+                <TextBlock x:Name="PageTitleText"
+                           Grid.Column="2"
+                           Margin="6,0,0,0"
+                           Text="{Binding Navigation.PageTitle}"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
+                           FontSize="13"
+                           FontWeight="SemiBold"
+                           TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center"
+                           Focusable="True"
+                           FocusVisualStyle="{x:Null}"
+                           AutomationProperties.HeadingLevel="Level1" />
+            </Grid>
+            <!-- Pages are added here on first visit and only shown or hidden afterwards. -->
+            <Grid x:Name="PageHost" Grid.Row="1" />
+            <!-- The attention line: what waits for the owner on another page. It opens that page and
+                 approves nothing. At the bottom, so its appearing never moves a control under the pointer. -->
+            <Border x:Name="AttentionLine"
+                    Grid.Row="2"
+                    BorderBrush="{DynamicResource FloatingToolsBrushBorderDefault}"
+                    BorderThickness="0,1,0,0"
+                    Padding="6,2,6,3"
+                    Visibility="{Binding Navigation.HasAttention, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Button x:Name="AttentionButton"
+                        Style="{StaticResource FloatingToolsSettingsLinkRowButtonStyle}"
+                        MinHeight="28"
+                        Command="{Binding Navigation.OpenAttentionCommand}"
+                        AutomationProperties.Name="{Binding Navigation.AttentionText}"
+                        AutomationProperties.HelpText="{Binding Navigation.Text.AttentionName}">
+                    <DockPanel>
+                        <Ellipse DockPanel.Dock="Left"
+                                 Width="7"
+                                 Height="7"
+                                 Margin="0,0,7,0"
+                                 VerticalAlignment="Center"
+                                 Fill="{DynamicResource FloatingToolsBrushStatusWarning}" />
+                        <TextBlock Text="{Binding Navigation.AttentionText}"
+                                   FontSize="12"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" />
+                    </DockPanel>
+                </Button>
+            </Border>
+        </Grid>
+    </Grid>
 </UserControl>

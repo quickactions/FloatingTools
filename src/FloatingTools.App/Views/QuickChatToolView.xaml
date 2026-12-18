@@ -456,6 +456,15 @@
                     </Style>
                 </TextBlock.Style>
             </TextBlock>
+            <!-- The setting behind the last failure (a key, a limit, AI stopped): only opens Settings there. -->
+            <Button x:Name="ComposerSettingsLinkButton"
+                    HorizontalAlignment="Left"
+                    Margin="8,3,6,0"
+                    Style="{StaticResource FloatingToolsSharedCompactActionButtonStyle}"
+                    Content="{Binding ErrorSettingsLinkText}"
+                    FlowDirection="{Binding SettingsText.FlowDirection}"
+                    Command="{Binding OpenErrorSettingsCommand}"
+                    Visibility="{Binding HasErrorSettingsLink, Converter={StaticResource BooleanToVisibilityConverter}}" />
             <!-- The result of an action (a handoff, a conversation change); never message text. -->
             <TextBlock x:Name="ComposerStatusText"
                        Text="{Binding StatusMessage}"

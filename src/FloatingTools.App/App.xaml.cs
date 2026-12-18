@@ -351,6 +351,49 @@ public partial class App : Application
         panelWindow.AttachNavigation(history, new UndoNoticeModel(history), shortcutRouter);
         translationToolViewModel.Settings.ToolOrder = new ToolOrderSettingsViewModel(toolOrderService);
         translationToolViewModel.Settings.Shortcuts = new ShortcutSettingsViewModel(shortcutRegistry) { ShowGuide = panelWindow.ShowShortcutGuide };
+        // Settings follows the app's language (pages, messages, search and the links to it from the
+        // tools); each tool keeps its own settings page.
+        void ApplySettingsLanguage(ApplicationLanguageMode mode)
+        {
+            var settingsViewModel = translationToolViewModel.Settings;
+            settingsViewModel.ApplyLanguage(applicationLanguageResolver.Resolve(mode));
+            translationToolViewModel.SettingsText = settingsViewModel.Text;
+            quickChatViewModel.SettingsText = settingsViewModel.Text;
+            viewModel.SettingsPanelTitle = settingsViewModel.Text.PanelTitle;
+        }
+
+        ApplySettingsLanguage(settings.ApplicationLanguage);
+        translationToolViewModel.Settings.ApplicationLanguageChanged += ApplySettingsLanguage;
+        // Links under messages (a missing key, a spending limit, pairing, a refused permission) open
+        // Settings at the setting that fixes it; they only navigate.
+        void OpenSettingsLink(SettingsLink link) => coordinator.OpenSettings(link.Location);
+        translationToolViewModel.OpenSettingsLink = OpenSettingsLink;
+        quickChatViewModel.OpenSettingsLink = OpenSettingsLink;
+        quickChatViewModel.ConfigurationSettingsLink = () =>
+            SettingsLinks.For(aiClient.CheckReady(aiClient.Resolve(AiPurpose.QuickChat)));
+        controllerToolViewModel.OpenSettingsLink = OpenSettingsLink;
+        // Notes AI: a failure Settings can fix (a key, a limit, AI stopped, a provider not used)
+        // offers a button to that setting; Notes is saved and left first, as for any Settings link.
+        notesAi.SettingsRoute = new NoteAiSettingsRoute(location => coordinator.OpenSettings(location));
+        translationToolViewModel.Settings.OpenToolLink = link =>
+        {
+            var tool = link switch
+            {
+                SettingsToolLink.NotesSettings or SettingsToolLink.FormulaGuide => ToolId.Notes,
+                SettingsToolLink.QuickChatSettings => ToolId.QuickChat,
+                SettingsToolLink.CalendarSettings => ToolId.Calendar,
+                _ => ToolId.Translation,
+            };
+            viewModel.SelectToolCommand.Execute(tool);
+            switch (link)
+            {
+                case SettingsToolLink.NotesSettings: notesToolViewModel.OpenSettingsCommand.Execute(null); break;
+                case SettingsToolLink.FormulaGuide: notesToolViewModel.ShowFormulaGuide(); break;
+                case SettingsToolLink.QuickChatSettings: quickChatViewModel.OpenSettingsCommand.Execute(null); break;
+                case SettingsToolLink.CalendarSettings: calendarToolViewModel.OpenSettingsCommand.Execute(null); break;
+                default: translationToolViewModel.OpenSettingsCommand.Execute(null); break;
+            }
+        };
         void ApplyNavigationGestures()
         {
             viewModel.NextToolGesture = shortcutRegistry.DisplayText(ShortcutIds.NextTool);

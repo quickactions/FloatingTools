@@ -867,6 +867,15 @@
                         </Style>
                     </TextBlock.Style>
                 </TextBlock>
+                <!-- The setting that fixes it (a key, a limit, AI stopped): only opens Settings there. -->
+                <Button x:Name="ErrorSettingsLinkButton"
+                        HorizontalAlignment="Left"
+                        Margin="0,3,0,0"
+                        Style="{StaticResource FloatingToolsSharedCompactActionButtonStyle}"
+                        Content="{Binding ErrorSettingsLinkText}"
+                        FlowDirection="{Binding SettingsText.FlowDirection}"
+                        Command="{Binding OpenErrorSettingsCommand}"
+                        Visibility="{Binding HasErrorSettingsLink, Converter={StaticResource BooleanToVisibilityConverter}}" />
                 <TextBlock Text="{Binding InputValidationMessage}"
                            Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
                            FontSize="12"

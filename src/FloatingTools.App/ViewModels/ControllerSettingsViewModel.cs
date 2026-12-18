@@ -5,14 +5,34 @@ using FloatingTools.App.Services.Controller;
 
 namespace FloatingTools.App.ViewModels;
 
-public sealed record ControllerAccessChoice(bool Value, string DisplayName);
 
 /// <summary>
 /// Settings → AI Menu control: whether Adaptive AI Menu may control FloatingTools, the state of
 /// the connection and the last request (its kind and result only, never its content).
 /// </summary>
-public sealed partial class ControllerSettingsViewModel : ObservableObject
+public sealed partial class ControllerSettingsViewModel : ObservableObject, ISettingsText
 {
+    private SettingsStrings _text = SettingsStrings.English;
+    private Func<SettingsStrings, string>? _error;
+
+    /// <summary>Shows this page in a language (choices keep their items, so nothing is chosen again).</summary>
+    public void UseText(SettingsStrings text)
+    {
+        _text = text ?? SettingsStrings.English;
+        foreach (var choice in AccessChoices) choice.DisplayName = choice.Value ? _text.On : _text.Off;
+        foreach (var row in PermissionRows) row.UseText(_text);
+        ErrorMessage = _error?.Invoke(_text);
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(BoundClientText));
+        RefreshPairing();
+    }
+
+    private void SayError(Func<SettingsStrings, string>? error)
+    {
+        _error = error;
+        ErrorMessage = error?.Invoke(_text);
+    }
+
     private readonly AppSettings _settings;
     private readonly IAppSettingsStore _store;
     private readonly ControllerHost _host;
@@ -38,7 +58,7 @@ public sealed partial class ControllerSettingsViewModel : ObservableObject
         {
             _permissions = value;
             if (value is null) return;
-            PermissionRows = ControllerPermissions.Categories.Select(category => new ControllerPermissionRowViewModel(value, category)).ToArray();
+            PermissionRows = ControllerPermissions.Categories.Select(category => new ControllerPermissionRowViewModel(value, category, _text)).ToArray();
             value.Changed += (_, _) =>
             {
                 foreach (var row in PermissionRows) row.Refresh();
@@ -50,9 +70,7 @@ public sealed partial class ControllerSettingsViewModel : ObservableObject
     public IReadOnlyList<ControllerPermissionRowViewModel> PermissionRows { get; private set; } = [];
 
     /// <summary>Which AI Menu program "Always allow" belongs to.</summary>
-    public string BoundClientText => _permissions?.BoundClientPath is { } path
-        ? "Always allow applies to AI Menu at " + path + ". Another program is asked again."
-        : "Always allow applies to the first AI Menu that uses it; another program is then asked again.";
+    public string BoundClientText => _text.BoundClient(_permissions?.BoundClientPath);
 
     [CommunityToolkit.Mvvm.Input.RelayCommand]
     private void ResetPermissions() => _permissions?.ResetAll();
@@ -75,18 +93,14 @@ public sealed partial class ControllerSettingsViewModel : ObservableObject
         }
     }
 
-    public string PairedAiMenuText => _pairing?.PairedPath is { } path
-        ? "FloatingTools exchanges Controller messages only with AI Menu at " + path + ". Another program gets nothing and is refused."
-        : "No AI Menu is paired. Until you pair one here, FloatingTools sends nothing to AI Menu and serves nothing to it.";
+    public string PairedAiMenuText => _text.PairedAiMenu(_pairing?.PairedPath);
 
     /// <summary>The program that answered or connected while nothing was paired, waiting for the owner's Pair or Ignore.</summary>
     public string? PendingAiMenuPath => _pairing is { PairedPath: null, PendingPath: { } path } ? path : null;
 
     public bool HasPendingAiMenu => PendingAiMenuPath is not null;
 
-    public string PendingAiMenuText => PendingAiMenuPath is { } path
-        ? "A program at " + path + " asked to work with FloatingTools as AI Menu. Pair it only if this is where you installed Adaptive AI Menu."
-        : "";
+    public string PendingAiMenuText => PendingAiMenuPath is { } path ? _text.PendingAiMenu(path) : "";
 
     public bool CanForgetAiMenu => _pairing?.PairedPath is not null;
 
@@ -100,7 +114,7 @@ public sealed partial class ControllerSettingsViewModel : ObservableObject
     private void PairAiMenu()
     {
         if (_pairing is null || PendingAiMenuPath is not { } shown) return;
-        ErrorMessage = _pairing.Pair(shown) ? null : "Not paired: the program changed or settings could not be saved. Retry from AI Menu.";
+        SayError(_pairing.Pair(shown) ? null : text => text.NotPaired);
         AuthorizationChanged?.Invoke();
         RefreshPairing();
     }
@@ -116,7 +130,7 @@ public sealed partial class ControllerSettingsViewModel : ObservableObject
     private void ForgetAiMenu()
     {
         if (_pairing is null) return;
-        ErrorMessage = _pairing.Forget() ? null : "Could not save settings.";
+        SayError(_pairing.Forget() ? null : text => text.CouldNotSave);
         AuthorizationChanged?.Invoke();
         RefreshPairing();
     }
@@ -153,12 +167,12 @@ public sealed partial class ControllerSettingsViewModel : ObservableObject
             if (!_store.Save(_settings))
             {
                 _settings.Controller.Enabled = !value;
-                ErrorMessage = "Could not save settings.";
+                SayError(text => text.CouldNotSave);
                 OnPropertyChanged();
                 return;
             }
 
-            ErrorMessage = null;
+            SayError(null);
             if (!value)
             {
                 _lastActivity = null;
@@ -174,12 +188,12 @@ public sealed partial class ControllerSettingsViewModel : ObservableObject
     public string StatusText => _host.State switch
     {
         ControllerEndpointState.Listening when _lastActivity is { } activity =>
-            $"Connected. Last request: {Describe(activity.Operation)} at {activity.At:HH:mm} ({DescribeStatus(activity)}).",
-        ControllerEndpointState.Listening => "On. Waiting for AI Menu.",
-        ControllerEndpointState.NameTaken => "Another program already answers AI Menu, so this FloatingTools does not.",
-        ControllerEndpointState.Failed => "The connection for AI Menu could not start.",
-        _ when _settings.Controller.Enabled => "Starting…",
-        _ => "Off. AI Menu cannot see or change FloatingTools."
+            _text.ControllerConnected(_text.ControllerOperation(activity.Operation), activity.At.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture), DescribeStatus(activity)),
+        ControllerEndpointState.Listening => _text.ControllerWaiting,
+        ControllerEndpointState.NameTaken => _text.ControllerNameTaken,
+        ControllerEndpointState.Failed => _text.ControllerFailed,
+        _ when _settings.Controller.Enabled => _text.ControllerStarting,
+        _ => _text.ControllerOff
     };
 
     /// <summary>Called (on the UI thread) after each request that reached an operation.</summary>
@@ -189,62 +203,8 @@ public sealed partial class ControllerSettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(StatusText));
     }
 
-    private static string DescribeStatus(ControllerActivity activity) =>
-        activity.Status == ControllerStatus.Succeeded ? activity.Changed ? "done" : "nothing to change"
-        : activity.Code is { } code ? Plain(activity.Status) + ": " + code.Replace('_', ' ')
-        : Plain(activity.Status);
-
-    // The code is FloatingTools' own (never request text), so the line helps find a recurring failure.
-    private static string Plain(ControllerStatus status) => status switch
-    {
-        ControllerStatus.Succeeded => "done",
-        ControllerStatus.Busy => "busy",
-        ControllerStatus.Conflict => "changed since, not undone",
-        ControllerStatus.Denied => "refused",
-        ControllerStatus.Unavailable => "unavailable",
-        ControllerStatus.NothingToDo => "nothing to do",
-        _ => "failed"
-    };
-
-    private static string Describe(string operation) => operation switch
-    {
-        ControllerOperations.Hello => "connect",
-        ControllerOperations.StateRead => "read the state",
-        ControllerOperations.Activate => "open a tool",
-        ControllerOperations.Next => "next tool",
-        ControllerOperations.Previous => "previous tool",
-        ControllerOperations.ReturnToPrevious => "return to the previous tool",
-        ControllerOperations.PanelOpen => "open the panel",
-        ControllerOperations.PanelClose => "close the panel",
-        ControllerOperations.AppShow => "show FloatingTools",
-        ControllerOperations.AppHide => "hide FloatingTools",
-        ControllerOperations.Dock => "dock",
-        ControllerOperations.AppearanceSet => "appearance",
-        ControllerOperations.PanelSetSize => "panel size",
-        ControllerOperations.PanelZoom => "zoom",
-        ControllerOperations.OrderMove => "move a tool",
-        ControllerOperations.OrderReset => "reset the tool order",
-        ControllerOperations.HistoryUndo => "undo",
-        ControllerOperations.HistoryRedo => "redo",
-        ControllerOperations.BatchRun => "several steps",
-        ControllerOperations.CapabilitiesRead => "read capabilities",
-        ControllerOperations.SettingsRead => "read settings",
-        ControllerOperations.PageOpen => "open a page",
-        ControllerOperations.ShortcutSet => "shortcut",
-        ControllerOperations.NotesOpen => "open a note",
-        ControllerOperations.NotesCreate => "create a note",
-        ControllerOperations.NotesAppend => "add to a note",
-        ControllerOperations.NotesRead => "read a note",
-        ControllerOperations.CalendarShowDate => "show a date",
-        ControllerOperations.CalendarAddEvent => "add an event",
-        ControllerOperations.CalendarRead => "read events",
-        ControllerOperations.QuickChatNew => "new Quick Chat conversation",
-        ControllerOperations.QuickChatDraft => "Quick Chat draft",
-        ControllerOperations.TranslationPrepare => "put text in Translation",
-        ControllerOperations.TranslationTranslate => "translate",
-        ControllerOperations.TextCaptureStart => "start a capture",
-        ControllerOperations.ConversationCopy => "copy the conversation",
-        ControllerOperations.ConversationToNote => "conversation to a note",
-        _ => "request"
-    };
+    private string DescribeStatus(ControllerActivity activity) =>
+        activity.Status == ControllerStatus.Succeeded ? activity.Changed ? _text.ControllerStatusWord(ControllerStatus.Succeeded) : _text.NothingChanged
+        : activity.Code is { } code ? _text.ControllerStatusWord(activity.Status) + ": " + code.Replace('_', ' ')
+        : _text.ControllerStatusWord(activity.Status);
 }

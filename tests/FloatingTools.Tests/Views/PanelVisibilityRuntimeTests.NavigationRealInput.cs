@@ -226,7 +226,7 @@ public sealed partial class PanelVisibilityRuntimeTests
                 window.Show();
                 run.Pump(400);
                 Assert.True(run.EnsureForeground(), "the test window could not take the foreground");
-                var list = (ItemsControl)view.FindName("ToolOrderList");
+                var list = (ItemsControl)view.FindPageElement("ToolOrderList")!;
                 list.BringIntoView();
                 run.Pump(300);
                 var first = (FrameworkElement)list.ItemContainerGenerator.ContainerFromIndex(0);
@@ -238,10 +238,10 @@ public sealed partial class PanelVisibilityRuntimeTests
                     toolbar.OrderedTools.SequenceEqual([ToolId.Notes, ToolId.QuickChat, ToolId.Translation, ToolId.Calendar]),
                     string.Join(",", toolbar.OrderedTools));
                 run.Check("1b. the drop indicator is gone and nothing was activated",
-                    ((FrameworkElement)view.FindName("ToolOrderDropIndicator")).Visibility != Visibility.Visible && toolbar.PanelState == PanelState.Closed,
+                    ((FrameworkElement)view.FindPageElement("ToolOrderDropIndicator")!).Visibility != Visibility.Visible && toolbar.PanelState == PanelState.Closed,
                     toolbar.PanelState);
 
-                var row = ApplicationSettingsView.FindRow((DependencyObject)list.ItemContainerGenerator.ContainerFromIndex(2))!;
+                var row = FloatingTools.App.Views.Settings.ToolsSettingsPage.FindRow((DependencyObject)list.ItemContainerGenerator.ContainerFromIndex(2))!;
                 run.ClickElement(row);
                 run.Chord(RealKey.Alt, RealKey.Up);
                 run.Check("2. Alt+Up moves the focused tool up", toolbar.OrderedTools[1] == ToolId.Translation, string.Join(",", toolbar.OrderedTools));

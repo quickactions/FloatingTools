@@ -592,7 +592,7 @@ public sealed class AiClient : IAiClient, IDisposable
         }
 
         var kind = decision.Code == AiSpendingCodes.AiDisabled ? AiErrorKind.AiDisabled : AiErrorKind.SpendingLimit;
-        throw new AiProviderException(kind, route.Provider, decision.Message);
+        throw new AiProviderException(kind, route.Provider, decision.Message) { SpendingCode = decision.Code };
     }
 
     /// <summary>A warning threshold was crossed (raised on the requesting thread; once per day or month).</summary>

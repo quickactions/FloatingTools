@@ -158,7 +158,7 @@ public sealed partial class PanelVisibilityRuntimeTests
         });
 
     [Fact]
-    public void ActiveHistoryContext_IsTheActiveToolOrTheToolOrderInSettings()
+    public void ActiveHistoryContext_IsTheActiveToolOrTheToolOrderOnTheSettingsToolsPage()
         => WpfTestApplication.Run(() =>
         {
             using var harness = ShortcutHarness.Create(ToolId.Calendar, null);
@@ -169,7 +169,17 @@ public sealed partial class PanelVisibilityRuntimeTests
             Assert.Equal(HistoryContext.QuickChat, harness.Panel.ActiveHistoryContext());
             harness.ViewModel.OpenApplicationSettingsCommand.Execute(null);
             DrainDispatcher();
+            // Settings: Ctrl+Z reorders tools only where the order is shown (owner decision, Phase 1).
+            var navigation = ((FloatingTools.App.ViewModels.SettingsViewModel)((FrameworkElement)((ContentControl)harness.Panel.FindName("ApplicationSettings")).Content).DataContext).Navigation;
+            navigation.ShowHome();
+            DrainDispatcher();
+            Assert.Null(harness.Panel.ActiveHistoryContext());
+            navigation.Open(FloatingTools.App.ViewModels.SettingsPage.Tools);
+            DrainDispatcher();
             Assert.Equal(HistoryContext.ToolOrder, harness.Panel.ActiveHistoryContext());
+            navigation.Open(FloatingTools.App.ViewModels.SettingsPage.General);
+            DrainDispatcher();
+            Assert.Null(harness.Panel.ActiveHistoryContext());
         });
 
     [Fact]

@@ -23,7 +23,7 @@ namespace FloatingTools.App.Views;
 /// 1. A text box that has typing to undo (or redo) keeps the key: its own text history.
 /// 2. In Notes, while a note is shown, the note's document history (and its existing routing).
 /// 3. Otherwise the active tool's item history (deleted notes, chats, translations, events);
-///    on the Settings page, the tool order. Another tool's history is never reached.
+///    on the Settings Tools page, the tool order. Another tool's history is never reached.
 /// </summary>
 public partial class PanelWindow
 {
@@ -98,13 +98,17 @@ public partial class PanelWindow
         _ = undo ? _history.UndoAsync(context) : _history.RedoAsync(context);
     }
 
-    /// <summary>The item history Ctrl+Z reaches now: the active tool's, or the tool order on the Settings page.</summary>
+    /// <summary>The item history Ctrl+Z reaches now: the active tool's, or the tool order on the Settings Tools page.</summary>
     internal HistoryContext? ActiveHistoryContext()
     {
         if (DataContext is not FloatingToolbarViewModel toolbar || !IsVisible) return null;
         return toolbar.PanelState switch
         {
-            PanelState.ApplicationSettings => HistoryContext.ToolOrder,
+            // Only on the Tools page, where the order is shown: elsewhere in Settings Ctrl+Z never
+            // reorders tools out of sight (a text box's own undo is untouched either way).
+            PanelState.ApplicationSettings => _applicationSettingsViewModel.Navigation.ShownPage == SettingsPage.Tools
+                ? HistoryContext.ToolOrder
+                : null,
             PanelState.ActiveTool => toolbar.ActiveTool switch
             {
                 ToolId.Notes => HistoryContext.Notes,
@@ -187,14 +191,14 @@ public partial class PanelWindow
 
     // ------------------------------------------------------------------ the shortcut guide
 
-    /// <summary>Shows the shortcut guide over the panel's content (F1). The panel opens first when it is closed.</summary>
-    /// <summary>Brings a section of Settings into view once Settings is shown and laid out (the Controller's page.open).</summary>
+    /// <summary>Shows a page of Settings once Settings is shown and laid out (the Controller's page.open).</summary>
     internal void ShowSettingsSection(Services.Controller.ControllerPage page) =>
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
         {
-            if (ApplicationSettings.Content is ApplicationSettingsView view) view.BringSectionIntoView(page);
+            if (ApplicationSettings.Content is ApplicationSettingsView view) view.ShowSection(page);
         });
 
+    /// <summary>Shows the shortcut guide over the panel's content (F1). The panel opens first when it is closed.</summary>
     internal void ShowShortcutGuide()
     {
         if (_shortcuts is null) return;

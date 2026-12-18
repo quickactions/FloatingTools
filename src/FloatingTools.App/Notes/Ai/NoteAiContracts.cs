@@ -70,7 +70,26 @@ public enum NoteAiFailureKind
     Offline,
     ProviderUnavailable,
     InvalidResponse,
-    Incomplete
+    Incomplete,
+    /// <summary>A setting stopped the request before anything was sent: a spending limit, AI stopped, a provider not used.</summary>
+    Blocked,
+    /// <summary>The chosen model is not available for the key, or cannot take this request.</summary>
+    ModelUnavailable,
+    /// <summary>The provider could not accept the request (for example longer than the model takes).</summary>
+    Rejected
+}
+
+/// <summary>
+/// The way from a Notes AI failure to the Settings place that fixes it (the app provides it).
+/// It only opens Settings there: it never changes a setting, and is absent where Settings can't help.
+/// </summary>
+public interface INoteAiSettingsRoute
+{
+    /// <summary>The button's description ("Open AI spending limits"), or null when Settings can't fix this failure.</summary>
+    string? Describe(Exception cause, bool hebrew);
+
+    /// <summary>Opens Settings at the place; false when there is none.</summary>
+    bool Open(Exception cause);
 }
 
 public sealed class NoteAiException(NoteAiFailureKind kind, string message, Exception? innerException = null)

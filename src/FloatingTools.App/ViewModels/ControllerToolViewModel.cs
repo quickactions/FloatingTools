@@ -458,7 +458,9 @@ public sealed partial class ControllerToolViewModel : ObservableObject
         _runningRequestId = requestId;
         IsApplying = false;
         IsWorking = true;
+        PermissionsRefused = false;
         AssistantCallResult result;
+        var denials = 0;
         // The owner's own instruction: while it runs, AI Menu's process carrying it out may ask for
         // instruction-bound operations (each still under its permission and approval).
         var scope = Instruction?.Begin();
@@ -468,6 +470,8 @@ public sealed partial class ControllerToolViewModel : ObservableObject
         }
         finally
         {
+            // Read before the scope ends; the next instruction starts its own count.
+            denials = scope is null ? 0 : Instruction!.PermissionDenials;
             scope?.Dispose();
             _runningRequestId = null;
             IsWorking = false;
@@ -508,6 +512,7 @@ public sealed partial class ControllerToolViewModel : ObservableObject
             && (AccessAvailability(response) is not null || response is { Status: AssistantStatus.Busy, Code: AssistantAccessCodes.RateLimited }))
             DraftText = text;
         Show(result.Response!);
+        NotePermissionDenials(denials);
     }
 
     private static ControllerAvailability UnavailableAs(AssistantCallResult result) =>

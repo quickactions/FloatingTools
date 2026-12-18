@@ -330,7 +330,7 @@ public sealed class NoteAiAssistantTests
         {
             var messages = Enum.GetValues<NoteAiFailureKind>().Select(strings.Failure).ToList();
             Assert.All(messages, message => Assert.InRange(message.Length, 10, 90));
-            Assert.Equal(7, messages.Distinct().Count()); // Incomplete reads as an unusable reply
+            Assert.Equal(10, messages.Distinct().Count()); // Incomplete reads as an unusable reply
         }
 
         // Notes AI may be routed to any provider: the key messages name none, and point to Settings.

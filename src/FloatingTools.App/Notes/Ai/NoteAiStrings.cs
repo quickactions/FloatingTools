@@ -1,4 +1,6 @@
 using FloatingTools.App.Services;
+using FloatingTools.App.Services.Ai;
+using FloatingTools.App.Services.Ai.Spending;
 
 namespace FloatingTools.App.Notes.Ai;
 
@@ -66,6 +68,13 @@ public sealed record NoteAiStrings
     public required string Offline { get; init; }
     public required string ProviderUnavailable { get; init; }
     public required string InvalidResponse { get; init; }
+    public required string Blocked { get; init; }
+    public required string PrivacyBlocked { get; init; }
+    public required string ModelUnavailable { get; init; }
+    public required string Rejected { get; init; }
+
+    /// <summary>The button beside a failure that Settings can fix (its tooltip names the place).</summary>
+    public required string Settings { get; init; }
 
     public string Failure(NoteAiFailureKind kind) => kind switch
     {
@@ -75,8 +84,29 @@ public sealed record NoteAiStrings
         NoteAiFailureKind.Timeout => Timeout,
         NoteAiFailureKind.Offline => Offline,
         NoteAiFailureKind.ProviderUnavailable => ProviderUnavailable,
+        NoteAiFailureKind.Blocked => Blocked,
+        NoteAiFailureKind.ModelUnavailable => ModelUnavailable,
+        NoteAiFailureKind.Rejected => Rejected,
         _ => InvalidResponse,
     };
+
+    /// <summary>
+    /// A failure in words that say what to do: a spending refusal names the limit (or the stop),
+    /// a provider not used says so. Never the provider's own text.
+    /// </summary>
+    public string Failure(NoteAiException exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        if (exception.InnerException is not AiProviderException provider) return Failure(exception.Kind);
+        return provider.Kind switch
+        {
+            AiErrorKind.SpendingLimit => AiSpendingRefusalText.For(provider.SpendingCode, IsRightToLeft),
+            AiErrorKind.AiDisabled => AiSpendingRefusalText.For(provider.SpendingCode ?? AiSpendingCodes.AiDisabled, IsRightToLeft),
+            AiErrorKind.PrivacyBlocked => PrivacyBlocked,
+            AiErrorKind.ContextTooLong => SelectionTooLong,
+            _ => Failure(exception.Kind),
+        };
+    }
 
     public string Label(NoteAiAction action) => action switch
     {
@@ -156,6 +186,11 @@ public sealed record NoteAiStrings
         Offline = "No network connection.",
         ProviderUnavailable = "The AI service is unavailable right now. Try again later.",
         InvalidResponse = "AI returned an unusable reply. Try again.",
+        Blocked = "A setting stopped this AI request. Nothing was sent.",
+        PrivacyBlocked = "This AI provider isn't used, for privacy reasons. Choose OpenAI or Anthropic in Settings. Nothing was sent.",
+        ModelUnavailable = "The chosen AI model isn't available for this key. Choose another model in Settings.",
+        Rejected = "The AI provider couldn't accept this request.",
+        Settings = "Settings",
     };
 
     public static NoteAiStrings HebrewStrings { get; } = new()
@@ -215,5 +250,10 @@ public sealed record NoteAiStrings
         Offline = "אין חיבור לרשת.",
         ProviderUnavailable = "שירות ה-AI לא זמין כרגע. אפשר לנסות שוב מאוחר יותר.",
         InvalidResponse = "ה-AI החזיר תשובה שאי אפשר להשתמש בה. אפשר לנסות שוב.",
+        Blocked = "הגדרה עצרה את בקשת ה-AI. דבר לא נשלח.",
+        PrivacyBlocked = "לא משתמשים בספק ה-AI הזה, משיקולי פרטיות. אפשר לבחור OpenAI או Anthropic בהגדרות. דבר לא נשלח.",
+        ModelUnavailable = "מודל ה-AI שנבחר לא זמין למפתח הזה. אפשר לבחור מודל אחר בהגדרות.",
+        Rejected = "ספק ה-AI לא יכול לקבל את הבקשה הזו.",
+        Settings = "הגדרות",
     };
 }

@@ -48,6 +48,7 @@ public static class ShortcutIds
     public const string ZoomReset = "panel.zoom-reset";
     public const string ClosePanel = "panel.close";
     public const string Find = "panel.find";
+    public const string SettingsBack = "panel.settings-back";
     public const string Undo = "history.undo";
     public const string Redo = "history.redo";
 
@@ -109,7 +110,10 @@ public static class ShortcutCatalog
             new(ShortcutIds.ZoomReset, ShortcutGroup.Panel, ShortcutScope.Application,
                 "Reset zoom", "איפוס גודל התצוגה", [G(Key.D0, Ctrl), G(Key.NumPad0, Ctrl)], false),
             new(ShortcutIds.Find, ShortcutGroup.Panel, ShortcutScope.Tool,
-                "Search in Notes, Translation and Calendar", "חיפוש בפתקים, בתרגום ובלוח השנה", [G(Key.F, Ctrl)], false),
+                "Search in Settings, Notes, Translation and Calendar", "חיפוש בהגדרות, בפתקים, בתרגום ובלוח השנה", [G(Key.F, Ctrl)], false),
+            // Also the mouse's back button. Narrow Settings only: a page goes back to the category list.
+            new(ShortcutIds.SettingsBack, ShortcutGroup.Panel, ShortcutScope.Tool,
+                "Back to the Settings categories", "חזרה לקטגוריות ההגדרות", [G(Key.Left, Alt)], false),
             new(ShortcutIds.ClosePanel, ShortcutGroup.Panel, ShortcutScope.Application,
                 "Close a menu, then the panel", "סגירת תפריט, ואחריו החלונית", [G(Key.Escape)], false),
 

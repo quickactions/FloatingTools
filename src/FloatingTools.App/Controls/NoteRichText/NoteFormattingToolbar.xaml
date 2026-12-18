@@ -535,6 +535,8 @@
                         <local:NoteFormattingToolbarButton x:Name="AiCopyButton" Style="{StaticResource ToolbarAiButtonStyle}" Click="AiCopyButton_OnClick" />
                         <local:NoteFormattingToolbarButton x:Name="AiQuickChatButton" Style="{StaticResource ToolbarAiButtonStyle}" Click="AiQuickChatButton_OnClick" />
                         <local:NoteFormattingToolbarButton x:Name="AiRetryButton" Style="{StaticResource ToolbarAiButtonStyle}" Click="AiRetryButton_OnClick" />
+                        <!-- A failure Settings can fix (a key, a limit, AI stopped): opens Settings there, nothing more. -->
+                        <local:NoteFormattingToolbarButton x:Name="AiSettingsButton" Style="{StaticResource ToolbarAiButtonStyle}" Click="AiSettingsButton_OnClick" />
                         <local:NoteFormattingToolbarButton x:Name="AiCloseButton" Style="{StaticResource ToolbarAiButtonStyle}" Click="AiCloseButton_OnClick" />
                     </WrapPanel>
                     <TextBlock x:Name="AiResultNote"

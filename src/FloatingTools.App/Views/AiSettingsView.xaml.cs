@@ -6,7 +6,7 @@ using FloatingTools.App.ViewModels;
 namespace FloatingTools.App.Views;
 
 /// <summary>
-/// Settings → AI. A key is read from its PasswordBox only when Save is pressed, handed to the
+/// Settings → AI providers. A key is read from its PasswordBox only when Save is pressed, handed to the
 /// vault and the box cleared: it is never bound, kept in a view model or shown again.
 /// </summary>
 public partial class AiSettingsView : UserControl
@@ -14,6 +14,9 @@ public partial class AiSettingsView : UserControl
     public AiSettingsView()
     {
         InitializeComponent();
+        // Built without AI (tests): nothing to show.
+        DataContextChanged += (_, _) => AiPageShell.Visibility = DataContext is null ? Visibility.Collapsed : Visibility.Visible;
+        AiPageShell.Visibility = DataContext is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private AiSettingsViewModel? ViewModel => DataContext as AiSettingsViewModel;

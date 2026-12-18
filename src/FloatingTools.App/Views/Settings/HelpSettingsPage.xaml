@@ -1,0 +1,71 @@
+<UserControl x:Class="FloatingTools.App.Views.Settings.HelpSettingsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sharedControls="clr-namespace:FloatingTools.App.SharedUi.Controls"
+             xmlns:vm="clr-namespace:FloatingTools.App.ViewModels">
+    <!-- Settings → Help & about: the guides, the version, and the license, notices and security
+         policy shipped beside the app (opened locally; nothing is fetched). -->
+    <sharedControls:SettingsPageShell ContentFlowDirection="{vm:SettingsText FlowDirection}"
+                                      IsHeaderVisible="False"
+                                      IsBackVisible="False"
+                                      BodyMargin="14,0,2,16">
+        <StackPanel>
+            <TextBlock Text="{vm:SettingsText Help}"
+                       Style="{StaticResource FloatingToolsSettingsSectionHeadingStyle}"
+                       Margin="0,2,0,4" />
+            <Button x:Name="ShortcutGuideButton"
+                    HorizontalAlignment="Left"
+                    Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                    Command="{Binding Shortcuts.OpenGuideCommand}"
+                    Content="{vm:SettingsText ShortcutGuide}" />
+            <Button x:Name="FormulaGuideButton"
+                    HorizontalAlignment="Left"
+                    Margin="0,4,0,0"
+                    Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                    Command="{Binding OpenToolCommand}"
+                    CommandParameter="{x:Static vm:SettingsToolLink.FormulaGuide}"
+                    Content="{vm:SettingsText FormulaGuide}" />
+
+            <TextBlock Text="{vm:SettingsText About}"
+                       Style="{StaticResource FloatingToolsSettingsSectionHeadingStyle}" />
+            <TextBlock x:Name="VersionText"
+                       Text="{Binding Help.VersionText}"
+                       Style="{StaticResource FloatingToolsSettingsLabelStyle}"
+                       Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
+            <StackPanel Margin="0,4,0,0" DataContext="{Binding Help}">
+                <Button x:Name="LicenseButton"
+                        HorizontalAlignment="Left"
+                        Style="{StaticResource FloatingToolsSharedCompactActionButtonStyle}"
+                        Command="{Binding OpenCommand}"
+                        CommandParameter="{x:Static vm:HelpDocument.License}"
+                        Content="{vm:SettingsText License}" />
+                <Button HorizontalAlignment="Left"
+                        Style="{StaticResource FloatingToolsSharedCompactActionButtonStyle}"
+                        Command="{Binding OpenCommand}"
+                        CommandParameter="{x:Static vm:HelpDocument.ThirdPartyNotices}"
+                        Content="{vm:SettingsText ThirdPartyNotices}" />
+                <Button HorizontalAlignment="Left"
+                        Style="{StaticResource FloatingToolsSharedCompactActionButtonStyle}"
+                        Command="{Binding OpenCommand}"
+                        CommandParameter="{x:Static vm:HelpDocument.LicensesFolder}"
+                        Content="{vm:SettingsText LicensesFolder}" />
+
+                <TextBlock x:Name="SecurityHeading"
+                           Text="{vm:SettingsText Security}"
+                           Style="{StaticResource FloatingToolsSettingsSectionHeadingStyle}" />
+                <TextBlock Text="{vm:SettingsText SecurityReporting}"
+                           Style="{StaticResource FloatingToolsSettingsNoteStyle}" />
+                <Button HorizontalAlignment="Left"
+                        Margin="0,4,0,0"
+                        Style="{StaticResource FloatingToolsSharedCompactActionButtonStyle}"
+                        Command="{Binding OpenCommand}"
+                        CommandParameter="{x:Static vm:HelpDocument.Security}"
+                        Content="{vm:SettingsText SecurityDetails}" />
+                <TextBlock x:Name="HelpErrorText"
+                           Text="{Binding ErrorMessage}"
+                           Style="{StaticResource FloatingToolsSettingsErrorStyle}"
+                           AutomationProperties.LiveSetting="Assertive" />
+            </StackPanel>
+        </StackPanel>
+    </sharedControls:SettingsPageShell>
+</UserControl>

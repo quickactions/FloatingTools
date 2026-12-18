@@ -27,6 +27,9 @@ public sealed record OperationResult<T>(OperationStatus Status, T? Value, string
 {
     public bool Succeeded => Status == OperationStatus.Succeeded;
 
+    /// <summary>The failure behind a message, for the GUI only (a link to the setting that fixes it); never sent anywhere.</summary>
+    public Exception? Cause { get; init; }
+
     public static OperationResult<T> Success(T value) => new(OperationStatus.Succeeded, value);
 
     public static OperationResult<T> Failure(OperationStatus status, string message, string? failureCode = null)

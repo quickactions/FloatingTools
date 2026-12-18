@@ -88,7 +88,7 @@ public sealed partial class SettingsViewModel
         }
         else
         {
-            ErrorMessage = "Could not save settings.";
+            ErrorMessage = Text.CouldNotSave;
             RaiseLanguagePropertiesChanged(); // the controls go back to what is stored
         }
     }

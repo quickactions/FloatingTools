@@ -109,6 +109,14 @@ public sealed class AiNoteService(IAiClient client) : INoteAiService
             new(NoteAiFailureKind.Incomplete, "The AI response was cut short.", exception),
         AiErrorKind.EmptyResponse or AiErrorKind.InvalidResponse or AiErrorKind.Refused =>
             new(NoteAiFailureKind.InvalidResponse, "The AI provider returned an unusable response.", exception),
+        // Refused before anything was sent, by a setting the owner controls: the notice says which
+        // (the shared exception stays inside, so Notes can offer the way to that setting).
+        AiErrorKind.SpendingLimit or AiErrorKind.AiDisabled or AiErrorKind.PrivacyBlocked =>
+            new(NoteAiFailureKind.Blocked, exception.Message, exception),
+        AiErrorKind.ModelUnavailable or AiErrorKind.UnsupportedInput =>
+            new(NoteAiFailureKind.ModelUnavailable, exception.Message, exception),
+        AiErrorKind.InvalidRequest or AiErrorKind.ContextTooLong =>
+            new(NoteAiFailureKind.Rejected, exception.Message, exception),
         _ => new(NoteAiFailureKind.ProviderUnavailable, exception.Message, exception),
     };
 

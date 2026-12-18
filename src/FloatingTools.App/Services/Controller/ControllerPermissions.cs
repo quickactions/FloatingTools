@@ -176,6 +176,7 @@ public sealed class ControllerInstructionScope
     private string? _serverPath;
     private long _generation;
     private int _noteLookups;
+    private int _permissionDenials;
     private CancellationTokenSource _ended = new();
 
     public IDisposable Begin()
@@ -191,6 +192,7 @@ public sealed class ControllerInstructionScope
             _serverProcessId = 0;
             _serverPath = null;
             _noteLookups = 0;
+            _permissionDenials = 0;
             if (superseded is not null || _ended.IsCancellationRequested) _ended = new CancellationTokenSource();
         }
 
@@ -219,6 +221,24 @@ public sealed class ControllerInstructionScope
             if (_depth == 0 || _noteLookups >= MaximumNoteLookups) return false;
             _noteLookups++;
             return true;
+        }
+    }
+
+    /// <summary>
+    /// How many steps of the current (or last) instruction the owner's permissions refused, so the
+    /// Controller tool can point to them. A count only; nothing about the steps is kept.
+    /// </summary>
+    public int PermissionDenials
+    {
+        get { lock (_gate) return _permissionDenials; }
+    }
+
+    /// <summary>Counts a step of the running instruction refused by a permission set to Deny.</summary>
+    public void CountPermissionDenial()
+    {
+        lock (_gate)
+        {
+            if (_depth > 0) _permissionDenials++;
         }
     }
 

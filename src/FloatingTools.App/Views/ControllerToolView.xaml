@@ -322,9 +322,23 @@
                                 Content="{Binding TurnOnControlText}" AutomationProperties.Name="{Binding TurnOnControlText}"
                                 Command="{Binding TurnOnControlCommand}"
                                 Visibility="{Binding CanTurnOnControl, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                        <!-- Only opens Settings there: never pairs, forgets or turns control on. -->
+                        <Button x:Name="RecoverySettingsLinkButton" Style="{StaticResource ControllerSmallActionButtonStyle}"
+                                Content="{Binding SettingsLinkText}" AutomationProperties.Name="{Binding SettingsLinkText}"
+                                Command="{Binding OpenSettingsCommand}"
+                                Visibility="{Binding ShowsSettingsLinkInRecovery, Converter={StaticResource BooleanToVisibilityConverter}}" />
                     </WrapPanel>
                 </StackPanel>
             </Border>
+            <!-- The setting behind the problem (pairing, the control switch, a refused permission): only opens Settings there. -->
+            <Button x:Name="OpenSettingsLinkButton"
+                    Margin="8,4,6,0"
+                    HorizontalAlignment="Left"
+                    Style="{StaticResource ControllerSmallActionButtonStyle}"
+                    Content="{Binding SettingsLinkText}"
+                    AutomationProperties.Name="{Binding SettingsLinkText}"
+                    Command="{Binding OpenSettingsCommand}"
+                    Visibility="{Binding ShowsSettingsLinkAlone, Converter={StaticResource BooleanToVisibilityConverter}}" />
             <TextBlock x:Name="StatusLine" Text="{Binding StatusText}" Margin="10,4,6,0" FontSize="12"
                        TextWrapping="Wrap" Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
                        Visibility="{Binding IsWorking, Converter={StaticResource BooleanToVisibilityConverter}}" />

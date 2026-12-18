@@ -215,6 +215,7 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable, IN
         }
 
         ErrorMessage = null;
+        ErrorSettingsLink = null;
 
         // A missing key can never produce a response, so the exchange is not
         // started at all: nothing is added to the conversation or persisted,
@@ -224,6 +225,7 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable, IN
         if (_configurationProblem() is { } problem)
         {
             ErrorMessage = problem;
+            ErrorSettingsLink = ConfigurationLink();
             return;
         }
 
@@ -267,6 +269,8 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable, IN
             {
                 ApplyAcceptedTransfer(transfer);
             }
+
+            ErrorSettingsLink = SettingsLinks.For(exception);
 
             // Reached only if configuration disappeared between the pre-send
             // check and the request; keep the composer wording consistent.
@@ -567,10 +571,12 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable, IN
         catch (QuickChatServiceException exception) when (exception.FailureKind == QuickChatFailureKind.NotConfigured)
         {
             ErrorMessage = exception.Message;
+            ErrorSettingsLink = SettingsLinks.For(exception) ?? SettingsLinks.ToApiKeys;
         }
-        catch (QuickChatServiceException)
+        catch (QuickChatServiceException exception)
         {
             // Shown inline on the new reply.
+            ErrorSettingsLink = SettingsLinks.For(exception);
         }
         catch (InvalidOperationException exception)
         {
@@ -586,9 +592,11 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable, IN
     private async Task RegenerateAsync(QuickChatMessageViewModel? message)
     {
         if (!CanRegenerate(message)) return;
+        ErrorSettingsLink = null;
         if (_configurationProblem() is { } problem)
         {
             ErrorMessage = problem;
+            ErrorSettingsLink = ConfigurationLink();
             return;
         }
 
@@ -596,9 +604,10 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable, IN
         {
             await _session.RegenerateAsync(message!.Id);
         }
-        catch (QuickChatServiceException)
+        catch (QuickChatServiceException exception)
         {
             // Shown inline on the reply.
+            ErrorSettingsLink = SettingsLinks.For(exception);
         }
         catch (InvalidOperationException exception)
         {
@@ -687,12 +696,14 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable, IN
             return;
         }
 
+        ErrorSettingsLink = null;
         try
         {
             await _session.RetryAsync(message.Id);
         }
-        catch (QuickChatServiceException)
+        catch (QuickChatServiceException exception)
         {
+            ErrorSettingsLink = SettingsLinks.For(exception);
             // Same boundary as SendAsync: the retried assistant turn already
             // carries the inline error, so the failure must not escape into
             // AsyncRelayCommand and take the application down.

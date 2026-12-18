@@ -481,7 +481,7 @@ public partial class TranslationToolViewModel : ObservableObject
             {
                 // A stale or cancelled request never shows its failure; the current one does.
                 if (operation.Status != OperationStatus.Cancelled)
-                    ErrorMessage = operation.Message;
+                    ShowFailure(operation.Message, LinkFor(operation));
                 timing.Complete(operation.Status.ToString());
                 return null;
             }
@@ -560,13 +560,13 @@ public partial class TranslationToolViewModel : ObservableObject
         catch (TranslationProviderNotConfiguredException exception)
             when (requestId == Volatile.Read(ref _latestTranslationRequestId))
         {
-            ErrorMessage = exception.Message;
+            ShowFailure(exception.Message, SettingsLinks.For(exception));
             timing.Complete("not_configured");
         }
         catch (TranslationServiceException exception)
             when (requestId == Volatile.Read(ref _latestTranslationRequestId))
         {
-            ErrorMessage = exception.Message;
+            ShowFailure(exception.Message, SettingsLinks.For(exception));
             timing.Complete("service_failure");
         }
         catch (Exception)

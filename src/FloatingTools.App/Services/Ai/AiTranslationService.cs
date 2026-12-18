@@ -244,6 +244,12 @@ public sealed class AiTranslationService : ITranslationService
                 TranslationFailureKind.ProviderUnavailable,
                 "The translation provider is temporarily unavailable. Please try again later.",
                 exception),
+            // The spending rules, the emergency stop or the privacy rule refused it before anything
+            // was sent: their own message says why and where to change it.
+            AiErrorKind.SpendingLimit or AiErrorKind.AiDisabled or AiErrorKind.PrivacyBlocked => new TranslationServiceException(
+                TranslationFailureKind.ProviderUnavailable,
+                exception.Message,
+                exception),
             AiErrorKind.ModelUnavailable or AiErrorKind.UnsupportedInput => new TranslationServiceException(
                 TranslationFailureKind.ProviderUnavailable,
                 exception.Message,

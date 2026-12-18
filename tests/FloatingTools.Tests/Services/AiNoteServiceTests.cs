@@ -180,7 +180,8 @@ public sealed class AiNoteServiceTests
     [InlineData(HttpStatusCode.RequestTimeout, NoteAiFailureKind.Timeout)]
     [InlineData(HttpStatusCode.GatewayTimeout, NoteAiFailureKind.Timeout)]
     [InlineData(HttpStatusCode.InternalServerError, NoteAiFailureKind.ProviderUnavailable)]
-    [InlineData(HttpStatusCode.BadRequest, NoteAiFailureKind.ProviderUnavailable)]
+    // The provider could not accept the request: said as such, not as "unavailable".
+    [InlineData(HttpStatusCode.BadRequest, NoteAiFailureKind.Rejected)]
     public async Task AnHttpFailure_IsTyped_AndItsMessageHoldsNoKeyOrText(HttpStatusCode status, NoteAiFailureKind expected)
     {
         var (service, _) = Create((_, _) => Task.FromResult(new HttpResponseMessage(status)

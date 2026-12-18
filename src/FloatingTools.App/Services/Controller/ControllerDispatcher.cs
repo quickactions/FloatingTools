@@ -254,7 +254,11 @@ public sealed class ControllerDispatcher
             if (policy == ControllerPermissionPolicy.Unavailable)
                 return (Refuse(request, ControllerStatus.Denied, "stage_gated", "That kind of operation is not available from the Controller yet."), null);
             if (policy == ControllerPermissionPolicy.Deny)
+            {
+                // The owner's own instruction met their own Deny: the Controller tool points to the setting.
+                if (Instruction.Covers(peer)) Instruction.CountPermissionDenial();
                 return (Refuse(request, ControllerStatus.Denied, "permission_denied", "The owner does not allow that kind of operation."), null);
+            }
             if (ControllerPermissions.NeedsInstruction(category))
             {
                 if (!Instruction.Covers(peer))

@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using FloatingTools.App.ViewModels;
 
 namespace FloatingTools.Tests.Views;
 
@@ -65,15 +66,18 @@ public sealed class ApplicationSettingsPanelContractTests
     public void ApplicationSettingsPanel_ExposesApplicationAiBindings()
     {
         var document = XDocument.Load(
-            FindSourcePath("Views", "ApplicationSettingsView.xaml"));
+            FindSourcePath("Views", "Settings", "GeneralSettingsPage.xaml"));
         var ai = XDocument.Load(FindSourcePath("Views", "AiSettingsView.xaml"));
 
-        // Settings → AI is one shared surface, hosted by the application settings page.
-        var host = Assert.Single(document.Descendants(), element => element.Name.LocalName == "AiSettingsView");
-        Assert.Equal("{Binding Ai}", (string?)host.Attribute("DataContext"));
+        // Settings → AI providers is the one shared AI surface: the page Settings builds for it.
+        var shell = File.ReadAllText(FindSourcePath("Views", "ApplicationSettingsView.xaml.cs"));
+        Assert.Contains("SettingsPage.AiProviders => CreateAiProvidersPage()", shell);
+        Assert.Contains("new AiSettingsView()", shell);
+        Assert.Contains("nameof(SettingsViewModel.Ai)", shell);
 
         Assert.Contains(ai.Descendants(Presentation + "TextBlock"),
-            element => (string?)element.Attribute("Text") == "AI");
+            element => (string?)element.Attribute("Text") == "{vm:SettingsText ApiKeys}");
+        Assert.Equal("API keys", SettingsStrings.English.ApiKeys);
         var providers = ai.Descendants(Presentation + "ItemsControl")
             .Single(element => (string?)element.Attribute("ItemsSource") == "{Binding Providers}");
         Assert.Contains(providers.Descendants(Presentation + "TextBlock"),
@@ -124,10 +128,11 @@ public sealed class ApplicationSettingsPanelContractTests
     public void ApplicationSettingsPanel_ExposesAppearanceBinding()
     {
         var document = XDocument.Load(
-            FindSourcePath("Views", "ApplicationSettingsView.xaml"));
+            FindSourcePath("Views", "Settings", "GeneralSettingsPage.xaml"));
 
         Assert.Contains(document.Descendants(Presentation + "TextBlock"),
-            element => (string?)element.Attribute("Text") == "Appearance");
+            element => (string?)element.Attribute("Text") == "{vm:SettingsText Appearance}");
+        Assert.Equal("Appearance", SettingsStrings.English.Appearance);
 
         var appearance = document.Descendants(Presentation + "ComboBox")
             .Single(element => (string?)element.Attribute("ItemsSource")

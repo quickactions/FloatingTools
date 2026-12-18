@@ -40,38 +40,47 @@ public sealed class AiSpendingSettingsRuntimeTests
             try
             {
                 window.Show();
-                var section = (StackPanel)view.FindName("AiSpendingSection");
+                var section = (StackPanel)view.FindPageElement("AiSpendingSection");
                 section.FlowDirection = flow;
                 window.UpdateLayout();
 
                 Assert.Equal(Visibility.Visible, section.Visibility);
                 foreach (var name in new[] { "AiSpendingDailyLimitBox", "AiSpendingMonthlyLimitBox", "AiSpendingRequestLimitBox" })
                 {
-                    var box = (TextBox)view.FindName(name);
-                    Assert.Same(view.FindResource("FloatingToolsSharedBorderedTextBoxStyle"), box.Style);
+                    var box = (TextBox)view.FindPageElement(name);
+                    Assert.Same(view.FindResource("FloatingToolsSharedBorderedTextBoxStyle"), box.Style.BasedOn);
                     Assert.Equal(FlowDirection.LeftToRight, box.FlowDirection);
                     Assert.True(box.ActualWidth > 0);
                 }
 
-                foreach (var name in new[] { "AiSpendingStopButton", "AiSpendingSaveButton", "AiSpendingClearButton" })
+                foreach (var name in new[] { "AiSpendingStopButton", "AiSpendingSaveButton" })
                 {
-                    var button = (Button)view.FindName(name);
+                    var button = (Button)view.FindPageElement(name);
                     Assert.Same(view.FindResource("FloatingToolsSharedActionButtonStyle"), button.Style);
                     Assert.True(button.IsVisible, name);
                 }
 
-                Assert.False(((Button)view.FindName("AiSpendingResumeButton")).IsVisible);
-                Assert.False(((Button)view.FindName("AiSpendingNewRecordButton")).IsVisible);
-                // Gemini has no switch: an owner's statement is not verification of Google's paid-project terms.
-                Assert.Null(view.FindName("AiGeminiPrivacyComboBox"));
-                Assert.Contains("Not used", ((AiProviderPrivacyRow)((ItemsControl)view.FindName("AiProviderPrivacyList")).Items[2]).Status, StringComparison.Ordinal);
+                // Recent activity is collapsed by default (Phase 1 progressive disclosure); Clear is inside it.
+                var activity = (Expander)view.FindPageElement("AiSpendingActivityExpander");
+                Assert.False(activity.IsExpanded);
+                activity.IsExpanded = true;
+                window.UpdateLayout();
+                var clear = (Button)view.FindPageElement("AiSpendingClearButton");
+                Assert.Same(view.FindResource("FloatingToolsSharedCompactActionButtonStyle"), clear.Style);
+                Assert.True(clear.IsVisible);
 
-                var status = (TextBlock)view.FindName("AiSpendingStatusText");
+                Assert.False(((Button)view.FindPageElement("AiSpendingResumeButton")).IsVisible);
+                Assert.False(((Button)view.FindPageElement("AiSpendingNewRecordButton")).IsVisible);
+                // Gemini has no switch: an owner's statement is not verification of Google's paid-project terms.
+                Assert.Null(view.FindPageElement("AiGeminiPrivacyComboBox"));
+                Assert.Contains("Not used", ((AiProviderPrivacyRow)((ItemsControl)view.FindPageElement("AiProviderPrivacyList")).Items[2]).Status, StringComparison.Ordinal);
+
+                var status = (TextBlock)view.FindPageElement("AiSpendingStatusText");
                 Assert.StartsWith("Today $", status.Text);
                 var secondary = (SolidColorBrush)view.FindResource("FloatingToolsBrushForegroundSecondary");
                 Assert.Equal(secondary.Color, ((SolidColorBrush)status.Foreground).Color);
-                Assert.Equal(1, ((ItemsControl)view.FindName("AiSpendingActivityList")).Items.Count);
-                Assert.Equal(3, ((ItemsControl)view.FindName("AiProviderPrivacyList")).Items.Count);
+                Assert.Equal(1, ((ItemsControl)view.FindPageElement("AiSpendingActivityList")).Items.Count);
+                Assert.Equal(3, ((ItemsControl)view.FindPageElement("AiProviderPrivacyList")).Items.Count);
 
                 foreach (var element in Descendants(section).OfType<FrameworkElement>().Where(element => element.IsVisible && element.ActualWidth > 0))
                 {
@@ -96,7 +105,7 @@ public sealed class AiSpendingSettingsRuntimeTests
             {
                 window.Show();
                 window.UpdateLayout();
-                Assert.Equal(Visibility.Collapsed, ((StackPanel)view.FindName("AiSpendingSection")).Visibility);
+                Assert.Equal(Visibility.Collapsed, ((StackPanel)view.FindPageElement("AiSpendingSection")).Visibility);
             }
             finally { window.Close(); }
         });

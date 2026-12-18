@@ -65,6 +65,16 @@ public sealed class SettingsPageShell : ContentControl
         typeof(SettingsPageShell),
         new PropertyMetadata(TextAlignment.Left));
 
+    /// <summary>
+    /// The direction of the page body and its scroll bar. Left to right unless the page follows the
+    /// app language (application Settings in Hebrew is right to left).
+    /// </summary>
+    public static readonly DependencyProperty ContentFlowDirectionProperty = DependencyProperty.Register(
+        nameof(ContentFlowDirection),
+        typeof(FlowDirection),
+        typeof(SettingsPageShell),
+        new PropertyMetadata(FlowDirection.LeftToRight));
+
     public static readonly DependencyProperty HeaderFlowDirectionProperty = DependencyProperty.Register(
         nameof(HeaderFlowDirection),
         typeof(FlowDirection),
@@ -129,6 +139,12 @@ public sealed class SettingsPageShell : ContentControl
     {
         get => (TextAlignment)GetValue(TitleTextAlignmentProperty);
         set => SetValue(TitleTextAlignmentProperty, value);
+    }
+
+    public FlowDirection ContentFlowDirection
+    {
+        get => (FlowDirection)GetValue(ContentFlowDirectionProperty);
+        set => SetValue(ContentFlowDirectionProperty, value);
     }
 
     public FlowDirection HeaderFlowDirection

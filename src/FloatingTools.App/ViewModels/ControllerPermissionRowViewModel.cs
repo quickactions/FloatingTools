@@ -3,23 +3,30 @@ using FloatingTools.App.Services.Controller;
 
 namespace FloatingTools.App.ViewModels;
 
-public sealed record ControllerPolicyChoice(ControllerPermissionPolicy Value, string DisplayName);
 
 /// <summary>One row of Settings → AI Menu control → Permissions: a kind of operation and the owner's policy for it.</summary>
 public sealed partial class ControllerPermissionRowViewModel : ObservableObject
 {
     private readonly ControllerPermissions _permissions;
+    private SettingsStrings _text;
 
-    public ControllerPermissionRowViewModel(ControllerPermissions permissions, ControllerPermissionCategory category)
+    public ControllerPermissionRowViewModel(ControllerPermissions permissions, ControllerPermissionCategory category, SettingsStrings? text = null)
     {
         _permissions = permissions;
+        _text = text ?? SettingsStrings.English;
         Category = category;
-        Choices = permissions.Choices(category).Select(policy => new ControllerPolicyChoice(policy, policy switch
-        {
-            ControllerPermissionPolicy.Allow => "Always allow",
-            ControllerPermissionPolicy.Ask => "Ask first",
-            _ => "Deny",
-        })).ToArray();
+        Choices = permissions.Choices(category).Select(policy => new ControllerPolicyChoice(policy, _text.PolicyName(policy))).ToArray();
+    }
+
+    /// <summary>Shows the row in a language; the choices keep their items, so the policy is never written.</summary>
+    public void UseText(SettingsStrings text)
+    {
+        _text = text ?? SettingsStrings.English;
+        foreach (var choice in Choices) choice.DisplayName = _text.PolicyName(choice.Value);
+        OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(Description));
+        OnPropertyChanged(nameof(AutomationName));
+        OnPropertyChanged(nameof(OffText));
     }
 
     public ControllerPermissionCategory Category { get; }
@@ -29,28 +36,12 @@ public sealed partial class ControllerPermissionRowViewModel : ObservableObject
     /// <summary>False for kinds the owner cannot turn on from here (not available yet, or never).</summary>
     public bool CanChoose => Choices.Count > 0;
 
-    public string Title => Category switch
-    {
-        ControllerPermissionCategory.AppControl => "Open tools, pages and windows",
-        ControllerPermissionCategory.SettingsRead => "Read settings and shortcuts",
-        ControllerPermissionCategory.SettingsChange => "Change appearance, layout and shortcuts",
-        ControllerPermissionCategory.LocalContent => "Find and open notes by name",
-        ControllerPermissionCategory.ItemCreate => "Create notes and events, add text, prepare drafts",
-        ControllerPermissionCategory.ExternalSend => "Send text to the translation provider",
-        ControllerPermissionCategory.ContentDisclosure => "Share notes or events with AI Menu",
-        _ => "Delete anything",
-    };
+    public string Title => _text.PermissionTitle(Category);
 
-    public string Description => Category switch
-    {
-        ControllerPermissionCategory.LocalContent => "Titles stay in FloatingTools; nothing is sent to AI Menu.",
-        ControllerPermissionCategory.ItemCreate => "Nothing existing is replaced. Ctrl+Z in the tool takes it back.",
-        ControllerPermissionCategory.ExternalSend => "Asked every time: the request shows the text and the provider.",
-        ControllerPermissionCategory.ContentDisclosure when !CanChoose => "Not available yet: it needs a real-provider evaluation first.",
-        ControllerPermissionCategory.ContentDisclosure => "The content goes to AI Menu and its AI provider.",
-        ControllerPermissionCategory.Destructive => "Never from the Controller. Delete in the tool itself.",
-        _ => string.Empty,
-    };
+    public string Description => _text.PermissionDescription(Category, CanChoose);
+
+    /// <summary>What a row that can't be turned on shows instead of a list.</summary>
+    public string OffText => _text.Off;
 
     public bool HasDescription => Description.Length > 0;
 
@@ -63,7 +54,7 @@ public sealed partial class ControllerPermissionRowViewModel : ObservableObject
         }
     }
 
-    public string AutomationName => "AI Menu permission: " + Title;
+    public string AutomationName => _text.PermissionName(Title);
 
     public void Refresh() => OnPropertyChanged(nameof(Policy));
 }

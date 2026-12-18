@@ -1,0 +1,161 @@
+<UserControl x:Class="FloatingTools.App.Views.Settings.GeneralSettingsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sharedControls="clr-namespace:FloatingTools.App.SharedUi.Controls"
+             xmlns:vm="clr-namespace:FloatingTools.App.ViewModels"
+             Loaded="GeneralSettingsPage_OnLoaded">
+    <!-- Settings → General. DataContext: SettingsViewModel. Panel size and zoom are the panel's
+         own state (the header button, Ctrl+Plus/Minus): shown here, not copied. -->
+    <sharedControls:SettingsPageShell ContentFlowDirection="{vm:SettingsText FlowDirection}"
+                                      IsHeaderVisible="False"
+                                      IsBackVisible="False"
+                                      BodyMargin="14,0,2,16">
+        <StackPanel>
+            <TextBlock x:Name="GeneralSection"
+                       Text="{vm:SettingsText Appearance}"
+                       Style="{StaticResource FloatingToolsSettingsSectionHeadingStyle}"
+                       Margin="0,2,0,4" />
+            <TextBlock Text="{vm:SettingsText Theme}"
+                       Style="{StaticResource FloatingToolsSettingsLabelStyle}" />
+            <ComboBox x:Name="AppearanceComboBox"
+                      Margin="0,3,0,4"
+                      Style="{StaticResource CompactFormComboBoxStyle}"
+                      ItemsSource="{Binding AppearanceChoices}"
+                      SelectedValuePath="Value"
+                      SelectedValue="{Binding SelectedAppearance, Mode=TwoWay}"
+                      AutomationProperties.Name="{vm:SettingsText Theme}">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding DisplayName}" />
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+
+            <!-- The panel's size and zoom (absent where Settings is shown outside the panel). -->
+            <StackPanel x:Name="PanelGroup" Visibility="Collapsed">
+                <TextBlock Text="{vm:SettingsText PanelSize}"
+                           Style="{StaticResource FloatingToolsSettingsLabelStyle}"
+                           Margin="0,6,0,0" />
+                <ComboBox x:Name="PanelSizeComboBox"
+                          Margin="0,3,0,4"
+                          Style="{StaticResource CompactFormComboBoxStyle}"
+                          ItemsSource="{Binding DataContext.PanelSizeChoices, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"
+                          SelectedValuePath="Value"
+                          SelectedValue="{Binding ActiveToolPanelSize, Mode=OneWay}"
+                          SelectionChanged="PanelSizeComboBox_OnSelectionChanged"
+                          AutomationProperties.Name="{vm:SettingsText PanelSize}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding DisplayName}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+                <DockPanel Margin="0,4,0,0" LastChildFill="False">
+                    <TextBlock DockPanel.Dock="Left"
+                               Text="{vm:SettingsText Zoom}"
+                               Style="{StaticResource FloatingToolsSettingsLabelStyle}"
+                               MinWidth="64"
+                               VerticalAlignment="Center" />
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" FlowDirection="LeftToRight">
+                        <Button x:Name="ZoomOutButton"
+                                Width="28"
+                                Height="28"
+                                Style="{StaticResource FloatingToolsSharedIconButtonStyle}"
+                                Command="{Binding ZoomOutCommand}"
+                                ToolTip="{vm:SettingsText ZoomOut}"
+                                AutomationProperties.Name="{vm:SettingsText ZoomOut}">
+                            <TextBlock Text="&#x2212;" FontSize="15" Margin="0,-2,0,0" />
+                        </Button>
+                        <TextBlock x:Name="ZoomText"
+                                   Text="{Binding PanelZoomPercentage, StringFormat={}{0:0}%}"
+                                   Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
+                                   FontSize="12"
+                                   MinWidth="40"
+                                   TextAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   AutomationProperties.LiveSetting="Polite" />
+                        <Button x:Name="ZoomInButton"
+                                Width="28"
+                                Height="28"
+                                Style="{StaticResource FloatingToolsSharedIconButtonStyle}"
+                                Command="{Binding ZoomInCommand}"
+                                ToolTip="{vm:SettingsText ZoomIn}"
+                                AutomationProperties.Name="{vm:SettingsText ZoomIn}">
+                            <TextBlock Text="+" FontSize="15" Margin="0,-2,0,0" />
+                        </Button>
+                        <Button Margin="8,0,0,0"
+                                Style="{StaticResource FloatingToolsSharedCompactActionButtonStyle}"
+                                Command="{Binding ResetZoomCommand}"
+                                Content="{vm:SettingsText ResetZoom}"
+                                AutomationProperties.Name="{vm:SettingsText ResetZoomName}" />
+                    </StackPanel>
+                </DockPanel>
+            </StackPanel>
+
+            <TextBlock Text="{vm:SettingsText Language}"
+                       Style="{StaticResource FloatingToolsSettingsSectionHeadingStyle}" />
+            <TextBlock Text="{vm:SettingsText AppLanguage}"
+                       Style="{StaticResource FloatingToolsSettingsLabelStyle}" />
+            <ComboBox x:Name="AppLanguageComboBox"
+                      Margin="0,3,0,4"
+                      Style="{StaticResource CompactFormComboBoxStyle}"
+                      ItemsSource="{Binding ApplicationLanguageChoices}"
+                      SelectedValuePath="Value"
+                      SelectedValue="{Binding SelectedApplicationLanguage, Mode=TwoWay}"
+                      AutomationProperties.Name="{vm:SettingsText AppLanguage}">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding DisplayName}" />
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+
+            <TextBlock Text="{vm:SettingsText MyLanguage}"
+                       Style="{StaticResource FloatingToolsSettingsLabelStyle}"
+                       Margin="0,6,0,0" />
+            <ComboBox x:Name="MyLanguageComboBox"
+                      Margin="0,3,0,0"
+                      Style="{StaticResource CompactFormComboBoxStyle}"
+                      ItemsSource="{Binding LanguageChoices}"
+                      SelectedValuePath="Value"
+                      SelectedValue="{Binding SelectedPrimaryLanguage, Mode=TwoWay}"
+                      AutomationProperties.Name="{vm:SettingsText MyLanguage}">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding DisplayName}" />
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBlock Text="{vm:SettingsText MyLanguageNote}"
+                       Style="{StaticResource FloatingToolsSettingsNoteStyle}"
+                       Margin="0,2,0,4" />
+
+            <TextBlock Text="{vm:SettingsText SecondLanguage}"
+                       Style="{StaticResource FloatingToolsSettingsLabelStyle}"
+                       Margin="0,6,0,0" />
+            <ComboBox x:Name="SecondLanguageComboBox"
+                      Margin="0,3,0,0"
+                      Style="{StaticResource CompactFormComboBoxStyle}"
+                      ItemsSource="{Binding LanguageChoices}"
+                      SelectedValuePath="Value"
+                      SelectedValue="{Binding SelectedSecondaryLanguage, Mode=TwoWay}"
+                      AutomationProperties.Name="{vm:SettingsText SecondLanguage}">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding DisplayName}" />
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBlock Text="{vm:SettingsText SecondLanguageNote}"
+                       Style="{StaticResource FloatingToolsSettingsNoteStyle}"
+                       Margin="0,2,0,0" />
+
+            <!-- A choice that could not be saved is put back, and said so here, where it was made. -->
+            <TextBlock x:Name="GeneralErrorText"
+                       Text="{Binding ErrorMessage}"
+                       Style="{StaticResource FloatingToolsSettingsErrorStyle}"
+                       Margin="0,8,0,0"
+                       AutomationProperties.LiveSetting="Assertive" />
+        </StackPanel>
+    </sharedControls:SettingsPageShell>
+</UserControl>

@@ -1,3 +1,6 @@
+using FloatingTools.App.Services.Shortcuts;
+using FloatingTools.App.ViewModels;
+
 namespace FloatingTools.Tests.Services;
 
 public sealed class WindowCoordinatorGlobalShortcutContractTests
@@ -135,10 +138,19 @@ public sealed class WindowCoordinatorGlobalShortcutContractTests
         var status = ExtractMethodBody(code, "private void UpdateGlobalShortcutsStatus(");
 
         // Every shortcut that fails is named with its current key; the others keep working.
-        Assert.Contains("unavailable.Add($\"{ShortcutCatalog.Find(shortcutId)?.NameEn} ({gesture})\")", register);
+        Assert.Contains("unavailable.Add((shortcutId, gesture.ToString()!));", register);
         Assert.Contains("UpdateGlobalShortcutsStatus(unavailable);", register);
-        Assert.Contains("string.Join(\" and \", unavailable)", status);
-        Assert.Contains("already in use by another app", status);
+        // Settings words it (in the app's language, again when that changes); the log keeps English.
+        Assert.Contains("_translationToolViewModel.Settings.ShowUnavailableGlobalShortcuts(unavailable);", status);
+        Assert.Contains("SettingsStrings.English.GlobalShortcutsUnavailable(unavailable)", status);
+
+        var both = SettingsStrings.English.GlobalShortcutsUnavailable(
+            [(ShortcutIds.CaptureText, "Ctrl+Shift+T"), (ShortcutIds.ToggleVisibility, "Ctrl+Shift+Space")]);
+        Assert.Equal(
+            $"{ShortcutCatalog.Find(ShortcutIds.CaptureText)!.NameEn} (Ctrl+Shift+T) and {ShortcutCatalog.Find(ShortcutIds.ToggleVisibility)!.NameEn} (Ctrl+Shift+Space) unavailable — already in use by another app.",
+            both);
+        Assert.Contains(ShortcutCatalog.Find(ShortcutIds.CaptureText)!.NameHe,
+            SettingsStrings.Hebrew.GlobalShortcutsUnavailable([(ShortcutIds.CaptureText, "Ctrl+Shift+T")]), StringComparison.Ordinal);
     }
 
     [Fact]

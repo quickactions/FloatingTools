@@ -1,233 +1,206 @@
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
-using FloatingTools.App.Models;
-using FloatingTools.App.Services.Shortcuts;
+using System.Windows.Threading;
+using FloatingTools.App.Services.Controller;
 using FloatingTools.App.ViewModels;
+using FloatingTools.App.Views.Settings;
 
 namespace FloatingTools.App.Views;
 
-/// <summary>Application settings: language, appearance, AI (its own view), tool order and shortcuts.</summary>
+/// <summary>
+/// Application Settings: the category list and the pages. The layout follows
+/// <see cref="SettingsNavigationViewModel"/>; this view only sets column widths and visibility
+/// from it, and builds each page the first time it is shown (then keeps it).
+/// </summary>
 public partial class ApplicationSettingsView : UserControl
 {
-    private const string ToolDragFormat = "FloatingTools.ToolOrder";
-    private Point? _dragStart;
-    private ToolId? _dragTool;
+    private readonly Dictionary<SettingsPage, FrameworkElement> _pages = [];
+    private SettingsNavigationViewModel? _navigation;
+    private SettingsPage? _returnFocusTo;
 
     public ApplicationSettingsView()
     {
         InitializeComponent();
-    }
-
-    /// <summary>Scrolls a section of Settings into view (the Controller's page.open settings_*).</summary>
-    internal void BringSectionIntoView(Services.Controller.ControllerPage page)
-    {
-        FrameworkElement section = page switch
+        DataContextChanged += (_, _) => Attach((DataContext as SettingsViewModel)?.Navigation);
+        SizeChanged += (_, e) =>
         {
-            Services.Controller.ControllerPage.SettingsAi => AiSection,
-            Services.Controller.ControllerPage.SettingsToolOrder => ToolOrderSection,
-            Services.Controller.ControllerPage.SettingsShortcuts => ShortcutsSection,
-            Services.Controller.ControllerPage.SettingsController => ControllerSection,
-            _ => GeneralSection,
+            if (e.WidthChanged) UpdateWidth();
         };
-        // The section's top first: a tall section is shown from its heading.
-        section.BringIntoView(new Rect(0, 0, Math.Max(1, section.ActualWidth), Math.Min(Math.Max(1, section.ActualHeight), 120)));
-    }
-
-    private ToolOrderSettingsViewModel? ToolOrder => ToolOrderSection.DataContext as ToolOrderSettingsViewModel;
-
-    private ShortcutSettingsViewModel? Shortcuts => ShortcutsSection.DataContext as ShortcutSettingsViewModel;
-
-    // ------------------------------------------------------------------ tool order: drag and drop
-
-    private void ToolOrderRow_OnPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        // The row's arrow buttons act on their own; a press elsewhere on the row may start a drag.
-        if (IsWithinButton(e.OriginalSource as DependencyObject)) return;
-        if (sender is FrameworkElement { DataContext: ToolOrderItem item } row)
+        Loaded += (_, _) =>
         {
-            _dragStart = e.GetPosition(this);
-            _dragTool = item.Tool;
-            row.Focus();
-        }
+            if (_navigation?.PendingReveal is { } pending) RevealLater(pending);
+        };
     }
 
-    private void ToolOrderRow_OnMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        // The page's ScrollViewer focuses itself on an unhandled press, which took focus away
-        // from the row just clicked, so Alt+Up / Alt+Down did nothing after a click.
-        if (!IsWithinButton(e.OriginalSource as DependencyObject)) e.Handled = true;
-    }
+    internal SettingsNavigationViewModel? Navigation => _navigation;
 
-    private void ToolOrderRow_OnPreviewMouseMove(object sender, MouseEventArgs e)
+    /// <summary>The pages built so far (a page is built the first time it is shown).</summary>
+    internal IReadOnlyDictionary<SettingsPage, FrameworkElement> Pages => _pages;
+
+    /// <summary>Shows a page (the Controller's page.open settings_*); plain "settings" shows the home list.</summary>
+    internal void ShowSection(ControllerPage page)
     {
-        if (_dragStart is not { } start || _dragTool is not { } tool || e.LeftButton != MouseButtonState.Pressed) return;
-        var position = e.GetPosition(this);
-        if (Math.Abs(position.X - start.X) < SystemParameters.MinimumHorizontalDragDistance
-            && Math.Abs(position.Y - start.Y) < SystemParameters.MinimumVerticalDragDistance)
-            return;
-        _dragStart = null;
-        _dragTool = null;
-        if (sender is not DependencyObject row) return;
-        row.SetValue(OpacityProperty, 0.55);
-        try
+        if (_navigation is null) return;
+        SettingsPage? target = page switch
         {
-            DragDrop.DoDragDrop(row, new DataObject(ToolDragFormat, tool), DragDropEffects.Move);
-        }
-        finally
+            ControllerPage.SettingsGeneral => SettingsPage.General,
+            ControllerPage.SettingsAi => SettingsPage.AiProviders,
+            ControllerPage.SettingsToolOrder => SettingsPage.Tools,
+            ControllerPage.SettingsShortcuts => SettingsPage.Shortcuts,
+            ControllerPage.SettingsController => SettingsPage.AiMenuControl,
+            _ => null,
+        };
+        if (target is { } shown) _navigation.Open(shown);
+        else _navigation.ShowHome();
+    }
+
+    /// <summary>The page, built now if it was not yet.</summary>
+    internal FrameworkElement Page(SettingsPage page)
+    {
+        if (_pages.TryGetValue(page, out var existing)) return existing;
+        FrameworkElement created = page switch
         {
-            row.SetValue(OpacityProperty, 1.0);
-            HideDropIndicator();
-        }
+            SettingsPage.General => new GeneralSettingsPage(),
+            SettingsPage.Tools => new ToolsSettingsPage(),
+            SettingsPage.Shortcuts => new ShortcutsSettingsPage(),
+            SettingsPage.AiProviders => CreateAiProvidersPage(),
+            SettingsPage.AiSpending => new AiSpendingSettingsPage(),
+            SettingsPage.AiMenuControl => new AiMenuControlSettingsPage(),
+            SettingsPage.Privacy => new PrivacySettingsPage(),
+            _ => new HelpSettingsPage(),
+        };
+        created.Visibility = Visibility.Collapsed;
+        _pages[page] = created;
+        PageHost.Children.Add(created);
+        return created;
     }
 
-    private void ToolOrderList_OnDragOver(object sender, DragEventArgs e)
+    /// <summary>
+    /// Finds a named element on whichever page holds it and shows that page (used by tests and
+    /// diagnostics: each page has its own name scope).
+    /// </summary>
+    internal object? FindPageElement(string name)
     {
-        if (!e.Data.GetDataPresent(ToolDragFormat))
+        foreach (var page in Enum.GetValues<SettingsPage>())
         {
-            e.Effects = DragDropEffects.None;
-            e.Handled = true;
-            return;
-        }
-
-        e.Effects = DragDropEffects.Move;
-        var (index, y) = DropTarget(e.GetPosition(ToolOrderList));
-        ToolOrderDropIndicator.Width = ToolOrderList.ActualWidth;
-        Canvas.SetTop(ToolOrderDropIndicator, Math.Max(0, y - 1));
-        ToolOrderDropIndicator.Visibility = Visibility.Visible;
-        ToolOrderDropIndicator.Tag = index;
-        e.Handled = true;
-    }
-
-    private void ToolOrderList_OnDragLeave(object sender, DragEventArgs e)
-    {
-        // Leaving for a child row raises DragLeave too: hide only when the pointer is outside.
-        var point = e.GetPosition(ToolOrderList);
-        if (point.X < 0 || point.Y < 0 || point.X > ToolOrderList.ActualWidth || point.Y > ToolOrderList.ActualHeight)
-            HideDropIndicator();
-    }
-
-    private void ToolOrderList_OnDrop(object sender, DragEventArgs e)
-    {
-        HideDropIndicator();
-        if (ToolOrder is not { } order || e.Data.GetData(ToolDragFormat) is not ToolId tool) return;
-        var (gap, _) = DropTarget(e.GetPosition(ToolOrderList));
-        // A gap index counts the dragged row itself: past its own place, one less.
-        var current = order.Find(tool)?.Position - 1 ?? 0;
-        var target = gap > current ? gap - 1 : gap;
-        order.MoveTo(tool, target);
-        e.Handled = true;
-        Dispatcher.BeginInvoke(() => FocusToolRow(tool));
-    }
-
-    /// <summary>The gap (0…count) nearest the pointer, and its y position in the list.</summary>
-    internal (int Index, double Y) DropTarget(Point point)
-    {
-        var count = ToolOrderList.Items.Count;
-        for (var index = 0; index < count; index++)
-        {
-            if (ToolOrderList.ItemContainerGenerator.ContainerFromIndex(index) is not FrameworkElement container) continue;
-            var top = container.TranslatePoint(new Point(0, 0), ToolOrderList).Y;
-            var middle = top + container.ActualHeight / 2;
-            if (point.Y < middle) return (index, top);
-        }
-
-        return (count, ToolOrderList.ActualHeight);
-    }
-
-    private void HideDropIndicator()
-    {
-        ToolOrderDropIndicator.Visibility = Visibility.Collapsed;
-        ToolOrderDropIndicator.Tag = null;
-    }
-
-    // ------------------------------------------------------------------ tool order: keyboard
-
-    private void ToolOrderRow_OnKeyDown(object sender, KeyEventArgs e)
-    {
-        if (ToolOrder is not { } order || sender is not FrameworkElement { DataContext: ToolOrderItem item }) return;
-        var key = ShortcutGesture.RealKey(e);
-        var modifiers = Keyboard.Modifiers;
-        if (modifiers == ModifierKeys.Alt && key is Key.Up or Key.Down)
-        {
-            order.MoveTo(item.Tool, item.Position - 1 + (key == Key.Up ? -1 : 1));
-            e.Handled = true;
-            Dispatcher.BeginInvoke(() => FocusToolRow(item.Tool));
-            return;
-        }
-
-        if (modifiers == ModifierKeys.None && key is Key.Up or Key.Down)
-        {
-            // Up and Down move between the rows.
-            var next = item.Position - 1 + (key == Key.Up ? -1 : 1);
-            if (next >= 0 && next < order.Items.Count) FocusToolRow(order.Items[next].Tool);
-            e.Handled = true;
-        }
-    }
-
-    internal void FocusToolRow(ToolId tool)
-    {
-        if (ToolOrder?.Find(tool) is not { } item) return;
-        if (ToolOrderList.ItemContainerGenerator.ContainerFromItem(item) is not DependencyObject container) return;
-        FindRow(container)?.Focus();
-    }
-
-    internal static Border? FindRow(DependencyObject root)
-    {
-        if (root is Border { Name: "ToolOrderRow" } border) return border;
-        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
-        {
-            if (FindRow(VisualTreeHelper.GetChild(root, index)) is { } found) return found;
+            if (Page(page).FindName(name) is not { } found) continue;
+            _navigation?.Open(page);
+            UpdateLayout();
+            return found;
         }
 
         return null;
     }
 
-    private static bool IsWithinButton(DependencyObject? element)
+    private static AiSettingsView CreateAiProvidersPage()
     {
-        for (var current = element; current is not null; current = current is Visual ? VisualTreeHelper.GetParent(current) : LogicalTreeHelper.GetParent(current))
+        var view = new AiSettingsView();
+        // Settings → AI providers (absent in tests that build Settings without AI).
+        view.SetBinding(DataContextProperty, new System.Windows.Data.Binding(nameof(SettingsViewModel.Ai)));
+        return view;
+    }
+
+    private void Attach(SettingsNavigationViewModel? navigation)
+    {
+        if (ReferenceEquals(navigation, _navigation)) return;
+        if (_navigation is not null)
         {
-            if (current is Button) return true;
-            if (current is Border { Name: "ToolOrderRow" }) return false;
+            _navigation.PropertyChanged -= OnNavigationChanged;
+            _navigation.RevealRequested -= OnRevealRequested;
         }
 
-        return false;
-    }
-
-    // ------------------------------------------------------------------ shortcut recorder
-
-    private void ShortcutRecorderButton_OnClick(object sender, RoutedEventArgs e)
-    {
-        if (Shortcuts is not { } shortcuts || sender is not FrameworkElement { DataContext: ShortcutSettingItem item }) return;
-        if (item.IsRecording) shortcuts.CancelRecording();
-        else shortcuts.BeginRecording(item);
-    }
-
-    private void ShortcutRecorderButton_OnPreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        if (Shortcuts is not { } shortcuts || sender is not FrameworkElement { DataContext: ShortcutSettingItem { IsRecording: true } item }) return;
-        // Every key goes to the recorder while it listens (Alt+F4, Tab and the like included).
-        e.Handled = true;
-        var gesture = ShortcutGesture.FromKeyEvent(e, Keyboard.Modifiers);
-        if (gesture.IsModifierKeyOnly) return;
-        if (gesture.Modifiers == ModifierKeys.None && gesture.Key == Key.Escape)
+        _navigation = navigation;
+        if (_navigation is not null)
         {
-            shortcuts.CancelRecording();
+            _navigation.PropertyChanged += OnNavigationChanged;
+            _navigation.RevealRequested += OnRevealRequested;
+        }
+
+        UpdateWidth();
+        ApplyLayout();
+        if (_navigation?.PendingReveal is { } pending) RevealLater(pending);
+    }
+
+    private void UpdateWidth()
+    {
+        if (_navigation is null || ActualWidth <= 0) return;
+        _navigation.IsWide = ActualWidth >= SettingsNavigationViewModel.WideLayoutMinimumWidth;
+    }
+
+    private void OnNavigationChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(SettingsNavigationViewModel.ShownPage)
+            or nameof(SettingsNavigationViewModel.IsCategoryListVisible)
+            or nameof(SettingsNavigationViewModel.IsSidebarLayout)
+            or nameof(SettingsNavigationViewModel.IsSearching))
+            ApplyLayout();
+    }
+
+    private void ApplyLayout()
+    {
+        if (_navigation is not { } navigation)
+        {
+            CategoryPane.Visibility = Visibility.Visible;
+            PagePane.Visibility = Visibility.Collapsed;
             return;
         }
 
-        if (gesture.Modifiers == ModifierKeys.None && gesture.Key == Key.Back)
-        {
-            shortcuts.Assign(item, null);
-            return;
-        }
+        var listVisible = navigation.IsCategoryListVisible;
+        var pageVisible = navigation.IsPageVisible;
+        var focusInList = CategoryPane.IsKeyboardFocusWithin;
+        var focusInPage = PagePane.IsKeyboardFocusWithin;
 
-        shortcuts.Assign(item, gesture);
+        CategoryColumn.Width = !listVisible
+            ? new GridLength(0)
+            : navigation.IsSidebarLayout
+                ? new GridLength(SettingsNavigationViewModel.SidebarWidth)
+                : new GridLength(1, GridUnitType.Star);
+        PageColumn.Width = pageVisible ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        CategoryPane.Visibility = listVisible ? Visibility.Visible : Visibility.Collapsed;
+        CategoryList.Visibility = navigation.IsSearching ? Visibility.Collapsed : Visibility.Visible;
+        SearchResultsList.Visibility = navigation.IsSearching ? Visibility.Visible : Visibility.Collapsed;
+        CategoryPane.BorderThickness = navigation.IsSidebarLayout ? new Thickness(0, 0, 1, 0) : new Thickness(0);
+        PagePane.Visibility = pageVisible ? Visibility.Visible : Visibility.Collapsed;
+
+        var shown = navigation.ShownPage;
+        if (shown is { } page) Page(page);
+        foreach (var (key, element) in _pages)
+            element.Visibility = key == shown ? Visibility.Visible : Visibility.Collapsed;
+
+        // Focus never falls out of Settings when its place disappears: a page opened from the home
+        // list gets the page header; Back returns to the category it came from.
+        if (focusInList && !listVisible && pageVisible && navigation.PendingReveal is null)
+        {
+            _returnFocusTo = shown;
+            FocusLater(() => ((UIElement)(navigation.IsBackVisible ? BackButton : PageTitleText)).Focus());
+        }
+        else if (focusInPage && !pageVisible && listVisible)
+        {
+            var target = _returnFocusTo ?? SettingsPage.General;
+            FocusLater(() => FocusCategory(target));
+        }
     }
 
-    private void ShortcutRecorderButton_OnLostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
+    private void FocusLater(Action action) =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, action);
+
+    internal bool FocusCategory(SettingsPage page)
     {
-        if (sender is FrameworkElement { DataContext: ShortcutSettingItem { IsRecording: true } }) Shortcuts?.CancelRecording();
+        if (_navigation is null) return false;
+        var item = _navigation.Categories[(int)page];
+        if (CategoryList.ItemContainerGenerator.ContainerFromItem(item) is not DependencyObject container) return false;
+        return FindButton(container)?.Focus() == true;
+    }
+
+    private static Button? FindButton(DependencyObject root)
+    {
+        if (root is Button button) return button;
+        for (var index = 0; index < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); index++)
+        {
+            if (FindButton(System.Windows.Media.VisualTreeHelper.GetChild(root, index)) is { } found) return found;
+        }
+
+        return null;
     }
 }

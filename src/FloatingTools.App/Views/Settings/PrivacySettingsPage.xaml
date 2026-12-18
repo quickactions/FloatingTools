@@ -1,0 +1,90 @@
+<UserControl x:Class="FloatingTools.App.Views.Settings.PrivacySettingsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sharedControls="clr-namespace:FloatingTools.App.SharedUi.Controls"
+             xmlns:vm="clr-namespace:FloatingTools.App.ViewModels">
+    <!-- Settings → Privacy & security: what each provider publishes about the text it is sent.
+         Whether a provider is used, and why not, is always visible; the full terms open on request.
+         Nothing here changes which provider is used (Gemini stays unused). -->
+    <sharedControls:SettingsPageShell ContentFlowDirection="{vm:SettingsText FlowDirection}"
+                                      IsHeaderVisible="False"
+                                      IsBackVisible="False"
+                                      BodyMargin="14,0,2,16">
+        <StackPanel>
+            <TextBlock Text="{Binding Ai.PrivacyNote}"
+                       Style="{StaticResource FloatingToolsSettingsStatusStyle}"
+                       Margin="0,2,0,4" />
+            <StackPanel x:Name="AiPrivacySection"
+                        DataContext="{Binding AiSpending}">
+                <StackPanel.Style>
+                    <Style TargetType="{x:Type StackPanel}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <TextBlock Text="{vm:SettingsText PrivacyTermsNote}"
+                           Style="{StaticResource FloatingToolsSettingsNoteStyle}"
+                           FontSize="11"
+                           Margin="0,2,0,4" />
+                <ItemsControl x:Name="AiProviderPrivacyList"
+                              ItemsSource="{Binding ProviderRows}"
+                              Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="0,8,0,0">
+                                <TextBlock Text="{Binding Provider}"
+                                           Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
+                                           FontSize="12.5"
+                                           FontWeight="SemiBold" />
+                                <!-- Used or not, and the reason: never collapsed. -->
+                                <TextBlock x:Name="ProviderPrivacyStatus"
+                                           Text="{Binding Status}"
+                                           Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
+                                           FontSize="12"
+                                           TextWrapping="Wrap" />
+                                <Expander Style="{StaticResource FloatingToolsSharedDisclosureStyle}"
+                                          Margin="0,2,0,0"
+                                          Header="{vm:SettingsText ProviderDetails}"
+                                          AutomationProperties.Name="{Binding DetailsName}">
+                                    <StackPanel>
+                                        <ItemsControl ItemsSource="{Binding Details}" Focusable="False">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Text="{Binding}"
+                                                               Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
+                                                               FontSize="11"
+                                                               Margin="0,0,0,3"
+                                                               TextWrapping="Wrap" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <TextBlock Text="{Binding CheckedText}"
+                                                   Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                                                   FontSize="11"
+                                                   TextWrapping="Wrap" />
+                                        <!-- The address reads left to right, at the start edge in both languages. -->
+                                        <TextBlock Text="{Binding Source}"
+                                                   Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                                                   FontSize="11"
+                                                   TextWrapping="Wrap"
+                                                   FlowDirection="LeftToRight"
+                                                   TextAlignment="{vm:SettingsText StartAlignment}"
+                                                   HorizontalAlignment="Left" />
+                                    </StackPanel>
+                                </Expander>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock x:Name="AiProviderPrivacyLimitsText"
+                           Text="{vm:SettingsText NoFallbackProvider}"
+                           Style="{StaticResource FloatingToolsSettingsNoteStyle}"
+                           FontSize="11"
+                           Margin="0,10,0,0" />
+            </StackPanel>
+        </StackPanel>
+    </sharedControls:SettingsPageShell>
+</UserControl>

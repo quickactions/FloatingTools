@@ -29,6 +29,7 @@
                 <ResourceDictionary Source="SharedUi/Styles/ScrollBars.xaml" />
                 <ResourceDictionary Source="SharedUi/Styles/SettingsPageShell.xaml" />
                 <ResourceDictionary Source="SharedUi/Styles/SettingsComboBoxes.xaml" />
+                <ResourceDictionary Source="SharedUi/Styles/Settings.xaml" />
                 <ResourceDictionary Source="SharedUi/Styles/TextBoxes.xaml" />
                 <ResourceDictionary Source="SharedUi/Styles/Inputs.xaml" />
                 <ResourceDictionary Source="SharedUi/Styles/NotesPaper.xaml" />

@@ -83,8 +83,21 @@ public partial class FloatingToolbarViewModel : ObservableObject
     public string ActiveToolName => GetToolName(ActiveTool);
 
     public string ActivePanelTitle => PanelState == PanelState.ApplicationSettings
-        ? "FloatingTools Settings"
+        ? SettingsPanelTitle
         : ActiveToolName;
+
+    private string _settingsPanelTitle = "FloatingTools Settings";
+
+    /// <summary>The panel's title while Settings shows, in the app's language (the app keeps it current).</summary>
+    public string SettingsPanelTitle
+    {
+        get => _settingsPanelTitle;
+        set
+        {
+            if (SetProperty(ref _settingsPanelTitle, value ?? "FloatingTools Settings"))
+                OnPropertyChanged(nameof(ActivePanelTitle));
+        }
+    }
 
     public void UpdateZoomContext(
         double effectivePercentage,

@@ -60,6 +60,9 @@ public sealed class AiProviderException(
     /// <summary>A server-suggested wait before trying again (Retry-After), when one was given.</summary>
     public TimeSpan? RetryAfter { get; init; }
 
+    /// <summary>For <see cref="AiErrorKind.SpendingLimit"/> and <see cref="AiErrorKind.AiDisabled"/> refusals: the spending rule's code (Spending.AiSpendingCodes), so a message can link to the setting that fixes it.</summary>
+    public string? SpendingCode { get; init; }
+
     /// <summary>Nothing was produced or billed by the provider for this failure (safe to retry automatically).</summary>
     public bool IsRejectedBeforeProcessing { get; init; }
 }
@@ -90,8 +93,8 @@ public static class AiErrorMessages
             AiErrorKind.StreamInterrupted => "The response ended before it was complete.",
             AiErrorKind.Incomplete => "The AI provider returned an incomplete response.",
             AiErrorKind.UnsupportedInput => "The selected model is not known to accept images. Choose an image-capable model or remove the image.",
-            AiErrorKind.SpendingLimit => "The AI spending limit was reached. Nothing was sent. Change the limits in Settings → Privacy & security.",
-            AiErrorKind.AiDisabled => "External AI is turned off. Turn it back on in Settings → Privacy & security.",
+            AiErrorKind.SpendingLimit => "The AI spending limit was reached. Nothing was sent. Change the limits in Settings → AI spending.",
+            AiErrorKind.AiDisabled => "External AI is turned off. Turn it back on in Settings → AI spending.",
             AiErrorKind.PrivacyBlocked => $"{name} is not used until you confirm its privacy terms in Settings → Privacy & security.",
             _ => "The AI request could not be completed."
         };

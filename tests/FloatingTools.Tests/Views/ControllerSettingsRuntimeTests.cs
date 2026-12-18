@@ -29,17 +29,18 @@ public sealed class ControllerSettingsRuntimeTests
             var (view, window, controller, host) = Create(flow);
             try
             {
-                var section = (StackPanel)view.FindName("ControllerSection");
+                var section = (StackPanel)view.FindPageElement("ControllerSection");
                 Assert.Equal(Visibility.Visible, section.Visibility);
-                var combo = (ComboBox)view.FindName("ControllerAccessComboBox");
-                Assert.Same(view.FindResource("CompactFormComboBoxStyle"), combo.Style);
-                Assert.InRange(combo.ActualWidth, Math.Min(300, section.ActualWidth) - 1, Math.Min(300, section.ActualWidth) + 1);
+                var combo = (ComboBox)view.FindPageElement("ControllerAccessComboBox");
+                // On/off is a row: its label, then a fixed-width select at the trailing edge.
+                Assert.Same(view.FindResource("FloatingToolsSettingsRowComboBoxStyle"), combo.Style);
+                Assert.InRange(combo.ActualWidth, 123, 125);
                 Assert.Equal(flow, combo.FlowDirection);
                 var bounds = combo.TransformToAncestor(section).TransformBounds(new Rect(combo.RenderSize));
-                Assert.InRange(bounds.Left, -1, 1); // the leading edge; the section mirrors in RTL
+                Assert.InRange(bounds.Right, section.ActualWidth - 1, section.ActualWidth + 1); // the section mirrors in RTL
                 Assert.Equal("Off", ((ControllerAccessChoice)combo.SelectedItem).DisplayName);
 
-                var status = (TextBlock)view.FindName("ControllerStatusText");
+                var status = (TextBlock)view.FindPageElement("ControllerStatusText");
                 Assert.StartsWith("Off.", status.Text);
                 var muted = (SolidColorBrush)view.FindResource("FloatingToolsBrushForegroundMuted");
                 Assert.Equal(muted.Color, ((SolidColorBrush)status.Foreground).Color);
@@ -48,11 +49,14 @@ public sealed class ControllerSettingsRuntimeTests
 
                 // Permissions: one row per category; a shared compact select where the owner can choose,
                 // theme text everywhere (never the default black).
-                var list = (ItemsControl)view.FindName("ControllerPermissionsList");
+                var list = (ItemsControl)view.FindPageElement("ControllerPermissionsList");
                 Assert.Equal(ControllerPermissions.Categories.Count, list.Items.Count);
                 var selects = Descendants(list).OfType<ComboBox>().Where(box => box.IsVisible).ToArray();
                 Assert.Equal(6, selects.Length); // content disclosure and destructive are not offered
-                Assert.All(selects, box => Assert.Same(view.FindResource("CompactFormComboBoxStyle"), box.Style.BasedOn));
+                Assert.All(selects, box => Assert.Same(view.FindResource("FloatingToolsSettingsRowComboBoxStyle"), box.Style.BasedOn));
+                // Each name keeps the row's width less the select (it was squeezed to one letter at 300).
+                Assert.All(Descendants(list).OfType<StackPanel>().Where(label => label.Name == "PermissionLabel"), label =>
+                    Assert.True(label.ActualWidth >= section.ActualWidth - 124 - 8 - 1, $"{label.ActualWidth} of {section.ActualWidth}"));
                 var primary = (SolidColorBrush)view.FindResource("FloatingToolsBrushForegroundPrimary");
                 Assert.All(Descendants(list).OfType<TextBlock>().Where(block => block.IsVisible && block.TemplatedParent is null && block.FontSize == 12),
                     block => Assert.Equal(primary.Color, ((SolidColorBrush)block.Foreground).Color));
@@ -73,18 +77,18 @@ public sealed class ControllerSettingsRuntimeTests
             var (view, window, controller, host) = Create(FlowDirection.LeftToRight);
             try
             {
-                var combo = (ComboBox)view.FindName("ControllerAccessComboBox");
+                var combo = (ComboBox)view.FindPageElement("ControllerAccessComboBox");
                 combo.SelectedIndex = 1;
                 Drain();
                 Wait(() => host.State == ControllerEndpointState.Listening);
 
                 Assert.True(controller.IsEnabled);
-                Assert.Equal("On. Waiting for AI Menu.", ((TextBlock)view.FindName("ControllerStatusText")).Text);
+                Assert.Equal("On. Waiting for AI Menu.", ((TextBlock)view.FindPageElement("ControllerStatusText")).Text);
 
                 combo.SelectedIndex = 0;
                 Drain();
                 Wait(() => host.State == ControllerEndpointState.Off);
-                Assert.StartsWith("Off.", ((TextBlock)view.FindName("ControllerStatusText")).Text);
+                Assert.StartsWith("Off.", ((TextBlock)view.FindPageElement("ControllerStatusText")).Text);
             }
             finally
             {
@@ -104,7 +108,7 @@ public sealed class ControllerSettingsRuntimeTests
             {
                 window.Show();
                 window.UpdateLayout();
-                Assert.Equal(Visibility.Collapsed, ((StackPanel)view.FindName("ControllerSection")).Visibility);
+                Assert.Equal(Visibility.Collapsed, ((StackPanel)view.FindPageElement("ControllerSection")).Visibility);
             }
             finally { window.Close(); }
         });
@@ -128,7 +132,7 @@ public sealed class ControllerSettingsRuntimeTests
         window.Show();
         // Application Settings has an English shell (as CompactSettingsFormRuntimeTests notes); the
         // section itself must still lay out correctly when it is right to left.
-        ((StackPanel)view.FindName("ControllerSection")).FlowDirection = flow;
+        ((StackPanel)view.FindPageElement("ControllerSection")).FlowDirection = flow;
         window.UpdateLayout();
         Drain();
         return (view, window, controller, host);

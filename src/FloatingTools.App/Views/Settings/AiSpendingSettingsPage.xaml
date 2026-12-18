@@ -1,0 +1,243 @@
+<UserControl x:Class="FloatingTools.App.Views.Settings.AiSpendingSettingsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sharedControls="clr-namespace:FloatingTools.App.SharedUi.Controls"
+             xmlns:textHistory="clr-namespace:FloatingTools.App.SharedUi.Text"
+             xmlns:vm="clr-namespace:FloatingTools.App.ViewModels">
+    <!-- Settings → AI spending: limits shared with AI Menu, the emergency stop, recovery and
+         activity (metadata only). Status, Stop and anything waiting for the owner come first and
+         are never collapsed; only the explanation and the activity list are. -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+
+        <Style x:Key="LimitBoxStyle"
+               TargetType="{x:Type TextBox}"
+               BasedOn="{StaticResource FloatingToolsSharedBorderedTextBoxStyle}">
+            <Setter Property="Width" Value="96" />
+            <Setter Property="FlowDirection" Value="LeftToRight" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+        </Style>
+    </UserControl.Resources>
+
+    <sharedControls:SettingsPageShell ContentFlowDirection="{vm:SettingsText FlowDirection}"
+                                      IsHeaderVisible="False"
+                                      IsBackVisible="False"
+                                      BodyMargin="14,0,2,16">
+        <StackPanel x:Name="AiSpendingSection"
+                    DataContext="{Binding AiSpending}">
+            <StackPanel.Style>
+                <Style TargetType="{x:Type StackPanel}">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </StackPanel.Style>
+
+            <TextBlock x:Name="AiSpendingStatusText"
+                       Text="{Binding StatusText}"
+                       Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
+                       FontSize="12"
+                       TextWrapping="Wrap"
+                       Margin="0,2,0,0"
+                       AutomationProperties.LiveSetting="Polite" />
+            <TextBlock x:Name="AiSpendingWarningText"
+                       Text="{Binding WarningText}"
+                       Style="{StaticResource FloatingToolsSettingsErrorStyle}"
+                       FontSize="12"
+                       AutomationProperties.LiveSetting="Assertive" />
+            <TextBlock x:Name="AiSpendingPriceListWarningText"
+                       Text="{Binding PriceListWarning}"
+                       Style="{StaticResource FloatingToolsSettingsErrorStyle}"
+                       FontSize="12"
+                       AutomationProperties.LiveSetting="Assertive" />
+            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                <Button x:Name="AiSpendingStopButton"
+                        Content="{vm:SettingsText StopAllAi}"
+                        Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                        Command="{Binding StopAllCommand}"
+                        Visibility="{Binding IsRunning, Converter={StaticResource BooleanToVisibilityConverter}}"
+                        AutomationProperties.Name="{vm:SettingsText StopAllAiName}" />
+                <Button x:Name="AiSpendingResumeButton"
+                        Content="{vm:SettingsText ResumeAi}"
+                        Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                        Command="{Binding ResumeCommand}"
+                        Visibility="{Binding CanResume, Converter={StaticResource BooleanToVisibilityConverter}}"
+                        AutomationProperties.Name="{vm:SettingsText ResumeAiName}" />
+                <Button x:Name="AiSpendingNewRecordButton"
+                        Content="{vm:SettingsText StartNewRecord}"
+                        Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                        Command="{Binding StartNewRecordCommand}"
+                        Visibility="{Binding HasDamagedLedger, Converter={StaticResource BooleanToVisibilityConverter}}"
+                        AutomationProperties.Name="{vm:SettingsText StartNewRecordName}" />
+            </StackPanel>
+            <TextBlock Text="{vm:SettingsText SpendingScope}"
+                       Style="{StaticResource FloatingToolsSettingsNoteStyle}"
+                       FontSize="11"
+                       Margin="0,2,0,0" />
+            <StackPanel Margin="0,6,0,0"
+                        Visibility="{Binding HasUnresolved, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <TextBlock x:Name="AiSpendingUnresolvedText"
+                           Text="{Binding UnresolvedText}"
+                           Foreground="{DynamicResource FloatingToolsBrushStatusError}"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Assertive" />
+                <Button x:Name="AiSpendingAcknowledgeButton"
+                        Content="{vm:SettingsText Acknowledge}"
+                        Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                        Command="{Binding AcknowledgeUnresolvedCommand}"
+                        HorizontalAlignment="Left"
+                        Margin="0,6,0,0"
+                        AutomationProperties.Name="{vm:SettingsText AcknowledgeName}" />
+            </StackPanel>
+
+            <!-- What Stop, Resume, Acknowledge, Clear or a new record did: right under those actions. -->
+            <StackPanel x:Name="AiSpendingActionFeedback">
+                <StackPanel.Style>
+                    <Style TargetType="{x:Type StackPanel}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsLimitsFeedback}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <TextBlock Text="{Binding ConfirmationMessage}"
+                           Style="{StaticResource FloatingToolsSettingsStatusStyle}"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
+                           AutomationProperties.LiveSetting="Polite" />
+                <TextBlock Text="{Binding ErrorMessage}"
+                           Style="{StaticResource FloatingToolsSettingsErrorStyle}"
+                           AutomationProperties.LiveSetting="Assertive" />
+            </StackPanel>
+
+            <TextBlock x:Name="AiSpendingLimitsHeading"
+                       Text="{vm:SettingsText Limits}"
+                       Style="{StaticResource FloatingToolsSettingsSectionHeadingStyle}" />
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" MinWidth="96" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <TextBlock Text="{vm:SettingsText DailyLimit}"
+                           Style="{StaticResource FloatingToolsSettingsLabelStyle}"
+                           VerticalAlignment="Center"
+                           Margin="0,0,10,0" />
+                <TextBox x:Name="AiSpendingDailyLimitBox"
+                         Grid.Column="1"
+                         Margin="0,2"
+                         Style="{StaticResource LimitBoxStyle}"
+                         textHistory:GroupedTextHistory.IsEnabled="True"
+                         Text="{Binding DailyLimitText, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="{vm:SettingsText DailyLimitName}" />
+                <TextBlock Grid.Row="1"
+                           Text="{vm:SettingsText MonthlyLimit}"
+                           Style="{StaticResource FloatingToolsSettingsLabelStyle}"
+                           VerticalAlignment="Center"
+                           Margin="0,0,10,0" />
+                <TextBox x:Name="AiSpendingMonthlyLimitBox"
+                         Grid.Row="1"
+                         Grid.Column="1"
+                         Margin="0,2"
+                         Style="{StaticResource LimitBoxStyle}"
+                         textHistory:GroupedTextHistory.IsEnabled="True"
+                         Text="{Binding MonthlyLimitText, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="{vm:SettingsText MonthlyLimitName}" />
+                <TextBlock Grid.Row="2"
+                           Text="{vm:SettingsText RequestLimit}"
+                           Style="{StaticResource FloatingToolsSettingsLabelStyle}"
+                           VerticalAlignment="Center"
+                           Margin="0,0,10,0" />
+                <TextBox x:Name="AiSpendingRequestLimitBox"
+                         Grid.Row="2"
+                         Grid.Column="1"
+                         Margin="0,2"
+                         Style="{StaticResource LimitBoxStyle}"
+                         textHistory:GroupedTextHistory.IsEnabled="True"
+                         Text="{Binding RequestLimitText, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="{vm:SettingsText RequestLimitName}" />
+            </Grid>
+            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                <Button x:Name="AiSpendingSaveButton"
+                        Content="{vm:SettingsText SaveLimits}"
+                        Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                        Command="{Binding SaveLimitsCommand}"
+                        AutomationProperties.Name="{vm:SettingsText SaveLimitsName}" />
+                <TextBlock x:Name="AiSpendingUnsavedText"
+                           Text="{vm:SettingsText LimitsNotSaved}"
+                           Style="{StaticResource FloatingToolsSettingsNoteStyle}"
+                           VerticalAlignment="Center"
+                           Margin="10,0,0,0"
+                           Visibility="{Binding HasUnsavedLimits, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            </StackPanel>
+            <!-- What Save limits did, under its button. -->
+            <StackPanel x:Name="AiSpendingLimitsFeedback"
+                        Visibility="{Binding IsLimitsFeedback, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <TextBlock Text="{Binding ConfirmationMessage}"
+                           Style="{StaticResource FloatingToolsSettingsStatusStyle}"
+                           Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
+                           AutomationProperties.LiveSetting="Polite" />
+                <TextBlock x:Name="AiSpendingLimitsErrorText"
+                           Text="{Binding ErrorMessage}"
+                           Style="{StaticResource FloatingToolsSettingsErrorStyle}"
+                           AutomationProperties.LiveSetting="Assertive" />
+            </StackPanel>
+
+            <Expander x:Name="AiSpendingAccuracyExpander"
+                      Style="{StaticResource FloatingToolsSharedDisclosureStyle}"
+                      Margin="0,10,0,0"
+                      Header="{vm:SettingsText HowAmountsAreEstimated}">
+                <TextBlock x:Name="AiSpendingAccuracyText"
+                           Text="{Binding AccuracyText}"
+                           Style="{StaticResource FloatingToolsSettingsNoteStyle}"
+                           FontSize="11" />
+            </Expander>
+
+            <Expander x:Name="AiSpendingActivityExpander"
+                      Style="{StaticResource FloatingToolsSharedDisclosureStyle}"
+                      Margin="0,0,0,0"
+                      Header="{vm:SettingsText RecentActivity}">
+                <StackPanel>
+                    <ItemsControl x:Name="AiSpendingActivityList"
+                                  ItemsSource="{Binding Activity}"
+                                  Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <TextBlock Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
+                                           FontSize="11"
+                                           TextWrapping="Wrap"
+                                           Margin="0,1,0,1">
+                                    <Run Text="{Binding When, Mode=OneWay}" />
+                                    <Run Text="·" />
+                                    <Run Text="{Binding App, Mode=OneWay}" />
+                                    <Run Text="·" />
+                                    <Run Text="{Binding Provider, Mode=OneWay}" />
+                                    <Run Text="{Binding Model, Mode=OneWay}" />
+                                    <Run Text="·" />
+                                    <Run Text="{Binding Outcome, Mode=OneWay}" />
+                                    <Run Text="·" />
+                                    <Run Text="{Binding Amount, Mode=OneWay}" />
+                                </TextBlock>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button x:Name="AiSpendingClearButton"
+                            Content="{vm:SettingsText ClearActivity}"
+                            HorizontalAlignment="Left"
+                            Margin="0,4,0,0"
+                            Style="{StaticResource FloatingToolsSharedCompactActionButtonStyle}"
+                            Command="{Binding ClearActivityCommand}"
+                            Visibility="{Binding HasActivity, Converter={StaticResource BooleanToVisibilityConverter}}"
+                            AutomationProperties.Name="{vm:SettingsText ClearActivityName}" />
+                </StackPanel>
+            </Expander>
+        </StackPanel>
+    </sharedControls:SettingsPageShell>
+</UserControl>

@@ -577,14 +577,14 @@ public sealed class WindowCoordinator : FloatingTools.App.Services.Operations.IW
     private void RegisterGlobalHotkeys(IntPtr handle)
     {
         var registry = Shortcuts ?? new ShortcutRegistry();
-        var unavailable = new List<string>();
+        var unavailable = new List<(string Id, string Gesture)>();
         foreach (var (id, shortcutId, callback) in GlobalHotkeys)
         {
             var gestures = registry.GesturesFor(shortcutId);
             if (gestures.Count == 0) continue; // turned off by the user
             var gesture = gestures[0];
             if (!_globalHotkeyService.TryRegister(handle, id, gesture.Modifiers, gesture.Key, callback))
-                unavailable.Add($"{ShortcutCatalog.Find(shortcutId)?.NameEn} ({gesture})");
+                unavailable.Add((shortcutId, gesture.ToString()!));
         }
 
         UpdateGlobalShortcutsStatus(unavailable);
@@ -620,17 +620,16 @@ public sealed class WindowCoordinator : FloatingTools.App.Services.Operations.IW
         _themeService.StartLiveWatcher(handle);
     }
 
-    private void UpdateGlobalShortcutsStatus(IReadOnlyList<string> unavailable)
+    private void UpdateGlobalShortcutsStatus(IReadOnlyList<(string Id, string Gesture)> unavailable)
     {
+        // Settings words it in the app's language (and again when the language changes).
+        _translationToolViewModel.Settings.ShowUnavailableGlobalShortcuts(unavailable);
         if (unavailable.Count == 0)
         {
-            _translationToolViewModel.Settings.GlobalShortcutsStatusMessage = null;
             return;
         }
 
-        var message =
-            $"{string.Join(" and ", unavailable)} unavailable — already in use by another app.";
-        _translationToolViewModel.Settings.GlobalShortcutsStatusMessage = message;
+        var message = SettingsStrings.English.GlobalShortcutsUnavailable(unavailable);
         Trace.TraceWarning($"FloatingTools global hotkey registration failed: {message}");
     }
 
@@ -873,7 +872,15 @@ public sealed class WindowCoordinator : FloatingTools.App.Services.Operations.IW
         ShowPanel();
     }
 
-    private async void OnSettingsRequested(object? sender, EventArgs e)
+    private async void OnSettingsRequested(object? sender, EventArgs e) => await OpenSettingsAsync(null);
+
+    /// <summary>
+    /// A message's link: opens Settings at the setting that fixes it (Notes is saved and left
+    /// first, as for the toolbar's Settings button). It only shows the place; nothing is changed.
+    /// </summary>
+    public async void OpenSettings(SettingsLocation location) => await OpenSettingsAsync(location);
+
+    private async Task OpenSettingsAsync(SettingsLocation? location)
     {
         if (_isClosing)
         {
@@ -887,6 +894,8 @@ public sealed class WindowCoordinator : FloatingTools.App.Services.Operations.IW
         }
 
         _viewModel.OpenApplicationSettingsCommand.Execute(null);
+        // Before the panel shows, so Settings opens straight at the place (a direct link always wins).
+        if (location is not null) _translationToolViewModel.Settings.Navigation.Reveal(location);
         ShowPanel();
     }
 

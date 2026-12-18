@@ -31,12 +31,12 @@ public sealed class SettingsChromeContractTests
             (string?)element.Attribute(X + "Name") == "ProviderConnectionStatusText");
         // Each provider row has its own Test button; the verdict follows it, inside the row.
         var testButton = ordered.Last(element =>
-            (string?)element.Attribute("Content") == "Test"
+            (string?)element.Attribute("Content") == "{vm:SettingsText TestKey}"
             && ordered.IndexOf(element) < ordered.IndexOf(status));
         var providerLabel = ordered.Single(element =>
-            (string?)element.Attribute("Text") == "Default provider");
+            (string?)element.Attribute("Text") == "{vm:SettingsText DefaultProvider}");
         var modelLabel = ordered.Single(element =>
-            (string?)element.Attribute("Text") == "Default model");
+            (string?)element.Attribute("Text") == "{vm:SettingsText DefaultModel}");
 
         var statusIndex = ordered.IndexOf(status);
         Assert.True(
@@ -55,10 +55,11 @@ public sealed class SettingsChromeContractTests
         var status = document.Descendants().Single(element =>
             (string?)element.Attribute(X + "Name") == "ProviderConnectionStatusText");
         var markup = status.ToString();
-        var baseStyle = document.Descendants(Presentation + "Style").Single(element =>
-            (string?)element.Attribute(X + "Key") == "AiSettingsNoteStyle").ToString();
+        var shared = XDocument.Load(FindSourcePath("SharedUi", "Styles", "Settings.xaml"));
+        var baseStyle = shared.Descendants(Presentation + "Style").Single(element =>
+            (string?)element.Attribute(X + "Key") == "FloatingToolsSettingsNoteStyle").ToString();
 
-        Assert.Contains("AiSettingsStatusStyle", markup);
+        Assert.Contains("FloatingToolsSettingsStatusStyle", markup);
         Assert.Contains("FloatingToolsBrushForegroundMuted", baseStyle);
         Assert.Contains("TextWrapping\" Value=\"Wrap", baseStyle);
         Assert.Contains("FloatingToolsBrushStatusSuccess", markup);

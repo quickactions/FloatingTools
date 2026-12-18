@@ -13,7 +13,61 @@ namespace FloatingTools.App.ViewModels;
 public sealed record AiSpendingActivityRow(string When, string App, string Provider, string Model, string Outcome, string Amount);
 
 /// <summary>One provider's published data handling, as shown in Settings.</summary>
-public sealed record AiProviderPrivacyRow(string Provider, string Status, IReadOnlyList<string> Details, string Source, string CheckedOn);
+public sealed partial class AiProviderPrivacyRow : ObservableObject
+{
+    private readonly AiProviderPrivacyInfo? _info;
+
+    public AiProviderPrivacyRow(string provider, string status, IReadOnlyList<string> details, string source, string checkedOn)
+    {
+        Provider = provider;
+        _status = status;
+        _details = details;
+        Source = source;
+        CheckedOn = checkedOn;
+        _checkedText = SettingsStrings.English.CheckedOn(checkedOn);
+        _detailsName = SettingsStrings.English.ProviderTermsName(provider);
+    }
+
+    internal AiProviderPrivacyRow(AiProviderPrivacyInfo info, string provider)
+        : this(provider, info.Status,
+            [info.Training, info.Retention, info.AbuseMonitoring, info.Caching, info.AccountConfiguration, info.Eligibility, info.WhatFloatingToolsSets],
+            info.Source, info.CheckedOn)
+    {
+        _info = info;
+        Id = info.Provider;
+    }
+
+    public string Provider { get; }
+
+    /// <summary>Which provider (Settings search and links find its row by it).</summary>
+    public AiProviderId? Id { get; init; }
+
+    /// <summary>Used or not, and why not.</summary>
+    [ObservableProperty]
+    private string _status;
+
+    [ObservableProperty]
+    private IReadOnlyList<string> _details;
+
+    public string Source { get; }
+
+    public string CheckedOn { get; }
+
+    [ObservableProperty]
+    private string _checkedText;
+
+    [ObservableProperty]
+    private string _detailsName;
+
+    internal void UseText(SettingsStrings text)
+    {
+        CheckedText = text.CheckedOn(CheckedOn);
+        DetailsName = text.ProviderTermsName(Provider);
+        if (_info is null) return;
+        Status = text.ProviderPrivacyStatus(_info);
+        Details = text.ProviderPrivacyDetails(_info);
+    }
+}
 
 /// <summary>
 /// Settings → AI spending &amp; privacy: the spending limits FloatingTools and AI Menu share, what has been
@@ -21,7 +75,7 @@ public sealed record AiProviderPrivacyRow(string Provider, string Status, IReadO
 /// handling and the Gemini paid-project confirmation. Only the owner changes these, here or in AI
 /// Menu's Settings; no assistant, model or request can.
 /// </summary>
-public sealed partial class AiSpendingSettingsViewModel : ObservableObject
+public sealed partial class AiSpendingSettingsViewModel : ObservableObject, ISettingsText
 {
     public const int RecentRows = 20;
 
@@ -31,6 +85,10 @@ public sealed partial class AiSpendingSettingsViewModel : ObservableObject
     private readonly IAppSettingsStore _store;
     private readonly TimeProvider _time;
     private AiSpendingStatus _status;
+    private SettingsStrings _text = SettingsStrings.English;
+    private Func<SettingsStrings, string?>? _confirmation;
+    private Func<SettingsStrings, string?>? _error;
+    private AiSpendingWarning? _warning;
 
     [ObservableProperty]
     private string _dailyLimitText = "";
@@ -50,6 +108,12 @@ public sealed partial class AiSpendingSettingsViewModel : ObservableObject
     [ObservableProperty]
     private string? _warningText;
 
+    /// <summary>The last message came from Save limits, so it is shown under that button rather than at the top.</summary>
+    [ObservableProperty]
+    private bool _isLimitsFeedback;
+
+    private (string Daily, string Monthly, string Request) _shownLimits = ("", "", "");
+
     public AiSpendingSettingsViewModel(AiSpendingLedger ledger, IAiClient client, AppSettings settings, IAppSettingsStore store, TimeProvider? time = null)
     {
         _ledger = ledger ?? throw new ArgumentNullException(nameof(ledger));
@@ -59,10 +123,27 @@ public sealed partial class AiSpendingSettingsViewModel : ObservableObject
         _time = time ?? TimeProvider.System;
         _status = _ledger.ReadStatus(RecentRows);
         ShowLimits(_status.Policy);
-        ProviderRows = [.. AiProviderPrivacy.Info.Select(info => new AiProviderPrivacyRow(
-            ProviderName(info.Provider), info.Status,
-            [info.Training, info.Retention, info.AbuseMonitoring, info.Caching, info.AccountConfiguration, info.Eligibility, info.WhatFloatingToolsSets],
-            info.Source, info.CheckedOn))];
+        ProviderRows = [.. AiProviderPrivacy.Info.Select(info => new AiProviderPrivacyRow(info, ProviderName(info.Provider)))];
+    }
+
+    /// <summary>Shows everything here in a language; the limits being typed are kept as they are.</summary>
+    public void UseText(SettingsStrings text)
+    {
+        _text = text ?? SettingsStrings.English;
+        foreach (var row in ProviderRows) row.UseText(_text);
+        ConfirmationMessage = _confirmation?.Invoke(_text);
+        ErrorMessage = _error?.Invoke(_text);
+        WarningText = _warning is null ? null : WarningFor(_warning);
+        Refresh();
+    }
+
+    // Messages are kept as words to say, so a language change says them again in the new language.
+    private void Say(Func<SettingsStrings, string?>? confirmation, Func<SettingsStrings, string?>? error)
+    {
+        _confirmation = confirmation;
+        _error = error;
+        ConfirmationMessage = confirmation?.Invoke(_text);
+        ErrorMessage = error?.Invoke(_text);
     }
 
     public IReadOnlyList<AiProviderPrivacyRow> ProviderRows { get; }
@@ -84,9 +165,7 @@ public sealed partial class AiSpendingSettingsViewModel : ObservableObject
     /// <summary>Requests whose cost could not be worked out or recorded reliably, awaiting the owner's acknowledgement.</summary>
     public bool HasUnresolved => _status.Unresolved > 0 && _status.LedgerProblem is null;
 
-    public string UnresolvedText => _status.Unresolved == 1
-        ? "1 AI request has no reliable cost (the provider gave no token counts, the prompt was longer than any listed price, or its result could not be saved, for example because the app closed while it ran). It is counted at a cautious amount; your provider's bill may differ. No new AI request is sent until you acknowledge this."
-        : $"{_status.Unresolved} AI requests have no reliable cost (the provider gave no token counts, the prompt was longer than any listed price, or their result could not be saved, for example because the app closed while they ran). They are counted at cautious amounts; your provider's bill may differ. No new AI request is sent until you acknowledge this.";
+    public string UnresolvedText => _text.SpendingUnresolved(_status.Unresolved);
 
     public bool HasActivity => Activity.Count > 0;
 
@@ -94,19 +173,15 @@ public sealed partial class AiSpendingSettingsViewModel : ObservableObject
     {
         get
         {
-            if (_status.PolicyProblem is not null)
-                return "The spending rules could not be read, so no AI request is sent. Save the limits below to fix them (they are saved with AI stopped), then choose Resume.";
-            if (_status.LedgerProblem == "busy") return "The AI spending record is busy. It is shown again in a moment.";
-            if (_status.LedgerProblem is not null)
-                return "The AI spending record is missing or could not be read, so no AI request is sent, not even model lists or connection tests. Start a new record below (a damaged file is kept). AI then stays stopped until you choose Resume.";
-            if (_status.Inconsistency is not null)
-                return "The spending rules are older than the spending record (for example restored from a copy), so no AI request is sent. Save the limits below (they are saved with AI stopped), then choose Resume.";
+            if (_status.PolicyProblem is not null) return _text.PolicyUnreadable;
+            if (_status.LedgerProblem == "busy") return _text.LedgerBusy;
+            if (_status.LedgerProblem is not null) return _text.LedgerUnreadable;
+            if (_status.Inconsistency is not null) return _text.RecordsInconsistent;
             var policy = _status.Policy;
             var text = IsStopped
-                ? "External AI is stopped in FloatingTools and AI Menu. Nothing is sent until you resume it."
-                : $"Today {Usd(_status.TodayUsd)} of {Usd(policy.DailyLimitUsd)}. This month {Usd(_status.MonthUsd)} of {Usd(policy.MonthlyLimitUsd)}. " +
-                  $"{_status.RequestsLastHour} request{(_status.RequestsLastHour == 1 ? "" : "s")} in the last hour.";
-            if (_status.ActiveRequests > 0) text += $" {_status.ActiveRequests} running now.";
+                ? _text.AiStoppedStatus
+                : _text.SpendingStatus(Usd(_status.TodayUsd), Usd(policy.DailyLimitUsd), Usd(_status.MonthUsd), Usd(policy.MonthlyLimitUsd), _status.RequestsLastHour);
+            if (_status.ActiveRequests > 0) text += _text.RunningNow(_status.ActiveRequests);
             return text;
         }
     }
@@ -116,17 +191,32 @@ public sealed partial class AiSpendingSettingsViewModel : ObservableObject
     {
         get
         {
-            var text = "Amounts are FloatingTools' and AI Menu's estimates from token counts and published prices, not your provider's bill. " +
-                       "A request whose result is unknown counts at its full reserved amount.";
-            if (_status.UnknownThisMonth > 0) text += $" This month: {_status.UnknownThisMonth} with an unknown result.";
-            if (_status.UnpricedThisMonth > 0) text += $" {_status.UnpricedThisMonth} could not be priced (a longer prompt than any listed price, or recorded by an older version) and count at their full reserved amount; your provider's bill may be higher.";
-            text += " A model without a listed price is not used, because its cost cannot be limited.";
-            if (AiPriceTable.IsStale(_time.GetUtcNow()))
-                text += $" The price list is from {AiPriceTable.RetrievedOn:yyyy-MM-dd}, more than {AiPriceTable.StaleAfterDays} days ago, so no external AI request is sent until the app is updated.";
+            var text = _text.AccuracyIntro;
+            if (_status.UnknownThisMonth > 0) text += _text.UnknownThisMonth(_status.UnknownThisMonth);
+            if (_status.UnpricedThisMonth > 0) text += _text.UnpricedThisMonth(_status.UnpricedThisMonth);
+            text += _text.UnlistedModels;
+            if (PriceListWarning is { } stale) text += " " + stale;
 
             return text;
         }
     }
+
+    /// <summary>
+    /// The price list is too old, so no external AI request is sent: always shown, never only
+    /// inside the collapsed explanation of the amounts.
+    /// </summary>
+    public string? PriceListWarning => AiPriceTable.IsStale(_time.GetUtcNow())
+        ? _text.PriceListStale(AiPriceTable.RetrievedOn.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), AiPriceTable.StaleAfterDays)
+        : null;
+
+    /// <summary>A limit box differs from the saved limit. Save stays available: an unreadable policy is fixed by saving the limits shown.</summary>
+    public bool HasUnsavedLimits => (DailyLimitText.Trim(), MonthlyLimitText.Trim(), RequestLimitText.Trim()) != _shownLimits;
+
+    partial void OnDailyLimitTextChanged(string value) => OnPropertyChanged(nameof(HasUnsavedLimits));
+
+    partial void OnMonthlyLimitTextChanged(string value) => OnPropertyChanged(nameof(HasUnsavedLimits));
+
+    partial void OnRequestLimitTextChanged(string value) => OnPropertyChanged(nameof(HasUnsavedLimits));
 
     /// <summary>Reads the shared record again (after a change here, in AI Menu or by a request).</summary>
     public void Refresh()
@@ -138,12 +228,13 @@ public sealed partial class AiSpendingSettingsViewModel : ObservableObject
             entry.App == AiSpendingApps.AiMenu ? "AI Menu" : "FloatingTools",
             entry.Provider,
             entry.Model,
-            Outcome(entry.State),
+            _text.Outcome(entry.State),
             entry.State == AiSpendingStates.Released ? "—" : Usd(entry.ChargedUsd)))];
         OnPropertyChanged(nameof(Activity));
         OnPropertyChanged(nameof(HasActivity));
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(AccuracyText));
+        OnPropertyChanged(nameof(PriceListWarning));
         OnPropertyChanged(nameof(IsStopped));
         OnPropertyChanged(nameof(IsRunning));
         OnPropertyChanged(nameof(CanResume));
@@ -156,17 +247,21 @@ public sealed partial class AiSpendingSettingsViewModel : ObservableObject
     public void ShowWarning(AiSpendingWarning warning)
     {
         ArgumentNullException.ThrowIfNull(warning);
-        var period = warning.Period == "day" ? "today's" : "this month's";
-        WarningText = $"{warning.Percent}% of {period} AI spending limit is used ({Usd(warning.ChargedUsd)} of {Usd(warning.LimitUsd)}).";
+        _warning = warning;
+        WarningText = WarningFor(warning);
         Refresh();
     }
+
+    private string WarningFor(AiSpendingWarning warning) =>
+        _text.SpendingWarning(warning.Period == "day", warning.Percent, Usd(warning.ChargedUsd), Usd(warning.LimitUsd));
 
     [RelayCommand]
     private void SaveLimits()
     {
+        IsLimitsFeedback = true;
         if (!TryParse(DailyLimitText, out var daily) || !TryParse(MonthlyLimitText, out var monthly) || !TryParse(RequestLimitText, out var request))
         {
-            ErrorMessage = "Enter each limit as an amount in US dollars, for example 1.50.";
+            Say(null, text => text.EnterLimits);
             return;
         }
 
@@ -175,15 +270,15 @@ public sealed partial class AiSpendingSettingsViewModel : ObservableObject
         var policy = AiSpendingPolicy.Default with { DailyLimitUsd = daily, MonthlyLimitUsd = monthly, MaxRequestUsd = request };
         if (policy.Problem() is { } problem)
         {
-            ErrorMessage = Plain(problem);
+            Say(null, text => text.LimitsNotUsable(problem, AiSpendingPolicy.MaxDailyLimitUsd, AiSpendingPolicy.MaxMonthlyLimitUsd, AiSpendingPolicy.MaxRequestLimitUsd));
             return;
         }
 
         var before = _ledger.ReadStatus(0);
         var wasUnreadable = before.PolicyProblem is not null || before.Inconsistency is not null;
         Run(() => _ledger.SaveLimits(daily, monthly, request), wasUnreadable
-            ? "Limits saved. External AI stays stopped until you choose Resume."
-            : "Limits saved. They apply to FloatingTools and AI Menu.");
+            ? text => text.LimitsSavedStopped
+            : text => text.LimitsSaved, limits: true);
         ShowLimits(_ledger.ReadStatus(0).Policy);
     }
 
@@ -192,20 +287,19 @@ public sealed partial class AiSpendingSettingsViewModel : ObservableObject
     private void StopAll()
     {
         _client.StopAll();
-        Run(_ledger.Stop, "External AI is stopped in FloatingTools and AI Menu.");
+        Run(_ledger.Stop, text => text.AiStopped);
     }
 
     [RelayCommand]
-    private void Resume() => Run(_ledger.Resume, "External AI is on again, within your limits.");
+    private void Resume() => Run(_ledger.Resume, text => text.AiResumed);
 
     /// <summary>The owner's acknowledgement of unresolved costs: they keep counting; new requests may be sent again.</summary>
     [RelayCommand]
-    private void AcknowledgeUnresolved() => Run(_ledger.AcknowledgeUnresolved,
-        "Acknowledged. Those requests still count at their cautious amounts; new AI requests may be sent again.");
+    private void AcknowledgeUnresolved() => Run(_ledger.AcknowledgeUnresolved, text => text.Acknowledged);
 
     /// <summary>Removes request details; the amounts already counted stay, so no limit is reset.</summary>
     [RelayCommand]
-    private void ClearActivity() => Run(_ledger.ClearHistory, "Activity cleared. Amounts already counted still apply to the limits.");
+    private void ClearActivity() => Run(_ledger.ClearHistory, text => text.ActivityCleared);
 
     [RelayCommand]
     private void StartNewRecord()
@@ -213,28 +307,31 @@ public sealed partial class AiSpendingSettingsViewModel : ObservableObject
         string? kept = null;
         Run(() => kept = _ledger.StartNewLedgerAfterDamage(), null);
         if (ErrorMessage is null)
-            ConfirmationMessage = kept switch
+        {
+            var file = kept is { Length: > 0 } ? Path.GetFileName(kept) : kept;
+            Say(file switch
             {
-                null => "The record was readable, so nothing changed.",
-                "" => "A new record was started. The previous one was missing, so the amounts it held can't be counted: today's and this month's totals start again from zero. External AI stays stopped until you choose Resume.",
-                _ => "A new record was started. The damaged file was kept beside it (" + Path.GetFileName(kept) + "), but the amounts it held can't be counted: today's and this month's totals start again from zero. External AI stays stopped until you choose Resume.",
-            };
+                null => text => text.RecordWasReadable,
+                "" => text => text.NewRecordMissing,
+                _ => text => text.NewRecordKept(file),
+            }, null);
+        }
     }
 
-    private void Run(Action action, string? done)
+    /// <summary>Runs an owner action; its outcome is shown under Save limits (limits) or under the state actions.</summary>
+    private void Run(Action action, Func<SettingsStrings, string?>? done, bool limits = false)
     {
+        IsLimitsFeedback = limits;
         try
         {
             action();
-            ErrorMessage = null;
-            ConfirmationMessage = done;
+            Say(done, null);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
         {
-            ErrorMessage = exception is InvalidOperationException
-                ? "Recover the spending record first: save valid limits, or start a new record."
-                : "The AI spending files could not be changed. Nothing changed. Try again.";
-            ConfirmationMessage = null;
+            Say(null, exception is InvalidOperationException
+                ? text => text.RecoverFirst
+                : text => text.SpendingFilesUnchanged);
         }
 
         Refresh();
@@ -245,6 +342,8 @@ public sealed partial class AiSpendingSettingsViewModel : ObservableObject
         DailyLimitText = Amount(policy.DailyLimitUsd);
         MonthlyLimitText = Amount(policy.MonthlyLimitUsd);
         RequestLimitText = Amount(policy.MaxRequestUsd);
+        _shownLimits = (DailyLimitText, MonthlyLimitText, RequestLimitText);
+        OnPropertyChanged(nameof(HasUnsavedLimits));
     }
 
     private static bool TryParse(string? text, out decimal amount)
@@ -254,21 +353,9 @@ public sealed partial class AiSpendingSettingsViewModel : ObservableObject
                || decimal.TryParse(trimmed, NumberStyles.Number, CultureInfo.CurrentCulture, out amount);
     }
 
-    private static string Plain(string problem) =>
-        $"Those limits can't be used: {problem}. A day's limit can be up to ${AiSpendingPolicy.MaxDailyLimitUsd:0}, a month's up to ${AiSpendingPolicy.MaxMonthlyLimitUsd:0} and one request's up to ${AiSpendingPolicy.MaxRequestLimitUsd:0}. A limit of 0 blocks every request.";
-
     private static string Amount(decimal value) => value.ToString("0.00", CultureInfo.InvariantCulture);
 
     private static string Usd(decimal value) => "$" + value.ToString(value is > 0 and < 0.01m ? "0.0000" : "0.00", CultureInfo.InvariantCulture);
-
-    private static string Outcome(string state) => state switch
-    {
-        AiSpendingStates.Settled => "done",
-        AiSpendingStates.Released => "not charged",
-        AiSpendingStates.Unknown => "result unknown",
-        AiSpendingStates.Reserved => "running",
-        _ => state
-    };
 
     private static string ProviderName(AiProviderId provider) => provider switch
     {

@@ -21,7 +21,11 @@ public abstract record NoteAiOutcome
     public sealed record Answer(string Text, bool IsLong) : NoteAiOutcome;
 
     /// <summary>A clarification question, a "nothing to change" note, or a failure (<paramref name="IsError"/>).</summary>
-    public sealed record Notice(string Text, bool IsError, NoteAiFailureKind? Failure = null) : NoteAiOutcome;
+    public sealed record Notice(string Text, bool IsError, NoteAiFailureKind? Failure = null) : NoteAiOutcome
+    {
+        /// <summary>Why the request failed (the provider's exception), so Notes can offer the setting that fixes it.</summary>
+        public Exception? Cause { get; init; }
+    }
 }
 
 /// <summary>
@@ -68,6 +72,13 @@ public sealed class NoteAiAssistant
     public NoteAiStrings Strings => NoteAiStrings.For(Language);
 
     public bool CanOpenInQuickChat => _openInQuickChat is not null;
+
+    /// <summary>The way from a failure to the setting that fixes it (the app provides it; absent in tests).</summary>
+    public INoteAiSettingsRoute? SettingsRoute { get; set; }
+
+    /// <summary>The Settings button's description for a notice, or null when Settings can't fix it.</summary>
+    public string? SettingsFor(NoteAiOutcome.Notice notice) =>
+        notice is { IsError: true, Cause: { } cause } && SettingsRoute is { } route ? route.Describe(cause, Strings.IsRightToLeft) : null;
 
     /// <summary>The selection as a provider (and Quick Chat) reads it: prose, formulas as <c>$latex$</c>.</summary>
     public static string PortableText(IEnumerable<InlineMathSpan> spans)
@@ -155,7 +166,7 @@ public sealed class NoteAiAssistant
             // Without AI, the Formula action still offers what the built-in shortcuts understand.
             if (action == NoteAiAction.Formula && IsUnavailable(exception.Kind) && LocalFormula(text) is { } local)
                 return new NoteAiOutcome.Formulas([local], Local: true);
-            return new NoteAiOutcome.Notice(strings.Failure(exception.Kind), IsError: true, exception.Kind);
+            return new NoteAiOutcome.Notice(strings.Failure(exception), IsError: true, exception.Kind) { Cause = exception };
         }
         catch (Exception)
         {
@@ -221,7 +232,8 @@ public sealed class NoteAiAssistant
     }
 
     private static bool IsUnavailable(NoteAiFailureKind kind) => kind is NoteAiFailureKind.NotConfigured
-        or NoteAiFailureKind.Offline or NoteAiFailureKind.Timeout or NoteAiFailureKind.ProviderUnavailable;
+        or NoteAiFailureKind.Offline or NoteAiFailureKind.Timeout or NoteAiFailureKind.ProviderUnavailable
+        or NoteAiFailureKind.Blocked or NoteAiFailureKind.ModelUnavailable or NoteAiFailureKind.Rejected;
 
     // ------------------------------------------------------------------ replacement text
 

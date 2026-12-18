@@ -266,6 +266,8 @@ public sealed partial class NoteFormattingToolbar
         Label(AiCopyButton, strings.Copy, null);
         Label(AiQuickChatButton, strings.QuickChat, strings.QuickChatToolTip);
         Label(AiRetryButton, strings.Retry, null);
+        AiSettingsButton.Content = strings.Settings;
+        if (_aiOutcome is NoteAiOutcome.Notice shown) DescribeAiSettings(shown);
         AutomationProperties.SetName(AiResultPanel, strings.ResultName);
         if (AiInstruction.Text.Length == 0) AiInstruction.FlowDirection = direction;
 
@@ -624,6 +626,7 @@ public sealed partial class NoteFormattingToolbar
         AiCopyButton.Visibility = Shown(answer is not null);
         AiQuickChatButton.Visibility = Shown(answer is not null && Assistant is { CanOpenInQuickChat: true });
         AiRetryButton.Visibility = Shown(notice is { IsError: true, Failure: not null });
+        DescribeAiSettings(notice);
         AiCloseButton.Content = edit ? strings.Cancel : strings.Close;
         AutomationProperties.SetName(AiCloseButton, edit ? strings.Cancel : strings.Close);
 
@@ -820,6 +823,31 @@ public sealed partial class NoteFormattingToolbar
     }
 
     private void AiRetryButton_OnClick(object sender, RoutedEventArgs e) => RetryAi();
+
+    // Shown only for a failure Settings can fix; its tooltip and name say where it goes.
+    private void DescribeAiSettings(NoteAiOutcome.Notice? notice)
+    {
+        var place = notice is null ? null : Assistant?.SettingsFor(notice);
+        AiSettingsButton.Visibility = Shown(place is not null);
+        AiSettingsButton.ToolTip = place;
+        AutomationProperties.SetName(AiSettingsButton, place ?? Strings.Settings);
+    }
+
+    private void AiSettingsButton_OnClick(object sender, RoutedEventArgs e) => OpenAiSettings();
+
+    /// <summary>
+    /// Opens Settings at the setting behind the failure shown (the same route as every Settings
+    /// link: Notes is saved and left first). The AI strip closes; the note, its selection and
+    /// its text stay as they are. Nothing in Settings is pressed or changed.
+    /// </summary>
+    internal bool OpenAiSettings()
+    {
+        if (_aiOutcome is not NoteAiOutcome.Notice { IsError: true, Cause: { } cause }
+            || Assistant?.SettingsRoute is not { } route
+            || Assistant.SettingsFor((NoteAiOutcome.Notice)_aiOutcome) is null) return false;
+        ExitAi(refocus: false);
+        return route.Open(cause);
+    }
 
     internal bool RetryAi()
     {

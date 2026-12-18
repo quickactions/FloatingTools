@@ -27,6 +27,13 @@ public sealed class AppSettings
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, string>? Shortcuts { get; set; }
 
+    /// <summary>
+    /// The owner hid the Settings sidebar in wide panels (null: never chosen, shown). Only the
+    /// sidebar button changes it; resizing the panel never does.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SettingsSidebarHidden { get; set; }
+
     public PanelSizePreset ActiveToolPanelSize { get; set; } = PanelSizePreset.Standard;
 
     public double? StandardPanelZoomPercentage { get; set; }

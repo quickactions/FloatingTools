@@ -344,6 +344,31 @@ public sealed partial class ControllerDispatcherTests
     }
 
     [Fact]
+    public async Task ADeny_DuringTheOwnersInstruction_IsCounted_ForTheControllerToolsLink()
+    {
+        var world = WorkspaceWorld();
+        world.Permissions.Set(ControllerPermissionCategory.SettingsChange, ControllerPermissionPolicy.Deny);
+
+        // Outside the owner's instruction: refused, and nothing is counted.
+        await world.Run(ControllerOperations.AppearanceSet, new AppearanceArguments(ControllerAppearance.Light));
+        Assert.Equal(0, world.Instruction.PermissionDenials);
+
+        using (OwnerInstruction(world))
+        {
+            var response = await world.Run(ControllerOperations.AppearanceSet, new AppearanceArguments(ControllerAppearance.Light), AiMenu);
+            Assert.Equal("permission_denied", response.Code);
+            // Another program during the instruction is not the owner's instruction.
+            await world.Run(ControllerOperations.AppearanceSet, new AppearanceArguments(ControllerAppearance.Light), Stranger);
+            Assert.Equal(1, world.Instruction.PermissionDenials);
+        }
+
+        // The count stays readable after the instruction, and the next one starts from zero.
+        Assert.Equal(1, world.Instruction.PermissionDenials);
+        using (world.Instruction.Begin()) Assert.Equal(0, world.Instruction.PermissionDenials);
+        Assert.Equal(ControllerPermissionPolicy.Deny, world.Permissions.PolicyFor(ControllerPermissionCategory.SettingsChange));
+    }
+
+    [Fact]
     public async Task SettingsChange_DeniedByTheOwner_StopsAppearanceChanges()
     {
         var world = WorkspaceWorld();

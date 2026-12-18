@@ -58,12 +58,12 @@ public sealed class NavigationSettingsRuntimeTests
             var (view, window, _, _, _) = Create();
             try
             {
-                var list = (ItemsControl)view.FindName("ToolOrderList");
+                var list = (ItemsControl)view.FindPageElement("ToolOrderList");
                 var first = (FrameworkElement)list.ItemContainerGenerator.ContainerFromIndex(0);
                 var rowHeight = first.ActualHeight;
-                Assert.Equal(0, view.DropTarget(new Point(10, 2)).Index);
-                Assert.Equal(1, view.DropTarget(new Point(10, rowHeight * 0.75)).Index);
-                Assert.Equal(5, view.DropTarget(new Point(10, list.ActualHeight + 20)).Index);
+                Assert.Equal(0, ((FloatingTools.App.Views.Settings.ToolsSettingsPage)view.Page(SettingsPage.Tools)).DropTarget(new Point(10, 2)).Index);
+                Assert.Equal(1, ((FloatingTools.App.Views.Settings.ToolsSettingsPage)view.Page(SettingsPage.Tools)).DropTarget(new Point(10, rowHeight * 0.75)).Index);
+                Assert.Equal(5, ((FloatingTools.App.Views.Settings.ToolsSettingsPage)view.Page(SettingsPage.Tools)).DropTarget(new Point(10, list.ActualHeight + 20)).Index);
             }
             finally { window.Close(); }
         });
@@ -75,7 +75,7 @@ public sealed class NavigationSettingsRuntimeTests
             var (view, window, _, _, registry) = Create();
             try
             {
-                var settings = (ShortcutSettingsViewModel)((FrameworkElement)view.FindName("ShortcutsSection")).DataContext;
+                var settings = (ShortcutSettingsViewModel)((FrameworkElement)view.FindPageElement("ShortcutsSection")).DataContext;
                 var guideRow = settings.Items.Single(item => item.Id == ShortcutIds.ShortcutGuide);
                 var recorder = Recorder(view, guideRow);
                 Assert.Equal("F1", guideRow.GestureText);
@@ -121,7 +121,7 @@ public sealed class NavigationSettingsRuntimeTests
             var (view, window, _, _, _) = Create();
             try
             {
-                var settings = (ShortcutSettingsViewModel)((FrameworkElement)view.FindName("ShortcutsSection")).DataContext;
+                var settings = (ShortcutSettingsViewModel)((FrameworkElement)view.FindPageElement("ShortcutsSection")).DataContext;
                 var row = settings.Items.First();
                 var recorder = Recorder(view, row);
                 recorder.Focus();
@@ -148,7 +148,7 @@ public sealed class NavigationSettingsRuntimeTests
             var (view, window, _, _, _) = Create();
             try
             {
-                var settings = (ShortcutSettingsViewModel)((FrameworkElement)view.FindName("ShortcutsSection")).DataContext;
+                var settings = (ShortcutSettingsViewModel)((FrameworkElement)view.FindPageElement("ShortcutsSection")).DataContext;
                 Assert.All(settings.Items, item => Assert.True(item.Definition.IsCustomizable));
                 Assert.Contains(settings.Items, item => item.Id == ShortcutIds.ToggleVisibility && item.ScopeText == "Anywhere in Windows");
                 Assert.Contains(settings.Items, item => item.Id == ShortcutIds.NextTool && item.ScopeText == "In FloatingTools");
@@ -180,7 +180,7 @@ public sealed class NavigationSettingsRuntimeTests
     private static List<string> RowNames(ApplicationSettingsView view)
     {
         view.UpdateLayout();
-        var list = (ItemsControl)view.FindName("ToolOrderList");
+        var list = (ItemsControl)view.FindPageElement("ToolOrderList");
         return list.Items.OfType<ToolOrderItem>().Select(item => item.Name).ToList();
     }
 

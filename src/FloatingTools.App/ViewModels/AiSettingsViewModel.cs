@@ -16,8 +16,25 @@ public sealed record AiModelChoice(string? Model, string DisplayName, bool IsSel
 /// model, optional per-tool overrides, and this session's usage. Nothing here sends a request
 /// unless the user presses Test or Refresh (both free metadata requests).
 /// </summary>
-public sealed partial class AiSettingsViewModel : ObservableObject
+public sealed partial class AiSettingsViewModel : ObservableObject, ISettingsText
 {
+    private SettingsStrings _text = SettingsStrings.English;
+
+    /// <summary>The text of this page, in the app's language.</summary>
+    internal SettingsStrings Text => _text;
+
+    /// <summary>Shows this page in a language; a key being typed and the chosen models stay as they are.</summary>
+    public void UseText(SettingsStrings text)
+    {
+        _text = text ?? SettingsStrings.English;
+        foreach (var row in ToolRoutes) row.Label = _text.PurposeName(row.Choice.Purpose);
+        foreach (var provider in Providers) provider.UseText();
+        foreach (var row in ToolRoutes) row.Choice.UseText(_text);
+        OnPropertyChanged(nameof(PrivacyNote));
+        RefreshReadiness();
+        if (IsUsageExpanded) RefreshUsage();
+    }
+
     private readonly AppSettings _settings;
     private readonly IAppSettingsStore _settingsStore;
     private readonly AiRouting _routing;
@@ -59,12 +76,12 @@ public sealed partial class AiSettingsViewModel : ObservableObject
         Providers = [.. AiProviderCatalog.All.Select(provider => new AiProviderCredentialViewModel(provider, client, this))];
         ToolRoutes =
         [
-            new("Quick Chat", new AiRouteChoiceViewModel(AiPurpose.QuickChat, settings, settingsStore, routing, client)),
-            new("Translation", new AiRouteChoiceViewModel(AiPurpose.Translation, settings, settingsStore, routing, client)),
-            new("Word hover", new AiRouteChoiceViewModel(AiPurpose.Hover, settings, settingsStore, routing, client)),
-            new("Notes editing", new AiRouteChoiceViewModel(AiPurpose.NotesEditing, settings, settingsStore, routing, client)),
-            new("Notes formula", new AiRouteChoiceViewModel(AiPurpose.NotesFormula, settings, settingsStore, routing, client)),
-            new("Notes Other", new AiRouteChoiceViewModel(AiPurpose.NotesOther, settings, settingsStore, routing, client))
+            new(_text.PurposeName(AiPurpose.QuickChat), new AiRouteChoiceViewModel(AiPurpose.QuickChat, settings, settingsStore, routing, client)),
+            new(_text.PurposeName(AiPurpose.Translation), new AiRouteChoiceViewModel(AiPurpose.Translation, settings, settingsStore, routing, client)),
+            new(_text.PurposeName(AiPurpose.Hover), new AiRouteChoiceViewModel(AiPurpose.Hover, settings, settingsStore, routing, client)),
+            new(_text.PurposeName(AiPurpose.NotesEditing), new AiRouteChoiceViewModel(AiPurpose.NotesEditing, settings, settingsStore, routing, client)),
+            new(_text.PurposeName(AiPurpose.NotesFormula), new AiRouteChoiceViewModel(AiPurpose.NotesFormula, settings, settingsStore, routing, client)),
+            new(_text.PurposeName(AiPurpose.NotesOther), new AiRouteChoiceViewModel(AiPurpose.NotesOther, settings, settingsStore, routing, client))
         ];
         _defaultModelText = AiRouting.DefaultRoute(settings.Ai).Model;
         RebuildDefaultModelOptions();
@@ -133,7 +150,7 @@ public sealed partial class AiSettingsViewModel : ObservableObject
 
             if (!AiModelCatalog.IsValidModelId(trimmed))
             {
-                ErrorMessage = "Enter a model identifier (letters, digits and . _ - : / only).";
+                ErrorMessage = _text.InvalidModelId;
                 OnPropertyChanged();
                 return;
             }
@@ -158,26 +175,26 @@ public sealed partial class AiSettingsViewModel : ObservableObject
         get
         {
             var route = _client.Resolve(AiPurpose.QuickChat) with { Provider = SelectedDefaultProvider, Model = _defaultModelText };
-            return _client.CheckReady(route)?.Message ?? string.Empty;
+            return _client.CheckReady(route) is { } problem ? _text.AiProblem(problem) : string.Empty;
         }
     }
 
     public bool HasDefaultReadinessProblem => DefaultReadinessText.Length > 0;
 
-    public string PrivacyNote =>
-        "Each tool sends requests only to the provider shown for it. What the provider keeps follows its API terms.";
+    public string PrivacyNote => _text.ProvidersPrivacyNote;
 
-    public static string CapabilitiesText(IAiClient client, AiProviderId provider, string model)
+    public static string CapabilitiesText(IAiClient client, AiProviderId provider, string model, SettingsStrings? text = null)
     {
+        text ??= SettingsStrings.English;
         var capabilities = client.Models.CapabilitiesOf(provider, model);
         if (ReferenceEquals(capabilities, AiModelCapabilities.Unknown))
         {
-            return "Capabilities unknown: images are not sent to this model.";
+            return text.CapabilitiesUnknown;
         }
 
-        var parts = new List<string> { capabilities.SupportsImages ? "Accepts images" : "Text only (images are not sent)" };
-        if (capabilities.ContextTokens is { } context) parts.Add($"{FormatTokens(context)} context");
-        if (capabilities.MaxOutputTokens is { } output) parts.Add($"{FormatTokens(output)} output");
+        var parts = new List<string> { capabilities.SupportsImages ? text.AcceptsImages : text.TextOnly };
+        if (capabilities.ContextTokens is { } context) parts.Add(text.ContextTokens(FormatTokens(context)));
+        if (capabilities.MaxOutputTokens is { } output) parts.Add(text.OutputTokens(FormatTokens(output)));
         return string.Join(" · ", parts);
     }
 
@@ -188,10 +205,12 @@ public sealed partial class AiSettingsViewModel : ObservableObject
     private void ToggleCustomModel() => IsCustomModelOpen = !IsCustomModelOpen;
 
     [RelayCommand]
-    private void ToggleUsage()
+    private void ToggleUsage() => IsUsageExpanded = !IsUsageExpanded;
+
+    // Opening the section (its button or the expander) shows the counts as they are now.
+    partial void OnIsUsageExpandedChanged(bool value)
     {
-        IsUsageExpanded = !IsUsageExpanded;
-        if (IsUsageExpanded) RefreshUsage();
+        if (value) RefreshUsage();
     }
 
     [RelayCommand]
@@ -201,25 +220,20 @@ public sealed partial class AiSettingsViewModel : ObservableObject
         var totals = _client.Usage.Totals();
         if (totals.Count == 0)
         {
-            UsageLines.Add("No AI requests yet in this session.");
+            UsageLines.Add(_text.NoUsage);
             return;
         }
 
         foreach (var total in totals)
         {
-            var name = AiProviderCatalog.Get(total.Provider).DisplayName;
-            var cached = total.CachedInputTokens > 0 ? $" ({FormatCount(total.CachedInputTokens)} cached)" : string.Empty;
-            var missing = total.RequestsWithoutUsage > 0 ? $" · {total.RequestsWithoutUsage} without counts" : string.Empty;
-            UsageLines.Add(
-                $"{name} {total.Model}: {total.Requests} {(total.Requests == 1 ? "request" : "requests")} · "
-                + $"{FormatCount(total.InputTokens)} in{cached} · {FormatCount(total.OutputTokens)} out{missing}");
+            UsageLines.Add(_text.UsageLine(AiProviderCatalog.Get(total.Provider).DisplayName, total.Model, total.Requests,
+                total.InputTokens, total.CachedInputTokens, total.OutputTokens, total.RequestsWithoutUsage));
         }
 
         if (_client.Usage.Recent(1) is [var last])
         {
-            UsageLines.Add(
-                $"Last: {PurposeName(last.Purpose)} · {AiProviderCatalog.Get(last.Provider).DisplayName} {last.Model} · "
-                + $"{last.Duration.TotalSeconds.ToString("0.0", CultureInfo.InvariantCulture)} s · {OutcomeText(last)}");
+            UsageLines.Add(_text.LastRequest(_text.PurposeName(last.Purpose), AiProviderCatalog.Get(last.Provider).DisplayName, last.Model,
+                last.Duration.TotalSeconds, OutcomeText(last)));
         }
     }
 
@@ -239,11 +253,11 @@ public sealed partial class AiSettingsViewModel : ObservableObject
         try
         {
             var models = await _client.RefreshModelsAsync(provider, cancellationToken);
-            ModelListStatus = $"{models.Count} {AiProviderCatalog.Get(provider).DisplayName} models available.";
+            ModelListStatus = _text.ModelsAvailable(models.Count, AiProviderCatalog.Get(provider).DisplayName);
         }
         catch (AiProviderException exception)
         {
-            ModelListStatus = exception.Message;
+            ModelListStatus = _text.AiProblem(exception);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -290,7 +304,7 @@ public sealed partial class AiSettingsViewModel : ObservableObject
         foreach (var row in ToolRoutes) row.Choice.Refresh();
     }
 
-    private string CapabilitiesText(AiProviderId provider, string model) => CapabilitiesText(_client, provider, model);
+    private string CapabilitiesText(AiProviderId provider, string model) => CapabilitiesText(_client, provider, model, _text);
 
     private bool Persist(Action<AiSettings> update)
     {
@@ -299,7 +313,7 @@ public sealed partial class AiSettingsViewModel : ObservableObject
         if (!_settingsStore.Save(_settings))
         {
             (_settings.Ai.DefaultProvider, _settings.Ai.DefaultModel) = snapshot;
-            ErrorMessage = "Could not save settings.";
+            ErrorMessage = _text.CouldNotSave;
             return false;
         }
 
@@ -328,34 +342,32 @@ public sealed partial class AiSettingsViewModel : ObservableObject
         foreach (var row in ToolRoutes) row.Choice.Refresh();
     }
 
-    internal static string PurposeName(AiPurpose purpose) => purpose switch
-    {
-        AiPurpose.QuickChat => "Quick Chat",
-        AiPurpose.Translation => "Translation",
-        AiPurpose.Hover => "Word hover",
-        AiPurpose.NotesEditing => "Notes editing",
-        AiPurpose.NotesFormula => "Notes formula",
-        _ => "Notes Other"
-    };
-
-    private static string OutcomeText(AiUsageRecord record) => record.Outcome switch
+    private string OutcomeText(AiUsageRecord record) => record.Outcome switch
     {
         AiRequestOutcome.Completed => record.Usage.InputTokens is null && record.Usage.OutputTokens is null
-            ? "no token counts reported"
-            : $"{FormatCount(record.Usage.InputTokens ?? 0)} in / {FormatCount(record.Usage.OutputTokens ?? 0)} out",
-        AiRequestOutcome.Cancelled => "cancelled",
-        _ => $"failed ({record.Error})"
+            ? _text.NoTokenCounts
+            : _text.TokensInOut(record.Usage.InputTokens ?? 0, record.Usage.OutputTokens ?? 0),
+        AiRequestOutcome.Cancelled => _text.RequestCancelled,
+        _ => _text.RequestFailed(record.Error?.ToString())
     };
-
-    private static string FormatCount(long value) => value.ToString("N0", CultureInfo.InvariantCulture);
 
     private static string FormatTokens(long tokens) => tokens >= 1_000_000
         ? (tokens / 1_000_000d).ToString("0.#", CultureInfo.InvariantCulture) + "M"
         : tokens >= 1_000 ? (tokens / 1_000d).ToString("0.#", CultureInfo.InvariantCulture) + "K" : tokens.ToString(CultureInfo.InvariantCulture);
 }
 
-/// <summary>One per-tool override row in AI settings.</summary>
-public sealed record AiToolRouteRow(string Label, AiRouteChoiceViewModel Choice);
+/// <summary>One per-tool override row in AI settings (its name follows the app language).</summary>
+public sealed partial class AiToolRouteRow(string label, AiRouteChoiceViewModel choice) : ObservableObject
+{
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ModelName))]
+    private string _label = label;
+
+    public AiRouteChoiceViewModel Choice { get; } = choice;
+
+    /// <summary>The list's name for a screen reader.</summary>
+    public string ModelName => Choice.Text.ToolModelName(Label);
+}
 
 /// <summary>One provider's key: masked status, add/replace, remove, and an explicit connection test.</summary>
 public sealed partial class AiProviderCredentialViewModel : ObservableObject
@@ -396,9 +408,9 @@ public sealed partial class AiProviderCredentialViewModel : ObservableObject
             var status = _client.Credentials.GetStatus(Provider.Id);
             return status.Source switch
             {
-                AiCredentialSource.Stored => status.MaskedKey ?? "Saved",
-                AiCredentialSource.Environment => $"From {AiCredentialVault.OpenAiEnvironmentVariable} {status.MaskedKey}",
-                _ => "No key"
+                AiCredentialSource.Stored => status.MaskedKey ?? Text.KeySaved,
+                AiCredentialSource.Environment => Text.KeyFromEnvironment(AiCredentialVault.OpenAiEnvironmentVariable, status.MaskedKey),
+                _ => Text.NoKey
             };
         }
     }
@@ -407,17 +419,37 @@ public sealed partial class AiProviderCredentialViewModel : ObservableObject
 
     public bool HasAnyKey => _client.Credentials.GetStatus(Provider.Id).IsAvailable;
 
-    public string SaveActionLabel => HasStoredKey ? "Replace" : "Add key";
+    private SettingsStrings Text => _owner.Text;
 
-    public string KeyBoxAutomationName => $"New {Provider.DisplayName} API key";
+    public string SaveActionLabel => HasStoredKey ? Text.ReplaceKey : Text.AddKey;
+
+    public string KeyBoxAutomationName => Text.NewKeyName(Provider.DisplayName);
+
+    private Func<SettingsStrings, string?>? _status;
+
+    // A status is kept as words to say, so a language change says it again in the new language.
+    private void Say(Func<SettingsStrings, string?>? status, bool? succeeded)
+    {
+        _status = status;
+        StatusMessage = status?.Invoke(Text);
+        StatusSucceeded = StatusMessage is null ? null : succeeded;
+    }
+
+    internal void UseText()
+    {
+        var succeeded = StatusSucceeded;
+        Say(_status, succeeded);
+        OnPropertyChanged(nameof(KeyStatus));
+        OnPropertyChanged(nameof(SaveActionLabel));
+        OnPropertyChanged(nameof(KeyBoxAutomationName));
+    }
 
     /// <summary>Saves the key (DPAPI, this Windows user). The key is never kept anywhere else.</summary>
     public bool SaveKey(string? apiKey)
     {
         if (string.IsNullOrWhiteSpace(apiKey))
         {
-            StatusMessage = "Enter an API key.";
-            StatusSucceeded = false;
+            Say(text => text.EnterKey, false);
             return false;
         }
 
@@ -425,14 +457,13 @@ public sealed partial class AiProviderCredentialViewModel : ObservableObject
         {
             _client.Credentials.Save(Provider.Id, apiKey);
             IsEditing = false;
-            StatusMessage = null;
+            Say(null, null);
             Refresh();
             return true;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            StatusMessage = "Could not save the API key securely.";
-            StatusSucceeded = false;
+            Say(text => text.KeyNotSaved, false);
             return false;
         }
     }
@@ -441,14 +472,14 @@ public sealed partial class AiProviderCredentialViewModel : ObservableObject
     private void BeginEdit()
     {
         foreach (var other in _owner.Providers) other.IsEditing = false;
-        StatusMessage = null;
+        Say(null, null);
         IsEditing = true;
     }
 
     [RelayCommand]
     private void CancelEdit()
     {
-        StatusMessage = null;
+        Say(null, null);
         IsEditing = false;
     }
 
@@ -458,14 +489,13 @@ public sealed partial class AiProviderCredentialViewModel : ObservableObject
         try
         {
             _client.Credentials.Remove(Provider.Id);
-            StatusMessage = null;
+            Say(null, null);
             IsEditing = false;
             Refresh();
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
-            StatusMessage = "Could not remove the API key.";
-            StatusSucceeded = false;
+            Say(text => text.KeyNotRemoved, false);
         }
     }
 
@@ -473,17 +503,17 @@ public sealed partial class AiProviderCredentialViewModel : ObservableObject
     private async Task TestAsync(CancellationToken cancellationToken)
     {
         IsTesting = true;
-        StatusMessage = "Testing…";
-        StatusSucceeded = null;
+        Say(text => text.Testing, null);
         try
         {
-            var result = await _client.TestConnectionAsync(Provider.Id, _owner.ModelToTest(Provider.Id), cancellationToken);
-            StatusMessage = result.Message;
-            StatusSucceeded = result.Succeeded;
+            var model = _owner.ModelToTest(Provider.Id);
+            var result = await _client.TestConnectionAsync(Provider.Id, model, cancellationToken);
+            var provider = Provider.Id;
+            Say(text => text.TestResult(result, provider, model), result.Succeeded);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            StatusMessage = null;
+            Say(null, null);
         }
         finally
         {

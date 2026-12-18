@@ -130,14 +130,14 @@ public sealed class TranslationOperations
         }
         catch (TranslationProviderNotConfiguredException exception)
         {
-            return OperationResult<TextTranslation>.Failure(OperationStatus.NotConfigured, exception.Message, "not_configured");
+            return OperationResult<TextTranslation>.Failure(OperationStatus.NotConfigured, exception.Message, "not_configured") with { Cause = exception };
         }
         catch (TranslationServiceException exception)
         {
             return OperationResult<TextTranslation>.Failure(
                 OperationStatus.Failed,
                 exception.Message,
-                exception.FailureKind.ToString());
+                exception.FailureKind.ToString()) with { Cause = exception };
         }
         catch (Exception)
         {

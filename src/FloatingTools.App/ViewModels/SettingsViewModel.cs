@@ -72,6 +72,9 @@ public sealed partial class SettingsViewModel : ObservableObject
         new(AppAppearanceMode.Light, "Light")
     ];
 
+    /// <summary>The text of application Settings, in the app's language (<see cref="ApplyLanguage"/>).</summary>
+    public SettingsStrings Text => Navigation.Text;
+
     public IReadOnlyList<int> SupportedHistoryLimits => HistoryLimitOptions.Supported;
 
     public IReadOnlyList<LanguageModeChoice> LanguageModes { get; } =
@@ -147,7 +150,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                     _ => null
                 };
                 if (!Languages.TryUpdate(current => current with { TranslationTarget = target }))
-                    ErrorMessage = "Could not save settings.";
+                    ErrorMessage = Text.CouldNotSave;
             }
         }
     }
@@ -185,19 +188,11 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
 
         restore(previous);
-        ErrorMessage = "Could not save settings.";
+        ErrorMessage = Text.CouldNotSave;
         return false;
     }
 }
 
 public sealed record LanguageModeChoice(
     TranslationLanguageMode Value,
-    string DisplayName);
-
-public sealed record ApplicationLanguageChoice(
-    ApplicationLanguageMode Value,
-    string DisplayName);
-
-public sealed record AppAppearanceChoice(
-    AppAppearanceMode Value,
     string DisplayName);

@@ -161,6 +161,7 @@ internal static class WpfTestApplication
             "SharedUi/Styles/ScrollBars.xaml",
             "SharedUi/Styles/SettingsPageShell.xaml",
             "SharedUi/Styles/SettingsComboBoxes.xaml",
+            "SharedUi/Styles/Settings.xaml",
             "SharedUi/Styles/TextBoxes.xaml",
             "SharedUi/Styles/Inputs.xaml",
             "SharedUi/Styles/NotesPaper.xaml",

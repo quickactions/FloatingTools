@@ -89,20 +89,26 @@ public sealed class SettingsPageShellContractTests
         Assert.Equal("{Binding ContentTextAlignment}",
             (string?)calendarShell.Attribute("TitleTextAlignment"));
 
-        var application = XDocument.Load(
-            FindSourcePath("Views", "ApplicationSettingsView.xaml"));
-        var applicationShell = application.Descendants()
-            .Single(element => element.Name.LocalName == "SettingsPageShell");
-        Assert.Equal("False", (string?)applicationShell.Attribute("IsHeaderVisible"));
-        Assert.Equal("False", (string?)applicationShell.Attribute("IsBackVisible"));
-        Assert.Empty(applicationShell.Descendants(Presentation + "ScrollViewer"));
-        // Settings → AI sits inside the same shell and adds no scrolling of its own.
-        Assert.Contains(applicationShell.Descendants(), element => element.Name.LocalName == "AiSettingsView");
-        var ai = XDocument.Load(FindSourcePath("Views", "AiSettingsView.xaml"));
-        Assert.Empty(ai.Descendants(Presentation + "ScrollViewer")
-            .Where(element => !element.Ancestors(Presentation + "ControlTemplate").Any()));
-        Assert.Contains(ai.Descendants(Presentation + "TextBlock"),
-            element => (string?)element.Attribute("Text") == "AI");
+        // Every page of Application Settings (and Settings → AI providers) is one shared shell with
+        // its own header hidden (the Settings header names the page) and no scrolling of its own.
+        var pages = Directory.EnumerateFiles(Path.GetDirectoryName(FindSourcePath("Views", "Settings", "GeneralSettingsPage.xaml"))!, "*.xaml")
+            .Append(FindSourcePath("Views", "AiSettingsView.xaml"))
+            .ToArray();
+        Assert.Equal(8, pages.Length);
+        foreach (var path in pages)
+        {
+            var page = XDocument.Load(path);
+            var shell = page.Root!.Elements().Single(element => element.Name.LocalName == "SettingsPageShell");
+            Assert.Equal("False", (string?)shell.Attribute("IsHeaderVisible"));
+            Assert.Equal("False", (string?)shell.Attribute("IsBackVisible"));
+            Assert.Empty(page.Descendants(Presentation + "ScrollViewer")
+                .Where(element => !element.Ancestors(Presentation + "ControlTemplate").Any()));
+        }
+
+        // The Settings view itself scrolls only its category list; pages scroll in their shells.
+        var application = XDocument.Load(FindSourcePath("Views", "ApplicationSettingsView.xaml"));
+        var scrollers = application.Descendants(Presentation + "ScrollViewer").ToArray();
+        Assert.Equal("CategoryScrollViewer", (string?)Assert.Single(scrollers).Attribute(X + "Name"));
     }
 
     [Fact]
