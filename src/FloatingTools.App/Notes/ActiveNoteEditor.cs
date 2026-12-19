@@ -230,9 +230,10 @@ public sealed class ActiveNoteEditor
                 if (placeholderIndex < index) index--;
             }
 
-            // Keep the explicit boundary even if intervening images/links are later deleted.
+            // Keep the explicit boundary even if intervening images/links are later deleted:
+            // the next text never joins this one, however many blocks stand between them.
             block.PreserveBoundaryBefore = index > 0;
-            if (index < note.Blocks.Count && note.Blocks[index] is TextNoteBlock next)
+            if (note.Blocks.Skip(index).OfType<TextNoteBlock>().FirstOrDefault() is { } next)
             {
                 next.PreserveBoundaryBefore = true;
             }
