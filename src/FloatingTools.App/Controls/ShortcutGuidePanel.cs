@@ -24,7 +24,7 @@ public sealed class ShortcutGuidePanel : Border
 
     private readonly ShortcutRegistry _registry;
     private readonly StackPanel _rows = new();
-    private readonly TextBlock _title = new() { FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _title = new() { FontSize = 15, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _empty = new() { FontSize = 12.5, Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed };
 
     public ShortcutGuidePanel(ShortcutRegistry registry)
@@ -118,6 +118,7 @@ public sealed class ShortcutGuidePanel : Border
         {
             TextBlock text => text.Text,
             Border { Child: TextBlock text } => text.Text,
+            Border { Child: WrapPanel { Tag: string keys } } => keys,
             _ => string.Empty
         };
 
@@ -168,7 +169,9 @@ public sealed class ShortcutGuidePanel : Border
 
     private static Grid Row(ShortcutDefinition definition, string keys, bool turnedOff, bool hebrew)
     {
-        var row = new Grid { Margin = new Thickness(0, 2, 0, 2) };
+        var row = new ShortcutRow { Margin = new Thickness(0, 2, 0, 2) };
+        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        row.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -180,16 +183,9 @@ public sealed class ShortcutGuidePanel : Border
             VerticalAlignment = VerticalAlignment.Center,
         };
         name.SetResourceReference(TextBlock.ForegroundProperty, "FloatingToolsBrushForegroundPrimary");
-        var keysText = new TextBlock
-        {
-            Text = keys.Length > 0 ? keys
-                : turnedOff ? (hebrew ? "כבוי" : "Off") : (hebrew ? "לא הוגדר" : "Not set"),
-            FontSize = 12,
-            FontFamily = new FontFamily("Segoe UI"),
-            // Keys read left to right in both languages; words follow the guide's language.
-            FlowDirection = keys.Length > 0 || !hebrew ? FlowDirection.LeftToRight : FlowDirection.RightToLeft,
-        };
-        keysText.SetResourceReference(TextBlock.ForegroundProperty, "FloatingToolsBrushForegroundPrimary");
+        var label = keys.Length > 0 ? keys
+            : turnedOff ? (hebrew ? "כבוי" : "Off") : (hebrew ? "לא הוגדר" : "Not set");
+        var keysText = KeysLabel(label, words: keys.Length == 0, hebrew);
         var chip = new Border
         {
             Child = keysText,
@@ -214,8 +210,68 @@ public sealed class ShortcutGuidePanel : Border
         row.Children.Add(name);
         row.Children.Add(chip);
         row.Children.Add(scope);
-        AutomationProperties.SetName(row, $"{name.Text}: {keysText.Text} ({scope.Text})");
+        row.Parts = (name, chip, keysText, scope);
+        AutomationProperties.SetName(row, $"{name.Text}: {label} ({scope.Text})");
         return row;
+    }
+
+    /// <summary>
+    /// One unbroken piece of text per alternative shortcut, so a line breaks only between
+    /// shortcuts and never inside one (before its "+").
+    /// </summary>
+    private static WrapPanel KeysLabel(string label, bool words, bool hebrew)
+    {
+        // Keys read left to right in both languages; words follow the guide's language.
+        var panel = new WrapPanel
+        {
+            Tag = label,
+            FlowDirection = words && hebrew ? FlowDirection.RightToLeft : FlowDirection.LeftToRight,
+        };
+        var chords = label.Split(" / ");
+        for (var index = 0; index < chords.Length; index++)
+        {
+            var last = index == chords.Length - 1;
+            var chord = new TextBlock
+            {
+                Text = last ? chords[index] : chords[index] + " /",
+                FontSize = 12,
+                FontFamily = new FontFamily("Segoe UI"),
+                Margin = new Thickness(0, 0, last ? 0 : 3, 0),
+            };
+            chord.SetResourceReference(TextBlock.ForegroundProperty, "FloatingToolsBrushForegroundPrimary");
+            panel.Children.Add(chord);
+        }
+
+        return panel;
+    }
+
+    /// <summary>
+    /// Name, keys and scope on one line. When a long key list would squeeze the name, the name
+    /// takes the whole first line and the keys move under it.
+    /// </summary>
+    private sealed class ShortcutRow : Grid
+    {
+        private const double ReadableNameWidth = 110;
+
+        public (TextBlock Name, Border Chip, WrapPanel Keys, TextBlock Scope) Parts { get; set; }
+
+        protected override Size MeasureOverride(Size constraint)
+        {
+            var (name, chip, keys, scope) = Parts;
+            var unlimited = new Size(double.PositiveInfinity, double.PositiveInfinity);
+            scope.Measure(unlimited);
+            // A key list wider than the whole line wraps between its shortcuts.
+            var room = chip.Margin.Left + chip.Margin.Right + chip.Padding.Left + chip.Padding.Right + 2;
+            keys.MaxWidth = Math.Max(60, constraint.Width - scope.DesiredSize.Width - room);
+            chip.Measure(unlimited);
+            name.Measure(unlimited);
+            var stacked = constraint.Width - chip.DesiredSize.Width - scope.DesiredSize.Width
+                < Math.Min(name.DesiredSize.Width, ReadableNameWidth);
+            SetColumnSpan(name, stacked ? 3 : 1);
+            SetRow(chip, stacked ? 1 : 0);
+            SetRow(scope, stacked ? 1 : 0);
+            return base.MeasureOverride(constraint);
+        }
     }
 
     private Button SwitchButton(ApplicationDisplayLanguage language, string label, string automationName)
