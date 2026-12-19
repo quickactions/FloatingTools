@@ -186,7 +186,8 @@ public partial class ToolsSettingsPage : UserControl
         if (ToolOrder is not { } order || sender is not FrameworkElement { DataContext: ToolOrderItem item }) return;
         var key = ShortcutGesture.RealKey(e);
         var modifiers = Keyboard.Modifiers;
-        if (modifiers == ModifierKeys.Alt && key is Key.Up or Key.Down)
+        var moveKeys = ShortcutCatalog.Find(ShortcutIds.MoveTool)!.Defaults; // up, down
+        if (moveKeys.Contains(new ShortcutGesture(key, modifiers)))
         {
             order.MoveTo(item.Tool, item.Position - 1 + (key == Key.Up ? -1 : 1));
             e.Handled = true;

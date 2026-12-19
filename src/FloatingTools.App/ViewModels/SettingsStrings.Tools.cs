@@ -48,8 +48,8 @@ public sealed partial class SettingsStrings
     // ------------------------------------------------------------------ Keyboard shortcuts
 
     public string ShortcutsNote => T(
-        "Press a shortcut's keys button, then the new keys (Esc cancels, Backspace turns it off).",
-        "לחצו על כפתור המקשים של קיצור, ואז הקישו את המקשים החדשים (Esc מבטל, Backspace מכבה את הקיצור).");
+        "Press a shortcut's keys button, then the new keys (Esc cancels, Backspace turns it off). A shortcut marked Not set does nothing until you give it keys.",
+        "לחצו על כפתור המקשים של קיצור, ואז הקישו את המקשים החדשים (Esc מבטל, Backspace מכבה את הקיצור). קיצור שמסומן „לא הוגדר” לא פועל עד שתבחרו לו מקשים.");
 
     public string ShortcutsListName => T("Keyboard shortcuts", "קיצורי מקשים");
 
@@ -61,7 +61,7 @@ public sealed partial class SettingsStrings
 
     public string RestoreDefaultKeys => T("Restore the default keys", "שחזור מקשי ברירת המחדל");
 
-    public string AllShortcuts => T("All shortcuts (F1)", "כל הקיצורים (F1)");
+    public string AllShortcuts => T("All shortcuts", "כל הקיצורים");
 
     public string AllShortcutsName => T("Show all keyboard shortcuts", "הצגת כל קיצורי המקשים");
 
@@ -75,7 +75,11 @@ public sealed partial class SettingsStrings
 
     public string ScopeApplication => T("In FloatingTools", "בתוך FloatingTools");
 
-    public string ShortcutOff => T("off", "כבוי");
+    public string ShortcutOff => T("Off", "כבוי");
+
+    public string ShortcutNotSet => T("Not set", "לא הוגדר");
+
+    public string ShortcutPressKeys => T("Press keys…", "הקישו מקשים…");
 
     public string ShortcutName(ShortcutDefinition definition) => _hebrew ? definition.NameHe : definition.NameEn;
 

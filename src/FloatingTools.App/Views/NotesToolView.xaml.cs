@@ -585,6 +585,36 @@ public partial class NotesToolView : UserControl
         if (NotePageScrollViewer.VerticalOffset != offset) NotePageScrollViewer.ScrollToVerticalOffset(offset);
     }
 
+    /// <summary>
+    /// Puts the keyboard in the input of the page shown: the note's text (where the caret was
+    /// last), or the overview's search. Settings and the PDF reader have none. The page is not
+    /// scrolled.
+    /// </summary>
+    internal bool FocusPrimaryInput()
+    {
+        if (DataContext is not NotesToolViewModel viewModel) return false;
+        // The overview opens above every page, Settings and the reader included.
+        if (viewModel.IsMenuOpen || viewModel.ActiveNote is null)
+            return PanelWindow.IsUsableInput(NotesSearchTextBox) && NotesSearchTextBox.Focus();
+        if (viewModel.IsSettingsPage || viewModel.IsReaderPage) return false;
+
+        var editor = _lastTextEditor?.TryGetTarget(out var last) == true && last is TextBoxBase text
+            && PanelWindow.IsUsableInput(text) && IsAncestorOf(text)
+                ? text
+                : PanelWindow.FindInput(NotePageScrollViewer, "TextBlockEditor");
+        if (editor is null) return false;
+        var offset = NotePageScrollViewer.VerticalOffset;
+        var focused = editor.Focus();
+        if (NotePageScrollViewer.VerticalOffset != offset) NotePageScrollViewer.ScrollToVerticalOffset(offset);
+        return focused;
+    }
+
+    /// <summary>The input belongs to the note page, and another page or the overview lies over it.</summary>
+    internal bool IsCovered(TextBoxBase input) =>
+        DataContext is NotesToolViewModel viewModel
+        && (viewModel.IsMenuOpen || viewModel.IsSettingsPage || viewModel.IsReaderPage)
+        && (NotePageScrollViewer.IsAncestorOf(input) || ReferenceEquals(input, NoteFindTextBox));
+
     // The note text the keyboard was last in, for coming back from the Settings page.
     private WeakReference<Control>? _lastTextEditor;
 

@@ -172,6 +172,26 @@ public sealed partial class ShortcutSettingItem : ObservableObject
         OnPropertyChanged(nameof(Name));
         OnPropertyChanged(nameof(ScopeText));
         OnPropertyChanged(nameof(AutomationName));
+        OnKeysLabelChanged();
+    }
+
+    /// <summary>
+    /// What the keys button says: the keys; "Not set" for a shortcut that never had any;
+    /// "Off" for one the user turned off.
+    /// </summary>
+    public string KeysLabel => IsRecording ? _text.ShortcutPressKeys
+        : GestureText.Length > 0 ? GestureText
+        : IsCustomized ? _text.ShortcutOff : _text.ShortcutNotSet;
+
+    /// <summary>Keys read left to right in both languages; words follow their language.</summary>
+    public System.Windows.FlowDirection KeysFlowDirection => !IsRecording && GestureText.Length > 0
+        ? System.Windows.FlowDirection.LeftToRight
+        : _text.FlowDirection;
+
+    private void OnKeysLabelChanged()
+    {
+        OnPropertyChanged(nameof(KeysLabel));
+        OnPropertyChanged(nameof(KeysFlowDirection));
     }
 
     [ObservableProperty] private string _gestureText = string.Empty;
@@ -180,9 +200,19 @@ public sealed partial class ShortcutSettingItem : ObservableObject
 
     [ObservableProperty] private bool _isRecording;
 
-    public string AutomationName => $"{Name}: {(GestureText.Length == 0 ? _text.ShortcutOff : GestureText)}";
+    public string AutomationName => $"{Name}: {(IsRecording ? _text.ShortcutPressKeys : KeysLabel)}";
 
-    partial void OnGestureTextChanged(string value) => OnPropertyChanged(nameof(AutomationName));
+    partial void OnGestureTextChanged(string value) => OnShownStateChanged();
+
+    partial void OnIsCustomizedChanged(bool value) => OnShownStateChanged();
+
+    partial void OnIsRecordingChanged(bool value) => OnShownStateChanged();
+
+    private void OnShownStateChanged()
+    {
+        OnKeysLabelChanged();
+        OnPropertyChanged(nameof(AutomationName));
+    }
 }
 
 /// <summary>

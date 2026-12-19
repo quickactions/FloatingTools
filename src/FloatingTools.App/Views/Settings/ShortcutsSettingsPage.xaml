@@ -86,23 +86,10 @@
                                         ToolTip="{vm:SettingsText ChangeKeys}"
                                         AutomationProperties.Name="{Binding AutomationName}"
                                         AutomationProperties.HelpText="{vm:SettingsText ChangeKeysHelp}">
-                                    <TextBlock FontSize="12"
-                                               FlowDirection="LeftToRight"
-                                               Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}">
-                                        <TextBlock.Style>
-                                            <Style TargetType="{x:Type TextBlock}">
-                                                <Setter Property="Text" Value="{Binding GestureText}" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding GestureText}" Value="">
-                                                        <Setter Property="Text" Value="Off" />
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding IsRecording}" Value="True">
-                                                        <Setter Property="Text" Value="Press keys…" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
+                                    <TextBlock Text="{Binding KeysLabel}"
+                                               FontSize="12"
+                                               FlowDirection="{Binding KeysFlowDirection}"
+                                               Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
                                 </Button>
                                 <Button Grid.Column="2"
                                         Width="28"

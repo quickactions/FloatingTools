@@ -159,13 +159,14 @@ public sealed class ShortcutGuidePanel : Border
             heading.SetResourceReference(TextBlock.ForegroundProperty, "FloatingToolsBrushForegroundSecondary");
             AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
             _rows.Children.Add(heading);
-            foreach (var (definition, keys) in rows) _rows.Children.Add(Row(definition, keys, hebrew));
+            foreach (var (definition, keys) in rows)
+                _rows.Children.Add(Row(definition, keys, _registry.IsDisabled(definition.Id), hebrew));
         }
 
         _empty.Visibility = _rows.Children.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private static Grid Row(ShortcutDefinition definition, string keys, bool hebrew)
+    private static Grid Row(ShortcutDefinition definition, string keys, bool turnedOff, bool hebrew)
     {
         var row = new Grid { Margin = new Thickness(0, 2, 0, 2) };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -181,11 +182,12 @@ public sealed class ShortcutGuidePanel : Border
         name.SetResourceReference(TextBlock.ForegroundProperty, "FloatingToolsBrushForegroundPrimary");
         var keysText = new TextBlock
         {
-            Text = keys.Length == 0 ? (hebrew ? "כבוי" : "Off") : keys,
+            Text = keys.Length > 0 ? keys
+                : turnedOff ? (hebrew ? "כבוי" : "Off") : (hebrew ? "לא הוגדר" : "Not set"),
             FontSize = 12,
             FontFamily = new FontFamily("Segoe UI"),
-            // Keys read left to right in both languages.
-            FlowDirection = FlowDirection.LeftToRight,
+            // Keys read left to right in both languages; words follow the guide's language.
+            FlowDirection = keys.Length > 0 || !hebrew ? FlowDirection.LeftToRight : FlowDirection.RightToLeft,
         };
         keysText.SetResourceReference(TextBlock.ForegroundProperty, "FloatingToolsBrushForegroundPrimary");
         var chip = new Border

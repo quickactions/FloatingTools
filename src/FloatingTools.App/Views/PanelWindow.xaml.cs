@@ -274,7 +274,8 @@ public partial class PanelWindow : Window
         if (!e.Handled && e.Key == Key.Escape
             && DataContext is FloatingToolbarViewModel { PanelState: not PanelState.Closed })
         {
-            CloseRequested?.Invoke(this, EventArgs.Empty);
+            // A held Escape that just left an editor must not go on to close the panel.
+            if (!e.IsRepeat) CloseRequested?.Invoke(this, new PanelCloseRequestedEventArgs(FromEscape: true));
             e.Handled = true;
         }
     }

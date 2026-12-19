@@ -33,6 +33,8 @@ public sealed class WindowCoordinatorGlobalShortcutContractTests
         Assert.Contains("(ShowHideHotkeyId, ShortcutIds.ToggleVisibility, ToggleApplicationVisibility)", table);
         Assert.Contains("(ExtractTextHotkeyId, ShortcutIds.CaptureAndTranslate, TriggerCaptureAndTranslateFromScreen)", table);
         Assert.Contains("(CaptureOnlyHotkeyId, ShortcutIds.CaptureText, TriggerExtractTextFromScreen)", table);
+        Assert.Contains("(OpenControllerHotkeyId, ShortcutIds.OpenController, () => OpenTool(ToolId.Controller))", table);
+        Assert.Contains("(OpenCurrentToolHotkeyId, ShortcutIds.OpenCurrentTool, () => OpenTool(null))", table);
         var registerBody = ExtractMethodBody(code, "private void RegisterGlobalHotkeys(IntPtr handle)");
         Assert.Contains("registry.GesturesFor(shortcutId)", registerBody);
         Assert.Contains("_globalHotkeyService.TryRegister(handle, id, gesture.Modifiers, gesture.Key, callback)", registerBody);
@@ -52,12 +54,15 @@ public sealed class WindowCoordinatorGlobalShortcutContractTests
         Assert.Contains("internal const int ShowHideHotkeyId = 1;", code);
         Assert.Contains("internal const int ExtractTextHotkeyId = 2;", code);
         Assert.Contains("internal const int CaptureOnlyHotkeyId = 3;", code);
+        Assert.Contains("internal const int OpenControllerHotkeyId = 4;", code);
+        Assert.Contains("internal const int OpenCurrentToolHotkeyId = 5;", code);
     }
 
     [Theory]
     [InlineData("private void ToggleApplicationVisibility()")]
     [InlineData("private void HideApplicationVisibility()")]
     [InlineData("private void RestoreApplicationVisibility()")]
+    [InlineData("private void ShowAndFocusTool(ToolId? tool)")]
     [InlineData("private async void TriggerExtractTextFromScreen()")]
     [InlineData("private async void TriggerCaptureAndTranslateFromScreen()")]
     [InlineData("private async Task CaptureFromHotkeyAsync(bool translate)")]

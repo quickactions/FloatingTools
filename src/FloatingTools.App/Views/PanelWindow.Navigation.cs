@@ -74,7 +74,11 @@ public partial class PanelWindow
 
         // Before App connects the shared registry (and in tests), the default keys still work.
         if (_shortcuts is null && DataContext is FloatingToolbarViewModel toolbar)
-            _shortcuts = new ApplicationShortcutRouter(new ShortcutRegistry(), toolbar) { ShowGuide = ShowShortcutGuide };
+            _shortcuts = new ApplicationShortcutRouter(new ShortcutRegistry(), toolbar)
+            {
+                ShowGuide = ShowShortcutGuide,
+                DismissGuide = TryDismissShortcutGuide
+            };
         if (_shortcuts?.TryHandle(e) == true) return;
         HandleHistoryKey(e);
     }
@@ -202,6 +206,8 @@ public partial class PanelWindow
     internal void ShowShortcutGuide()
     {
         if (_shortcuts is null) return;
+        // Taken before the panel opens: the surface the guide was asked from.
+        if (!IsShortcutGuideOpen) _focusBeforeGuide = Keyboard.FocusedElement;
         if (DataContext is FloatingToolbarViewModel { PanelState: not (PanelState.ActiveTool or PanelState.ApplicationSettings) } toolbar)
             toolbar.SelectToolCommand.Execute(toolbar.ActiveTool);
         if (_guide is null)
@@ -213,7 +219,6 @@ public partial class PanelWindow
 
         // The guide opens in the app's language; its switch changes only the guide.
         _guide.GuideLanguage = _notesToolViewModel.ApplicationLanguage;
-        if (!IsShortcutGuideOpen) _focusBeforeGuide = Keyboard.FocusedElement;
         _guide.SearchBox.Text = string.Empty;
         ShortcutGuideOverlay.Visibility = Visibility.Visible;
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => _guide.SearchBox.Focus());
@@ -222,11 +227,31 @@ public partial class PanelWindow
     internal void CloseShortcutGuide()
     {
         if (!IsShortcutGuideOpen) return;
-        ShortcutGuideOverlay.Visibility = Visibility.Collapsed;
         var restore = _focusBeforeGuide;
+        HideShortcutGuide();
+        // Back to where the guide was asked from; when that is gone (or was only the panel
+        // itself), to the input of what the guide covered.
+        if (restore is UIElement { IsVisible: true } element && !ReferenceEquals(element, this)
+            && !ReferenceEquals(element, VisiblePanelHost) && element.Focus())
+            return;
+        FocusPrimaryInput();
+    }
+
+    /// <summary>Puts the guide away without moving the keyboard (the caller says where it goes).</summary>
+    internal void HideShortcutGuide()
+    {
+        if (!IsShortcutGuideOpen) return;
+        ShortcutGuideOverlay.Visibility = Visibility.Collapsed;
         _focusBeforeGuide = null;
-        if (restore is UIElement { IsVisible: true } element) element.Focus();
-        else Keyboard.ClearFocus();
+        if (ShortcutGuideOverlay.IsKeyboardFocusWithin) Keyboard.ClearFocus();
+    }
+
+    /// <summary>"Return" with the guide up: closes it and reports true.</summary>
+    internal bool TryDismissShortcutGuide()
+    {
+        if (!IsShortcutGuideOpen || !IsVisible) return false;
+        CloseShortcutGuide();
+        return true;
     }
 
     private void ShortcutGuideScrim_OnMouseDown(object sender, MouseButtonEventArgs e)

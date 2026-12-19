@@ -129,6 +129,8 @@ public partial class FloatingToolbarViewModel : ObservableObject
     [RelayCommand]
     private void ClosePanel() => PanelState = PanelState.Closed;
 
+    partial void OnPanelStateChanged(PanelState value) => _automaticVisit?.OwnerChangedPanel();
+
     [RelayCommand]
     private void OpenApplicationSettings() =>
         PanelState = PanelState.ApplicationSettings;
@@ -136,6 +138,7 @@ public partial class FloatingToolbarViewModel : ObservableObject
     [RelayCommand]
     private void SelectTool(ToolId tool)
     {
+        _automaticVisit?.OwnerSelected(tool);
         LastUsedTool = NormalizeTool(tool);
         PanelState = PanelState.ActiveTool;
     }
@@ -273,10 +276,76 @@ public partial class FloatingToolbarViewModel : ObservableObject
         SelectTool(OrderedTools[value - 1]);
     }
 
+    // ------------------------------------------------------------------ automatic visits
+
+    private AutomaticToolVisit? _automaticVisit;
+
+    /// <summary>
+    /// Remembers the tool and its history before the app (not the user) shows another tool for
+    /// a moment, as a Controller approval does. Call <see cref="AutomaticToolVisit.Arrived"/>
+    /// once it shows, and dispose the visit when it is over.
+    /// </summary>
+    internal AutomaticToolVisit BeginAutomaticVisit(ToolId shown) =>
+        _automaticVisit = new AutomaticToolVisit(this, shown, LastUsedTool, _previouslyActiveTool);
+
+    /// <summary>One tool shown by the app itself, and what the user did meanwhile.</summary>
+    internal sealed class AutomaticToolVisit(
+        FloatingToolbarViewModel owner, ToolId shown, ToolId before, ToolId? previousBefore) : IDisposable
+    {
+        private bool _arrived;
+
+        public ToolId Before { get; } = before;
+
+        /// <summary>The user opened or left a tool themselves.</summary>
+        public bool OwnerChoseTool { get; private set; }
+
+        /// <summary>The user did something to the panel: the view is theirs now.</summary>
+        public bool OwnerMoved { get; private set; }
+
+        public void Arrived() => _arrived = true;
+
+        /// <summary>Puts the tool history back as it was before the visit.</summary>
+        public void RestoreHistory()
+        {
+            Dispose();
+            owner.LastUsedTool = Before;
+            owner._previouslyActiveTool = previousBefore;
+            owner.OnPropertyChanged(nameof(PreviouslyActiveTool));
+        }
+
+        internal void OwnerSelected(ToolId tool)
+        {
+            if (!_arrived) return;
+            OwnerMoved = true;
+            // Choosing the shown tool makes it a tool the user really visited.
+            if (tool == shown) OwnerChoseTool = true;
+        }
+
+        internal void OwnerChangedPanel()
+        {
+            if (_arrived) OwnerMoved = true;
+        }
+
+        /// <summary>The tool "return" leads to after a move from <paramref name="left"/> to <paramref name="next"/>.</summary>
+        internal ToolId? PreviousAfter(ToolId left, ToolId next)
+        {
+            if (!_arrived) return left;
+            var leavingUnchosenVisit = !OwnerChoseTool && left == shown;
+            OwnerMoved = OwnerChoseTool = true;
+            // Leaving a tool they never chose: "return" still means the one they had chosen.
+            return !leavingUnchosenVisit ? left : next == Before ? previousBefore : Before;
+        }
+
+        public void Dispose()
+        {
+            if (ReferenceEquals(owner._automaticVisit, this)) owner._automaticVisit = null;
+        }
+    }
+
     partial void OnLastUsedToolChanged(ToolId oldValue, ToolId newValue)
     {
         if (oldValue == newValue) return;
-        _previouslyActiveTool = oldValue;
+        _previouslyActiveTool = _automaticVisit is { } visit ? visit.PreviousAfter(oldValue, newValue) : oldValue;
         OnPropertyChanged(nameof(PreviouslyActiveTool));
     }
 

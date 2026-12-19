@@ -38,6 +38,9 @@ public static class ShortcutIds
     public const string ToggleVisibility = "global.toggle-visibility";
     public const string CaptureAndTranslate = "global.capture-translate";
     public const string CaptureText = "global.capture-text";
+    public const string OpenController = "global.open-controller";
+    public const string OpenCurrentTool = "global.open-current-tool";
+    public const string MoveTool = "settings.move-tool";
     public const string NextTool = "app.next-tool";
     public const string PreviousTool = "app.previous-tool";
     public const string ReturnToPreviousTool = "app.return-to-previous-tool";
@@ -82,13 +85,19 @@ public static class ShortcutCatalog
                 "Capture screen text and translate", "לכידת טקסט מהמסך ותרגום", [G(Key.T, Ctrl | Alt)], true),
             new(ShortcutIds.CaptureText, ShortcutGroup.Global, ShortcutScope.Global,
                 "Capture screen text", "לכידת טקסט מהמסך", [G(Key.C, Ctrl | Alt)], true),
+            // No default keys: each takes a combination from every program, so the user chooses it.
+            new(ShortcutIds.OpenController, ShortcutGroup.Global, ShortcutScope.Global,
+                "Open Controller", "פתיחת הבקר (Controller)", [], true),
+            new(ShortcutIds.OpenCurrentTool, ShortcutGroup.Global, ShortcutScope.Global,
+                "Open current tool", "פתיחת הכלי הנוכחי", [], true),
 
             new(ShortcutIds.NextTool, ShortcutGroup.Navigation, ShortcutScope.Application,
                 "Next tool", "הכלי הבא", [G(Key.PageDown, Alt)], true),
             new(ShortcutIds.PreviousTool, ShortcutGroup.Navigation, ShortcutScope.Application,
                 "Previous tool", "הכלי הקודם", [G(Key.PageUp, Alt)], true),
             new(ShortcutIds.ReturnToPreviousTool, ShortcutGroup.Navigation, ShortcutScope.Application,
-                "Return to the last used tool", "חזרה לכלי האחרון שהיה פתוח", [G(Key.Q, Alt)], true),
+                "Return to the last used tool (with this guide open: close it)",
+                "חזרה לכלי האחרון שהיה פתוח (כשהמדריך פתוח: סגירת המדריך)", [G(Key.Q, Alt)], true),
         };
 
         for (var position = 1; position <= ToolOrder.All.Count; position++)
@@ -114,8 +123,13 @@ public static class ShortcutCatalog
             // Also the mouse's back button. Narrow Settings only: a page goes back to the category list.
             new(ShortcutIds.SettingsBack, ShortcutGroup.Panel, ShortcutScope.Tool,
                 "Back to the Settings categories", "חזרה לקטגוריות ההגדרות", [G(Key.Left, Alt)], false),
+            // Fixed here so no other shortcut can take these keys from the tool order's rows.
+            new(ShortcutIds.MoveTool, ShortcutGroup.Panel, ShortcutScope.Tool,
+                "Move a tool in the order (Settings, Tools page)", "הזזת כלי בסדר הכלים (בדף הכלים בהגדרות)",
+                [G(Key.Up, Alt), G(Key.Down, Alt)], false),
             new(ShortcutIds.ClosePanel, ShortcutGroup.Panel, ShortcutScope.Application,
-                "Close a menu, then the panel", "סגירת תפריט, ואחריו החלונית", [G(Key.Escape)], false),
+                "Close a menu, then the panel; again on the toolbar, reopen it",
+                "סגירת תפריט, ואחריו החלונית; לחיצה נוספת בסרגל הכלים פותחת אותה שוב", [G(Key.Escape)], false),
 
             new(ShortcutIds.Undo, ShortcutGroup.History, ShortcutScope.Application,
                 "Undo: the text first, then the tool's last action", "ביטול: קודם בטקסט, ואחר כך הפעולה האחרונה בכלי",

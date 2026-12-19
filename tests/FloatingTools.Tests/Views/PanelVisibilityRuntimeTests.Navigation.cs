@@ -212,7 +212,11 @@ public sealed partial class PanelVisibilityRuntimeTests
             Invoke(guide.HebrewButton);
             Assert.Equal(FlowDirection.RightToLeft, guide.FlowDirection);
             Assert.Contains(guide.VisibleRows, row => row.Name.Any(character => character is >= 'א' and <= 'ת'));
-            Assert.All(guide.VisibleRows, row => Assert.DoesNotContain(row.Keys, character => character is >= 'א' and <= 'ת'));
+            // Keys are never translated. The one word there is "not set", on the two actions without keys.
+            const string notSet = "לא הוגדר";
+            Assert.Equal(2, guide.VisibleRows.Count(row => row.Keys == notSet));
+            Assert.All(guide.VisibleRows.Where(row => row.Keys != notSet),
+                row => Assert.DoesNotContain(row.Keys, character => character is >= 'א' and <= 'ת'));
 
             Invoke(guide.EnglishButton);
             guide.SearchBox.Text = "undo";

@@ -7,11 +7,28 @@ Moving between tools, ordering them, keyboard shortcuts (one registry, customiza
 - **Previous / Next** (the ‹ › arrows in the panel header, Alt+PageUp / Alt+PageDown) step through the tools in the configured order and wrap around at either end.
   - The panel keeps its position, size (Standard or Large) and dock (side or top). Only the content changes, with no close-and-open animation.
   - The arrows show only while a tool is open (not on the Settings page). Their tooltips name the tool they open and the current keys.
-- **Return to the last tool** (Alt+Q) goes back to the tool used before the current one, and pressing it again returns. With a closed panel it opens the current tool.
+- **Return to the last tool** (Alt+Q) goes back to the tool used before the current one, and pressing it again returns. From Settings, and with a closed panel, it opens the current tool.
+  - With the shortcut guide open, it closes the guide instead: the tool stays, and the keyboard goes back to where the guide was opened from (from the Controller, its instruction box).
+  - A Controller approval shows the Controller for a moment and then puts your view back. That visit is not counted, so Alt+Q still leads to the tool you chose before it. If you open or switch tools yourself while the question is up, your choice stands.
 - **Ctrl+1 … Ctrl+5** open the tool at that position in the order. In the default order these are Controller, Translation, Notes, Quick Chat and Calendar. An order saved before the Controller existed keeps its four tools in place with the Controller first, so Ctrl+1 opens the Controller and the other tools move one key up.
 - The toolbar's tool menu shows the five tools in two rows (four columns), and the expanded toolbar strip has five tiles.
 
 The toolbar view model (`FloatingToolbarViewModel`: `NextToolCommand`, `PreviousToolCommand`, `ReturnToPreviousToolCommand`, `SelectToolAtCommand`) owns navigation. The header arrows, the shortcuts and `NavigationOperations` all use these same commands.
+
+### Opening from another program
+
+Two global shortcuts, **Open Controller** and **Open current tool**, have no keys until you give them some (Settings → Keyboard shortcuts).
+
+- **Open Controller** opens the Controller wherever it is in the tool order. **Open current tool** opens the tool you used last.
+- Each shows the app if it is hidden, opens the panel, brings it forward and puts the keyboard in the page's input. This also happens when the tool is already on screen.
+  - An input of that tool that already has the keyboard (a name being changed, an event being written, a search) keeps it.
+  - Otherwise: the Controller's instruction box; Translation's text box (or the saved words search); the Quick Chat message box; in Notes, the note's text where you were, or the overview's search; in Calendar, an open event editor or events search.
+  - A page without an input (a tool's settings, the PDF reader, the calendar month) stays as it is, and the panel itself takes the keyboard, so Esc and the shortcuts work. Nothing is switched or expanded to find a box.
+- They only navigate: nothing is typed, sent or approved. They do nothing while a screen capture is in progress or the toolbar is being dragged.
+
+### Escape, and Escape again
+
+Esc first closes what is open on top (a menu, the guide, a find bar, a rename, an editor), then the panel. When Esc closes the panel, the toolbar takes the keyboard, and **a second press reopens** the tool or Settings. The offer ends as soon as the toolbar loses the keyboard or anything else opens something. A held key counts once. Esc is not a global shortcut: it does nothing while you work in another program.
 
 ## Tool order
 
@@ -37,15 +54,15 @@ All shortcuts are listed in one registry (`Services/Shortcuts/ShortcutCatalog.cs
 
 | Scope | Shortcuts | Can be changed |
 |---|---|---|
-| Anywhere in Windows (global) | Show or hide (Ctrl+Alt+H), capture and translate (Ctrl+Alt+T), capture text (Ctrl+Alt+C) | Yes |
+| Anywhere in Windows (global) | Show or hide (Ctrl+Alt+H), capture and translate (Ctrl+Alt+T), capture text (Ctrl+Alt+C), Open Controller (not set), Open current tool (not set) | Yes |
 | In FloatingTools | Next / previous tool (Alt+PageDown / Alt+PageUp), return to the last tool (Alt+Q), tool 1–5 (Ctrl+1…5), shortcut guide (F1) | Yes |
-| In FloatingTools | Zoom (Ctrl+Plus / Ctrl+Minus / Ctrl+0), close a menu then the panel (Esc), Undo (Ctrl+Z), Redo (Ctrl+Y, Ctrl+Shift+Z) | No |
+| In FloatingTools | Zoom (Ctrl+Plus / Ctrl+Minus / Ctrl+0), close a menu then the panel (Esc), Undo (Ctrl+Z), Redo (Ctrl+Y, Ctrl+Shift+Z), move a tool in Settings → Tools (Alt+Up / Alt+Down) | No |
 | In a tool | Search (Ctrl+F, also in Settings), lists (Ctrl+A, Ctrl+Click, Shift+Click, Delete, Esc), Notes, Quick Chat, Translation and PDF reader keys, Back in narrow Settings (Alt+Left, mouse back button) | No |
 | In a text box | Typing, select all, copy and paste, Notes formatting (Ctrl+B, Ctrl+I, Ctrl+K, Alt+F10) | No |
 
 ### Choices made in the audit
 
-- **Kept** every established shortcut with its keys: the three global ones, Ctrl+1…4, zoom, Ctrl+F, Esc, F3, Notes formatting, Enter to send or translate, and text editing.
+- **Kept** every established shortcut with its keys: the three global ones, Ctrl+1…4 (now 1…5), zoom, Ctrl+F, Esc, F3, Notes formatting, Enter to send or translate, and text editing.
 - **Alt+PageDown / Alt+PageUp** for next and previous. Nothing else in the app used them, they are not typing keys, and Windows does not reserve them.
 - **Alt+Q** for the last tool. It was unused and is easy to reach with one hand.
 - **F1** opens the guide. It was unused, and F1 is the expected key for help.
@@ -66,19 +83,27 @@ In **Settings → Keyboard shortcuts**, only the shortcuts marked "can be change
   - An in-app shortcut needs Ctrl or Alt, or a function key.
   - Ctrl+Alt with a letter or digit is refused because it is AltGr on some keyboards.
   - A global shortcut needs two modifiers, so other programs keep their keys.
-- **Saving:** changes are saved as `Shortcuts` in the settings file, and only customized entries are written. Saved entries that are invalid or conflicting are ignored at load, and the default applies.
+- **Not set and Off:** a shortcut that never had keys shows **Not set**; one you turned off shows **Off**.
+- **Saving:** changes are saved as `Shortcuts` in the settings file, and only customized entries are written.
+- **Loading:** saved entries are checked against each other and against the fixed keys, not against other shortcuts' defaults, so swapped keys come back as you set them.
+  - If a later version makes one of your keys the default of another shortcut, your choice keeps the key and that shortcut shows Not set until you move yours.
+  - An entry that is unreadable, breaks the rules or uses a fixed key is ignored, and the default applies. Of two saved entries with the same keys, the one listed first in the registry keeps them.
+  - A key that was saved for an app shortcut before it became fixed (Alt+Up, Alt+Down) is ignored in the same way.
 - **Global hotkeys:** changing one re-registers the global hotkeys at once. If another program already holds a combination, Settings says which shortcut is unavailable, and the others keep working.
-- **Keyboard layouts:** shortcuts match keys by their position (virtual key), not by the character typed. They work the same with Hebrew and English layouts.
+- **Keyboard layouts:** shortcuts match Windows virtual keys, not the characters typed. Switching between the standard US English and Hebrew layouts keeps the same virtual key on each letter, digit and navigation key, so those shortcuts stay where they are.
+  - A virtual key is not a physical position: on layouts that move letters (AZERTY, Dvorak and others) a shortcut follows the letter.
+  - Punctuation keys can sit elsewhere in another layout, and the name shown for one (for example "Semicolon") is the US layout's.
+  - The automated tests use virtual keys only. They do not switch the Windows layout, so layouts are checked by hand.
 
 ### The shortcut guide
 
-F1, or **All shortcuts (F1)** in **Settings → Keyboard shortcuts**, opens the guide. It is a compact overlay anchored inside the panel.
+The guide's shortcut (F1 unless you change it), or **All shortcuts** in **Settings → Keyboard shortcuts** or **Keyboard shortcuts guide** in **Settings → Help & about**, opens the guide. It is a compact overlay anchored inside the panel.
 
 - **Content:** it is grouped (Global, Navigation, Panel, Undo, Lists, Notes, Quick Chat, Translation, PDF reader, Text) and shows the current keys, because it is generated from the registry.
 - **Language:** it has its own English / עברית switch. Hebrew lays it out right-to-left, while keys keep their left-to-right order.
 - **Search** filters by name or key.
 - **Scrolling** uses the panel's shared scroll bar and smooth wheel. The bar sits at the reading end: the right in English, the left in Hebrew. It never covers the rows.
-- **Closing:** Esc, a click outside or the close button closes it, and focus returns to where it was. It never changes the panel's layout.
+- **Closing:** Esc, Alt+Q (or the key you gave "return to the last tool"), a click outside or the close button closes it, and focus returns to where it was, or to the page's input when that is gone. It never changes the panel's layout.
 
 ## Selecting and deleting items
 

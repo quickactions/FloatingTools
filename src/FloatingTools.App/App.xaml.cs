@@ -346,7 +346,11 @@ public partial class App : Application
         var toolOrderService = new ToolOrderService(viewModel, settings, coordinator.RequestSettingsSave) { History = history };
         coordinator.History = history;
         coordinator.Shortcuts = shortcutRegistry;
-        var shortcutRouter = new ApplicationShortcutRouter(shortcutRegistry, viewModel) { ShowGuide = panelWindow.ShowShortcutGuide };
+        var shortcutRouter = new ApplicationShortcutRouter(shortcutRegistry, viewModel)
+        {
+            ShowGuide = panelWindow.ShowShortcutGuide,
+            DismissGuide = panelWindow.TryDismissShortcutGuide
+        };
         toolbarWindow.ShortcutRouter = shortcutRouter;
         panelWindow.AttachNavigation(history, new UndoNoticeModel(history), shortcutRouter);
         translationToolViewModel.Settings.ToolOrder = new ToolOrderSettingsViewModel(toolOrderService);
@@ -406,7 +410,9 @@ public partial class App : Application
             settings.Shortcuts = shortcutRegistry.ToSettings();
             coordinator.RequestSettingsSave();
             ApplyNavigationGestures();
-            if (id.Length == 0 || ShortcutCatalog.Find(id)?.Scope == ShortcutScope.Global) coordinator.RefreshGlobalHotkeys();
+            // Any change can matter: a key given to an app shortcut also takes it from a global
+            // shortcut's default.
+            coordinator.RefreshGlobalHotkeys();
         };
 
         var windowOperations = new WindowOperations(coordinator, viewModel);
@@ -499,21 +505,7 @@ public partial class App : Application
         controllerDispatcher.Activity += controllerSettings.Record;
         controllerDispatcher.Activity += controllerToolViewModel.OnActivity;
         controllerSettingsForTool = controllerSettings;
-        // An approval is answered in the Controller tool: show it while the question is open, then put
-        // the owner's view back (only if they did not move on) before anything of the request runs.
-        controllerApprovals.Reveal = async () =>
-        {
-            var panelShown = viewModel.PanelState == PanelState.ActiveTool && windowOperations.IsPanelShown;
-            if (panelShown && viewModel.ActiveTool == ToolId.Controller) return null;
-            var before = viewModel.ActiveTool;
-            if (!(await Operations.Navigation!.ActivateAsync(ToolId.Controller)).Succeeded) return null;
-            return async () =>
-            {
-                if (viewModel.ActiveTool != ToolId.Controller || viewModel.PanelState != PanelState.ActiveTool) return;
-                if (panelShown) await Operations.Navigation!.ActivateAsync(before);
-                else await windowOperations.ClosePanelAsync();
-            };
-        };
+        controllerApprovals.Reveal = ControllerApprovalReveal.For(viewModel, Operations.Navigation!, windowOperations);
         translationToolViewModel.Settings.Controller = controllerSettings;
         // Settings → AI spending & privacy: follows the shared record (changes here, in AI Menu or by requests).
         var aiSpendingSettings = new AiSpendingSettingsViewModel(aiSpending, aiClient, settings, settingsService);

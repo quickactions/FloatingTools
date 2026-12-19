@@ -182,7 +182,7 @@ public sealed partial class SettingsStrings
 
     public string Help => T("Help", "עזרה");
 
-    public string ShortcutGuide => T("Keyboard shortcuts guide (F1)", "מדריך קיצורי המקשים (F1)");
+    public string ShortcutGuide => T("Keyboard shortcuts guide", "מדריך קיצורי המקשים");
 
     public string FormulaGuide => T("Formula guide", "מדריך הנוסחאות");
 

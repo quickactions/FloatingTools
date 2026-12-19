@@ -28,35 +28,54 @@ public sealed class ShortcutRegistry
     public ShortcutRegistry(IReadOnlyDictionary<string, string>? saved = null)
     {
         if (saved is null) return;
-        foreach (var (id, text) in saved)
+
+        // Every saved entry is judged against the other saved entries and the fixed keys only,
+        // never against another shortcut's default: a default is what is left when no saved
+        // choice uses it. So swapped keys load as they were saved, and a saved key survives a
+        // later version that adds it as some shortcut's default. The catalog's order decides
+        // between two saved entries with the same keys, whatever order the file has them in.
+        foreach (var definition in ShortcutCatalog.All)
         {
-            if (ShortcutCatalog.Find(id) is not { IsCustomizable: true } definition) continue;
+            if (!definition.IsCustomizable || !saved.TryGetValue(definition.Id, out var text)) continue;
             if (string.IsNullOrEmpty(text))
             {
-                _overrides[id] = [];
+                _overrides[definition.Id] = [];
                 continue;
             }
 
-            // A saved gesture that no longer passes the rules (or now conflicts) falls back to
-            // the default rather than taking another shortcut's keys.
+            // Keys that no longer pass the rules (or are taken) fall back to the default.
             if (!ShortcutGesture.TryParse(text, out var gesture)
                 || Validate(definition, gesture) is not null
-                || FindConflict(id, gesture) is not null)
+                || IsFixed(gesture)
+                || _overrides.Values.Any(used => used.Contains(gesture)))
             {
                 continue;
             }
 
-            if (Defaults(id).SequenceEqual([gesture])) continue;
-            _overrides[id] = [gesture];
+            _overrides[definition.Id] = [gesture];
         }
+
+        // An entry that only repeats the default is not a change.
+        foreach (var id in _overrides.Keys.Where(id => _overrides[id].SequenceEqual(Defaults(id))).ToArray())
+            _overrides.Remove(id);
     }
+
+    private static bool IsFixed(ShortcutGesture gesture) => ShortcutCatalog.All.Any(
+        definition => !definition.IsCustomizable && definition.Defaults.Contains(gesture));
 
     public event EventHandler<string>? Changed;
 
     public IReadOnlyList<ShortcutDefinition> Definitions => ShortcutCatalog.All;
 
-    public IReadOnlyList<ShortcutGesture> GesturesFor(string id) =>
-        _overrides.TryGetValue(id, out var custom) ? custom : Defaults(id);
+    public IReadOnlyList<ShortcutGesture> GesturesFor(string id)
+    {
+        if (_overrides.TryGetValue(id, out var custom)) return custom;
+        var defaults = Defaults(id);
+        if (_overrides.Count == 0 || ShortcutCatalog.Find(id) is not { IsCustomizable: true }) return defaults;
+        // A default the user gave to another shortcut yields to that choice (and comes back
+        // when the other shortcut moves off it).
+        return [.. defaults.Where(gesture => !_overrides.Values.Any(used => used.Contains(gesture)))];
+    }
 
     public bool IsCustomized(string id) => _overrides.ContainsKey(id);
 
@@ -103,7 +122,10 @@ public sealed class ShortcutRegistry
             next = [value];
         }
 
-        if (GesturesFor(id).SequenceEqual(next)) return new(ShortcutChangeStatus.Unchanged, string.Empty);
+        // Turning off a shortcut whose default another one holds is still a choice to keep.
+        var turnsOffHiddenDefault = next.Count == 0 && !_overrides.ContainsKey(id) && Defaults(id).Count > 0;
+        if (GesturesFor(id).SequenceEqual(next) && !turnsOffHiddenDefault)
+            return new(ShortcutChangeStatus.Unchanged, string.Empty);
         if (Defaults(id).SequenceEqual(next)) _overrides.Remove(id);
         else _overrides[id] = next;
         Changed?.Invoke(this, id);

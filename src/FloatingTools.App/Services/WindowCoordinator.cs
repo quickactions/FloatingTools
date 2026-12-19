@@ -18,6 +18,8 @@ public sealed class WindowCoordinator : FloatingTools.App.Services.Operations.IW
     internal const int ShowHideHotkeyId = 1;
     internal const int ExtractTextHotkeyId = 2;
     internal const int CaptureOnlyHotkeyId = 3;
+    internal const int OpenControllerHotkeyId = 4;
+    internal const int OpenCurrentToolHotkeyId = 5;
 
     private readonly FloatingToolbarViewModel _viewModel;
     private readonly WindowPlacementService _placementService;
@@ -46,6 +48,8 @@ public sealed class WindowCoordinator : FloatingTools.App.Services.Operations.IW
     private bool _exitRequested;
     private string? _pendingCaptureStatus;
     private bool _openTranslationAfterHiddenCapture;
+    // An "open" shortcut pressed while the toolbar was away, finished once it is back.
+    private (bool Requested, ToolId? Tool) _pendingOpen;
     private DispatcherOperation? _pendingSettingsSave;
     private bool _skipPresetZoomLayoutRefresh;
     private bool IsStopping => _isClosing || _exitRequested;
@@ -244,6 +248,45 @@ public sealed class WindowCoordinator : FloatingTools.App.Services.Operations.IW
     }
 
     public PanelWindow PanelWindow { get; }
+
+    /// <summary>
+    /// The "Open Controller" and "Open current tool" shortcuts: shows the app, the panel and the
+    /// tool (<paramref name="tool"/> null: the current one), brings the panel forward and puts
+    /// the keyboard in its input. It only navigates; nothing is sent, saved over or answered.
+    /// </summary>
+    public void OpenTool(ToolId? tool)
+    {
+        if (IsStopping || _captureSuspended || _panelDragSession.IsDragActive) return;
+        if (_visibilitySession.IsHidden || !ToolbarWindow.CanUseNormalPlacement)
+        {
+            _pendingOpen = (true, tool);
+            ShowApplication();
+            return;
+        }
+
+        ShowAndFocusTool(tool);
+    }
+
+    private bool CompletePendingOpen()
+    {
+        if (!_pendingOpen.Requested || _visibilitySession.IsHidden || !ToolbarWindow.CanUseNormalPlacement)
+            return false;
+        var tool = _pendingOpen.Tool;
+        _pendingOpen = default;
+        ShowAndFocusTool(tool);
+        return true;
+    }
+
+    private void ShowAndFocusTool(ToolId? tool)
+    {
+        PanelWindow.HideShortcutGuide();
+        _viewModel.SelectToolCommand.Execute(tool ?? _viewModel.ActiveTool);
+        ShowPanel();
+        if (!PanelWindow.IsVisible) return;
+        // Now, not after an await: Windows lets the hotkey's receiver take the foreground.
+        PanelWindow.Activate();
+        PanelWindow.FocusPrimaryInput();
+    }
 
     public void ShowToolbar()
     {
@@ -572,6 +615,8 @@ public sealed class WindowCoordinator : FloatingTools.App.Services.Operations.IW
         (ShowHideHotkeyId, ShortcutIds.ToggleVisibility, ToggleApplicationVisibility),
         (ExtractTextHotkeyId, ShortcutIds.CaptureAndTranslate, TriggerCaptureAndTranslateFromScreen),
         (CaptureOnlyHotkeyId, ShortcutIds.CaptureText, TriggerExtractTextFromScreen),
+        (OpenControllerHotkeyId, ShortcutIds.OpenController, () => OpenTool(ToolId.Controller)),
+        (OpenCurrentToolHotkeyId, ShortcutIds.OpenCurrentTool, () => OpenTool(null)),
     ];
 
     private void RegisterGlobalHotkeys(IntPtr handle)
@@ -655,6 +700,7 @@ public sealed class WindowCoordinator : FloatingTools.App.Services.Operations.IW
         _restoreAfterCapture = false;
         _restoreCapturePanelOnNormal = false;
         _openTranslationAfterHiddenCapture = false;
+        _pendingOpen = default;
         if (_captureSuspended)
         {
             _visibilitySession.Hide(_capturePanelWasVisible);
@@ -690,6 +736,13 @@ public sealed class WindowCoordinator : FloatingTools.App.Services.Operations.IW
 
         var openCapturedTranslation = _openTranslationAfterHiddenCapture;
         _openTranslationAfterHiddenCapture = false;
+        // Restoring to open a tool: go straight to it rather than to what was shown before.
+        if (CompletePendingOpen())
+        {
+            TryShowPendingCaptureStatus();
+            return;
+        }
+
         if (_visibilitySession.PanelWasVisibleBeforeHide || openCapturedTranslation)
         {
             ShowPanel();
@@ -713,6 +766,7 @@ public sealed class WindowCoordinator : FloatingTools.App.Services.Operations.IW
             if (_capturePanelWasVisible) ShowPanel(); else HidePanel();
         }
         else if (_viewModel.PanelState != PanelState.Closed) ShowPanel();
+        CompletePendingOpen();
         TryShowPendingCaptureStatus();
     }
 
@@ -906,13 +960,20 @@ public sealed class WindowCoordinator : FloatingTools.App.Services.Operations.IW
 
     private async void OnPanelCloseRequested(object? sender, EventArgs e)
     {
+        var closing = _viewModel.PanelState;
         if (_viewModel.PanelState == PanelState.ActiveTool
             && _viewModel.ActiveTool == ToolId.Notes)
         {
             await _notesToolViewModel.LeaveAsync();
         }
 
+        // Escape takes the keyboard back to the toolbar, where a second press reopens the
+        // panel. Not when the user has left for another program meanwhile.
+        var returnToToolbar = e is PanelCloseRequestedEventArgs { FromEscape: true }
+            && closing is PanelState.ActiveTool or PanelState.ApplicationSettings
+            && (PanelWindow.IsActive || ToolbarWindow.IsActive);
         _viewModel.ClosePanelCommand.Execute(null);
+        if (returnToToolbar) ToolbarWindow.TakeKeyboardAfterEscape(closing);
     }
 
     private void OnToolbarDragStarted(object? sender, EventArgs e)

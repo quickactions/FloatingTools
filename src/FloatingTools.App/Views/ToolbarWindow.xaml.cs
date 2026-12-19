@@ -103,13 +103,86 @@ public partial class ToolbarWindow : Window
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (!e.Handled && e.Key == Key.Escape
-            && DataContext is FloatingTools.App.ViewModels.FloatingToolbarViewModel viewModel
-            && viewModel.PanelState != PanelState.Closed)
+        if (e.Handled || e.Key != Key.Escape
+            || DataContext is not FloatingTools.App.ViewModels.FloatingToolbarViewModel viewModel)
+            return;
+
+        // One press, one step: a held Escape neither closes nor reopens anything further.
+        if (e.IsRepeat)
         {
-            viewModel.ClosePanelCommand.Execute(null);
             e.Handled = true;
         }
+        else if (ShortcutRouter?.DismissGuide?.Invoke() == true)
+        {
+            e.Handled = true;
+        }
+        else if (viewModel.PanelState != PanelState.Closed)
+        {
+            var closing = viewModel.PanelState;
+            viewModel.ClosePanelCommand.Execute(null);
+            if (closing is PanelState.ActiveTool or PanelState.ApplicationSettings) ArmEscapeReopen(closing);
+            e.Handled = true;
+        }
+        else if (_escapeReopen is { } closed)
+        {
+            DisarmEscapeReopen();
+            if (closed == PanelState.ApplicationSettings) viewModel.OpenApplicationSettingsCommand.Execute(null);
+            else viewModel.SelectToolCommand.Execute(viewModel.ActiveTool);
+            e.Handled = true;
+        }
+    }
+
+    // ------------------------------------------------------------------ Escape, then Escape again
+
+    // What Escape last closed, while the toolbar keeps the keyboard.
+    private PanelState? _escapeReopen;
+    private System.ComponentModel.INotifyPropertyChanged? _escapeReopenSource;
+
+    internal bool IsEscapeReopenArmed => _escapeReopen is not null;
+
+    /// <summary>After Escape closed the panel from inside it: the toolbar takes the keyboard.</summary>
+    internal void TakeKeyboardAfterEscape(PanelState closed)
+    {
+        if (!IsVisible || WindowState == WindowState.Minimized) return;
+        Activate();
+        if (!IsKeyboardFocusWithin) MainTileButton.Focus();
+        ArmEscapeReopen(closed);
+    }
+
+    private void ArmEscapeReopen(PanelState closed)
+    {
+        DisarmEscapeReopen();
+        if (!IsActive || DataContext is not FloatingTools.App.ViewModels.FloatingToolbarViewModel viewModel) return;
+        _escapeReopen = closed;
+        // Anything that opens something again (a click, a shortcut, an operation) ends the offer.
+        _escapeReopenSource = viewModel;
+        viewModel.PropertyChanged += OnPanelStateWhileArmed;
+    }
+
+    private void DisarmEscapeReopen()
+    {
+        _escapeReopen = null;
+        if (_escapeReopenSource is not null) _escapeReopenSource.PropertyChanged -= OnPanelStateWhileArmed;
+        _escapeReopenSource = null;
+    }
+
+    private void OnPanelStateWhileArmed(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(FloatingTools.App.ViewModels.FloatingToolbarViewModel.PanelState)
+            or nameof(FloatingTools.App.ViewModels.FloatingToolbarViewModel.LastUsedTool))
+            DisarmEscapeReopen();
+    }
+
+    protected override void OnDeactivated(EventArgs e)
+    {
+        base.OnDeactivated(e);
+        DisarmEscapeReopen();
+    }
+
+    protected override void OnIsKeyboardFocusWithinChanged(DependencyPropertyChangedEventArgs e)
+    {
+        base.OnIsKeyboardFocusWithinChanged(e);
+        if (e.NewValue is false) DisarmEscapeReopen();
     }
 
     public void MinimizeUi()
