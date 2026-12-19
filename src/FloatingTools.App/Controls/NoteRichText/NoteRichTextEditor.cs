@@ -41,6 +41,12 @@ public sealed partial class NoteRichTextEditor : RichTextBox, INoteTextEditor
     /// </summary>
     public const string ClipboardFormat = "FloatingTools.Notes.InlineText.v1";
 
+    /// <summary>
+    /// The Markdown behind what Quick Chat copied, so a table pastes into a note as a table.
+    /// Plain text on the clipboard stays what it always was.
+    /// </summary>
+    public const string MarkdownClipboardFormat = "FloatingTools.Notes.Markdown.v1";
+
     private const char HistorySeparator = '\u001F';
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 

@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using FloatingTools.App.Controls;
+using FloatingTools.App.Controls.ChatMarkdown;
 using FloatingTools.App.Controls.NoteRichText;
 using FloatingTools.App.Models;
 using FloatingTools.App.Notes;
@@ -67,6 +68,8 @@ public partial class NotesToolView : UserControl
         _scrollPosition = new NotesScrollPositionKeeper(this,
             NotePageScrollViewer, NotePageContentGrid, NoteBlocksItemsControl);
         IsVisibleChanged += OnIsVisibleChanged;
+        // Before the text editor's own Paste, on every route to it (Ctrl+V, Shift+Insert, a menu).
+        CommandManager.AddPreviewExecutedHandler(this, OnPreviewPasteTable);
         NotePageScrollViewer.PreviewMouseWheel += (_, _) => _imageToggleGeneration++;
         NotePageScrollViewer.PreviewMouseDown += (_, _) => _imageToggleGeneration++;
         DataContextChanged += (_, _) => ObserveImageMetadataOwner();
@@ -202,6 +205,33 @@ public partial class NotesToolView : UserControl
 
     // A text block's editor: the TextBox or the rich text editor (both INoteTextEditor),
     // addressed in TextNoteBlock.Text offsets.
+    /// <summary>
+    /// A table copied in Quick Chat becomes a table of the note. Everything else, and a paste
+    /// into a table cell (tables do not nest), is the editor's ordinary paste.
+    /// </summary>
+    private async void OnPreviewPasteTable(object sender, ExecutedRoutedEventArgs e)
+    {
+        if (e.Command != ApplicationCommands.Paste
+            || DataContext is not NotesToolViewModel { IsReadOnly: false } viewModel
+            || FindTextBlockEditor(e.OriginalSource as DependencyObject) is not { DataContext: TextNoteBlock block } editor
+            || !viewModel.ActiveBlocks.Contains(block)
+            || ClipboardTableMarkdown() is not { } markdown) return;
+
+        e.Handled = true;
+        var text = (INoteTextEditor)editor;
+        FocusTextBlock(await viewModel.PasteMarkdownAsync(block, text.SelectionStart, text.SelectionLength, markdown));
+    }
+
+    private static string? ClipboardTableMarkdown()
+    {
+        string? markdown = null;
+        NoteRichTextEditor.ClipboardRetry(() => markdown =
+            Clipboard.GetDataObject() is { } data && data.GetDataPresent(NoteRichTextEditor.MarkdownClipboardFormat)
+                ? data.GetData(NoteRichTextEditor.MarkdownClipboardFormat) as string
+                : null);
+        return markdown is not null && ChatMarkdownText.HasTable(markdown) ? markdown : null;
+    }
+
     private static TextBoxBase? FindTextBlockEditor(DependencyObject? source) =>
         FindAncestor<TextBoxBase>(source) is { Name: "TextBlockEditor" } editor and INoteTextEditor ? editor : null;
 

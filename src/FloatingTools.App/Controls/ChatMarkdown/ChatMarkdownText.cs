@@ -126,6 +126,11 @@ public static class ChatMarkdownText
         return result.ToString();
     }
 
+    /// <summary>Whether the Markdown holds a table (not one quoted inside code).</summary>
+    public static bool HasTable(string markdown) =>
+        Markdown.Parse(NormalizeMathDelimiters(markdown.Replace("\r\n", "\n", StringComparison.Ordinal)), PlainPipeline)
+            .Descendants<MarkdownTable>().Any();
+
     private static readonly MarkdownPipeline PlainPipeline = new MarkdownPipelineBuilder()
         .UsePipeTables()
         .UseTaskLists()

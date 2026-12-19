@@ -151,6 +151,41 @@ public partial class NotesToolViewModel
     /// A Quick Chat answer's Markdown as Notes blocks. Compact: a note's paragraphs already have
     /// their own spacing, so the importer's blank line between Markdown blocks is left out.
     /// </summary>
+    /// <summary>
+    /// Markdown copied in Quick Chat that holds a table, pasted at a text caret or selection:
+    /// read as "Add to Notes" reads it, inserted as one undoable step. Null when nothing was
+    /// inserted (the note or the text changed while it was being read).
+    /// </summary>
+    public async Task<TextNoteBlock?> PasteMarkdownAsync(
+        TextNoteBlock target,
+        int selectionStart,
+        int selectionLength,
+        string markdown,
+        CancellationToken cancellationToken = default)
+    {
+        if (IsReadOnly || ActiveNote is not { } note) return null;
+        var text = target.Text;
+        IReadOnlyList<NoteBlock> blocks;
+        try
+        {
+            blocks = await MarkdownBlocksAsync(markdown, cancellationToken);
+        }
+        catch (NoteImportException)
+        {
+            return null;
+        }
+
+        if (IsReadOnly || !ReferenceEquals(ActiveNote, note) || !note.Blocks.Contains(target) || target.Text != text)
+            return null;
+        if (_activeNoteEditor.InsertBlocksIntoText(
+                note, target, selectionStart, selectionLength, blocks, MaximumUndoOperationsPerNote) is not { } inserted)
+            return null;
+        MarkNoteChanged(note, scheduleSave: false);
+        await SaveSnapshotAsync(cancellationToken);
+        await DeleteUnreferencedAssetsAsync(inserted.EvictedAssets, cancellationToken);
+        return inserted.FocusTarget;
+    }
+
     private async Task<IReadOnlyList<NoteBlock>> MarkdownBlocksAsync(string markdown, CancellationToken cancellationToken)
     {
         var result = await MarkdownImport.ConvertAsync(

@@ -824,7 +824,7 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable, IN
     {
         if (message?.CanCopy == true)
         {
-            _clipboardService.SetText(message.Text!);
+            _clipboardService.SetMarkdown(message.Text!);
         }
     }
 

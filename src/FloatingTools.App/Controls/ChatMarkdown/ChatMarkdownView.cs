@@ -151,7 +151,16 @@ public sealed class ChatMarkdownView : RichTextBox
         if (Selection.IsEmpty) return null;
         var selection = ReadSelection();
         if (!selection.HasFormulas || selection.Text.Length == 0) return null;
-        return NoteRichTextEditor.CreateClipboardData(selection.Spans, plainText: selection.ClipboardText);
+        var data = NoteRichTextEditor.CreateClipboardData(selection.Spans, plainText: selection.ClipboardText);
+        AddTableMarkdown(data);
+        return data;
+    }
+
+    /// <summary>Selected table cells, for Notes to paste as a table; nothing else changes.</summary>
+    private void AddTableMarkdown(IDataObject data)
+    {
+        if (ChatSelectionMarkdown.WithTables(Selection.Start, Selection.End) is { } markdown)
+            data.SetData(NoteRichTextEditor.MarkdownClipboardFormat, markdown);
     }
 
     private void OnPreviewCopy(object sender, ExecutedRoutedEventArgs e)
@@ -163,8 +172,16 @@ public sealed class ChatMarkdownView : RichTextBox
 
     private void OnCopying(object sender, DataObjectCopyingEventArgs e)
     {
+        // Copy of prose and tables is WPF's own (other programs keep the rich table); Notes'
+        // table source rides along.
+        if (!e.IsDragDrop)
+        {
+            AddTableMarkdown(e.DataObject);
+            return;
+        }
+
         // Dragging a selection out carries the same text as Copy.
-        if (!e.IsDragDrop || CreateSelectionData() is not { } data) return;
+        if (CreateSelectionData() is not { } data) return;
         e.CancelCommand();
         DragDrop.DoDragDrop(this, data, DragDropEffects.Copy);
     }
@@ -667,8 +684,12 @@ public sealed class ChatMarkdownView : RichTextBox
         if (NotesDestinations is { } destinations)
         {
             // The two destinations (last opened note, new note), looked up as the menu opens.
-            var notes = new MenuItem { Header = selection.Length > 0 ? "Add selection to Notes" : "Add answer to Notes" };
-            NotesDestinationMenu.Fill(notes, destinations.For(selection.Length > 0 ? selection : Markdown));
+            // A selected table goes to Notes as a table, not as tab-separated text. Empty cells
+            // have no text but are still a selection, never the whole answer.
+            var cells = ChatSelectionMarkdown.WithTables(Selection.Start, Selection.End);
+            var content = cells ?? (selection.Length > 0 ? selection : Markdown);
+            var notes = new MenuItem { Header = cells is not null || selection.Length > 0 ? "Add selection to Notes" : "Add answer to Notes" };
+            NotesDestinationMenu.Fill(notes, destinations.For(content));
             menu.Items.Add(notes);
         }
     }

@@ -52,7 +52,7 @@
 | Markdown import (pipe tables) | Notes table. The header row comes from the Markdown header. Cell formatting, links and `$formulas$` are kept, and centred columns stay centred. `\|` in a cell is a pipe, in code and math too. |
 | HTML import | Notes table. The header row comes from `thead`, or from a first row of `th` cells. Other `th` cells are bold. A `colspan` becomes empty cells. A table nested in another stays text. |
 | Quick Chat → Add to Notes | Notes table, as a new note or appended to the last opened note, between the paragraphs around it. It is one Undo step. |
-| Quick Chat copy → paste | Text, one line per row (the clipboard keeps no table structure). |
+| Quick Chat copy → paste | A table, as with Add to Notes (selected cells, or the whole answer with its Copy button). Into a table cell: text. |
 | Translation, screen OCR | Plain text, unchanged. |
 | Word | A native, editable table. It is right to left for a Hebrew table, and the header row repeats on each page. Cell formatting is kept, and formulas become Office Math. |
 | Markdown | A standard pipe table. A table without a header row gets an empty header, so no cell becomes a heading. A cell's line breaks become `<br>`; `|` is escaped. Exported tables import back as the same tables. |

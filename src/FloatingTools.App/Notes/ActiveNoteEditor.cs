@@ -307,7 +307,7 @@ public sealed class ActiveNoteEditor
 
         var imageBlock = CreateImageBlock(image);
         var (focusTarget, evictedAssets) = InsertBlockIntoText(
-            note, target, selectionStart, selectionLength, imageBlock, maximumUndoOperations);
+            note, target, selectionStart, selectionLength, [imageBlock], maximumUndoOperations);
         return new ImageInsertionResult(note, imageBlock, focusTarget, evictedAssets);
     }
 
@@ -321,7 +321,7 @@ public sealed class ActiveNoteEditor
         TextNoteBlock target,
         int selectionStart,
         int selectionLength,
-        NoteBlock block,
+        IReadOnlyList<NoteBlock> blocks,
         int maximumUndoOperations)
     {
         var start = Math.Clamp(selectionStart, 0, target.Text.Length);
@@ -369,24 +369,34 @@ public sealed class ActiveNoteEditor
             {
                 // Math metadata first: a rich text editor reloads when Text changes.
                 SetContent(target, afterPart, keepsOpaque ? target.Formatting : afterFormatting);
-                note.Blocks.Insert(index, block);
+                InsertAll(index);
+                // The line that was there does not join inserted text.
+                if (blocks[^1] is TextNoteBlock) target.PreserveBoundaryBefore = true;
             }
             else
             {
                 SetContent(target, beforePart, keepsOpaque ? target.Formatting : beforeFormatting);
-                note.Blocks.Insert(index + 1, block);
+                InsertAll(index + 1);
                 // A nonempty suffix is document content, not an automatic editor.
                 if (after.Length > 0)
                 {
                     focusTarget = new TextNoteBlock
                     {
                         Text = afterPart.Text,
-                        PreserveBoundaryBefore = consumedSplitBoundary,
+                        // After inserted text, the rest of the line stays its own paragraph.
+                        PreserveBoundaryBefore = consumedSplitBoundary || blocks[^1] is TextNoteBlock,
                         MathInputs = afterPart.Inputs.Count > 0 ? afterPart.Inputs.ToList() : null,
                         MathEscapes = afterPart.Escapes,
                         Formatting = keepsOpaque ? null : afterFormatting
                     };
-                    note.Blocks.Insert(index + 2, focusTarget);
+                    note.Blocks.Insert(index + 1 + blocks.Count, focusTarget);
+                }
+                // An empty paragraph that only gave the place is not left above inserted text.
+                else if (target.Text.Length == 0 && blocks[0] is TextNoteBlock)
+                {
+                    note.Blocks.Remove(target);
+                    if (ReferenceEquals(focusTarget, target))
+                        focusTarget = blocks.OfType<TextNoteBlock>().Last();
                 }
             }
             EnsureTextBlock(note);
@@ -394,6 +404,15 @@ public sealed class ActiveNoteEditor
         SealStructuralSnapshot(note);
 
         return (focusTarget, evictedAssets);
+
+        void InsertAll(int at)
+        {
+            foreach (var block in blocks)
+            {
+                if (block is TextNoteBlock text) text.PreserveBoundaryBefore = at > 0;
+                note.Blocks.Insert(at++, block);
+            }
+        }
 
         static void SetContent(TextNoteBlock text, InlineMathContent content, NoteTextFormatting? formatting)
         {
@@ -441,7 +460,7 @@ public sealed class ActiveNoteEditor
     {
         if (!TryGetOwner(target, out var owner) || !ReferenceEquals(owner, note)) return null;
         var (focusTarget, evictedAssets) = InsertBlockIntoText(
-            note, target, selectionStart, selectionLength, document, maximumUndoOperations);
+            note, target, selectionStart, selectionLength, [document], maximumUndoOperations);
         return new DocumentInsertionResult(note, document, focusTarget, evictedAssets);
     }
 
@@ -487,6 +506,22 @@ public sealed class ActiveNoteEditor
         return new DocumentDeletionResult(document.AssetFileName, evictedAssets);
     }
 
+    /// <summary>
+    /// Pasted content with its own structure (text and tables) at a text caret or selection,
+    /// splitting the text like an image, as one undoable step.
+    /// </summary>
+    public (TextNoteBlock FocusTarget, string[] EvictedAssets)? InsertBlocksIntoText(
+        NoteDocument note,
+        TextNoteBlock target,
+        int selectionStart,
+        int selectionLength,
+        IReadOnlyList<NoteBlock> blocks,
+        int maximumUndoOperations)
+    {
+        if (blocks.Count == 0 || !TryGetOwner(target, out var owner) || !ReferenceEquals(owner, note)) return null;
+        return InsertBlockIntoText(note, target, selectionStart, selectionLength, blocks, maximumUndoOperations);
+    }
+
     // ------------------------------------------------------------------ tables
 
     /// <summary>A table at a text caret or selection, splitting the text like an image.</summary>
@@ -499,7 +534,7 @@ public sealed class ActiveNoteEditor
         int maximumUndoOperations)
     {
         if (!TryGetOwner(target, out var owner) || !ReferenceEquals(owner, note)) return null;
-        var (_, evictedAssets) = InsertBlockIntoText(note, target, selectionStart, selectionLength, table, maximumUndoOperations);
+        var (_, evictedAssets) = InsertBlockIntoText(note, target, selectionStart, selectionLength, [table], maximumUndoOperations);
         return new TableInsertionResult(table, evictedAssets);
     }
 
@@ -636,7 +671,7 @@ public sealed class ActiveNoteEditor
 
         var formula = new FormulaNoteBlock();
         var (_, evictedAssets) = InsertBlockIntoText(
-            note, target, selectionStart, selectionLength, formula, maximumUndoOperations);
+            note, target, selectionStart, selectionLength, [formula], maximumUndoOperations);
         return new FormulaInsertionResult(note, formula, _undoHistories[note.Id][^1], evictedAssets);
     }
 
