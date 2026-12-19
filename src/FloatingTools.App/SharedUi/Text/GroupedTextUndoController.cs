@@ -65,6 +65,9 @@ internal sealed class GroupedTextUndoController
     private GroupedTextSelection _externalBefore;
     private readonly bool _previousNativeUndoSetting;
 
+    /// <summary>The time edits are stamped with (tests hold it still so a slow machine adds no pause).</summary>
+    internal Func<long> Clock { get; set; } = static () => Environment.TickCount64;
+
     internal GroupedTextUndoController(TextBox editor)
         : this(new TextBoxGroupedTextTarget(editor))
     {
@@ -313,7 +316,7 @@ internal sealed class GroupedTextUndoController
             if (recordExternal)
             {
                 _history.RecordChange(_target.HistoryText, _externalBefore, CurrentSelection(),
-                    GroupedTextEditKind.External, Environment.TickCount64);
+                    GroupedTextEditKind.External, Clock());
                 _pendingEdit = GroupedTextEditKind.External;
                 _pendingEditRecorded = true;
             }
@@ -353,7 +356,7 @@ internal sealed class GroupedTextUndoController
         }
 
         _history.RecordChange(_target.HistoryText, _beforeEdit, CurrentSelection(),
-            kind.Value, Environment.TickCount64);
+            kind.Value, Clock());
         _pendingEditRecorded = true;
         RestartPauseTimer();
     }
@@ -393,7 +396,7 @@ internal sealed class GroupedTextUndoController
     private void OnPauseElapsed(object? sender, EventArgs e)
     {
         _pauseTimer.Stop();
-        _history.CloseAfterPause(Environment.TickCount64);
+        _history.CloseAfterPause(Clock());
         if (_history.HasOpenGroup && !_history.IsComposing)
             RestartPauseTimer();
     }
@@ -404,7 +407,7 @@ internal sealed class GroupedTextUndoController
         if (_history.HasOpenGroup && !_history.IsComposing)
         {
             _pauseTimer.Interval = TimeSpan.FromMilliseconds(
-                _history.MillisecondsUntilPause(Environment.TickCount64));
+                _history.MillisecondsUntilPause(Clock()));
             _pauseTimer.Start();
         }
     }
@@ -424,7 +427,7 @@ internal sealed class GroupedTextUndoController
     {
         if (_target.HistoryText == _history.CurrentText) return;
         CloseGroup();
-        _history.RecordChange(_target.HistoryText, before, CurrentSelection(), GroupedTextEditKind.External, Environment.TickCount64);
+        _history.RecordChange(_target.HistoryText, before, CurrentSelection(), GroupedTextEditKind.External, Clock());
     }
 
     private GroupedTextSelection CurrentSelection() =>

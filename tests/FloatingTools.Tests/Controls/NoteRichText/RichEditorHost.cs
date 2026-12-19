@@ -61,6 +61,7 @@ internal sealed class RichEditorHost : IDisposable
         Focus();
         foreach (var character in text)
         {
+            SyntheticTyping.Prepare(Editor);
             if (character == ' ') Key(System.Windows.Input.Key.Space);
             else if (character == '\n') Key(System.Windows.Input.Key.Enter);
             else TextCompositionManager.StartComposition(new TextComposition(InputManager.Current, Editor, character.ToString()));
@@ -68,10 +69,11 @@ internal sealed class RichEditorHost : IDisposable
         }
     }
 
-    /// <summary>A key press through the input manager (modifiers come from the physical keyboard).</summary>
+    /// <summary>A key press through the input manager, with no modifier held.</summary>
     public void Key(Key key)
     {
         Focus();
+        SyntheticTyping.Prepare(Editor);
         var source = PresentationSource.FromVisual(Editor)!;
         InputManager.Current.ProcessInput(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
         Drain();
@@ -93,6 +95,7 @@ internal sealed class RichEditorHost : IDisposable
         var source = PresentationSource.FromVisual(Editor)!;
         foreach (var character in text)
         {
+            SyntheticTyping.Prepare(Editor);
             if (character == ' ')
                 InputManager.Current.ProcessInput(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, System.Windows.Input.Key.Space) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
             else TextCompositionManager.StartComposition(new TextComposition(InputManager.Current, Editor, character.ToString()));
@@ -106,6 +109,7 @@ internal sealed class RichEditorHost : IDisposable
     {
         foreach (var character in text)
         {
+            SyntheticTyping.Prepare(Keyboard.FocusedElement);
             TextCompositionManager.StartComposition(new TextComposition(InputManager.Current, (IInputElement)Keyboard.FocusedElement, character.ToString()));
             Drain();
         }
@@ -114,6 +118,7 @@ internal sealed class RichEditorHost : IDisposable
     /// <summary>A key press to whatever has keyboard focus.</summary>
     public void KeyToFocused(Key key)
     {
+        SyntheticTyping.Prepare(Keyboard.FocusedElement);
         var source = PresentationSource.FromVisual((Visual)Keyboard.FocusedElement)!;
         var args = new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
         InputManager.Current.ProcessInput(args);

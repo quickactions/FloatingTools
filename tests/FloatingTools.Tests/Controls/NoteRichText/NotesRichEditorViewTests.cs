@@ -28,7 +28,7 @@ namespace FloatingTools.Tests.Controls.NoteRichText;
 /// sizes, baseline, accessibility and performance, all in saved-text offsets.
 /// </summary>
 [Collection(WpfResourceCollection.Name)]
-public sealed class NotesRichEditorViewTests(ITestOutputHelper output)
+public sealed partial class NotesRichEditorViewTests(ITestOutputHelper output)
 {
     // ------------------------------------------------------------------ F. switch
 
@@ -416,6 +416,7 @@ public sealed class NotesRichEditorViewTests(ITestOutputHelper output)
                 var source = PresentationSource.FromVisual(target)!;
                 foreach (var character in text)
                 {
+                    SyntheticTyping.Prepare(target);
                     if (character == ' ') InputManager.Current.ProcessInput(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.Space) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
                     else TextCompositionManager.StartComposition(new TextComposition(InputManager.Current, target, character.ToString()));
                 }
@@ -774,6 +775,7 @@ public sealed class NotesRichEditorViewTests(ITestOutputHelper output)
         {
             foreach (var character in text)
             {
+                SyntheticTyping.Prepare(editor);
                 TextCompositionManager.StartComposition(new TextComposition(InputManager.Current, editor, character.ToString()));
                 Drain();
             }
@@ -781,6 +783,7 @@ public sealed class NotesRichEditorViewTests(ITestOutputHelper output)
 
         internal void Key(NoteRichTextEditor editor, Key key)
         {
+            SyntheticTyping.Prepare(editor);
             var source = PresentationSource.FromVisual(editor)!;
             InputManager.Current.ProcessInput(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
             Drain();
