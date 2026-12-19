@@ -8,6 +8,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using FloatingTools.App.Models;
 using FloatingTools.App.Notes.Formatting;
@@ -591,7 +592,7 @@ public sealed class NotesOverviewTests
     [InlineData("Light")]
     public void EveryRow_HasOneStructure_TitleColumn_DateColumn_FixedMenu_WhateverTheTitlesLanguage(string theme) => WpfTestApplication.RunInTheme(theme, () =>
     {
-        using var o = new Overview(0, 300, 560, Rows());
+        using var o = new Overview(0, 340, 560, Rows()); // wide enough for the short titles to fit
         var rows = RowsOf(o);
         Assert.Equal(MixedTitles.Length, rows.Count);
 
@@ -648,6 +649,67 @@ public sealed class NotesOverviewTests
         Assert.Single(rows, row => InteractionState.GetIsSelected(row.RowButton));
         Assert.Equal("Modified " + rows[0].Date.Text, AutomationProperties.GetName(rows[0].Date));
     });
+
+    /// <summary>
+    /// At the Standard panel width the long Hebrew title is cut off. The ellipsis has no
+    /// character positions, so the start edge is judged from the rendered pixels.
+    /// </summary>
+    [Theory]
+    [InlineData("Dark", false)]
+    [InlineData("Dark", true)]
+    [InlineData("Light", false)]
+    [InlineData("Light", true)]
+    public void ATruncatedHebrewTitle_IsDrawnFromTheInterfacesStartEdge(string theme, bool mirrored) => WpfTestApplication.RunInTheme(theme, () =>
+    {
+        using var o = new Overview(0, 300, 560, Rows());
+        if (mirrored) o.Vm.UiFlowDirection = FlowDirection.RightToLeft;
+        o.Drain();
+        var title = RowsOf(o)[0].Title;
+        var full = new TextBlock
+        {
+            Text = title.Text, FontFamily = title.FontFamily, FontSize = title.FontSize,
+            FontWeight = title.FontWeight, FlowDirection = title.FlowDirection
+        };
+        full.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Assert.True(full.DesiredSize.Width > title.ActualWidth, "the title is meant to be cut off here");
+
+        var column = o.OnScreen(title);
+        var drawn = DrawnColumns(o, column);
+        var characters = Ink(o, title);
+        if (mirrored)
+        {
+            Assert.InRange(column.Right - drawn.Right, -1, 3);
+            Assert.True(characters.Left - drawn.Left > 4, "an ellipsis is drawn past the last character");
+        }
+        else
+        {
+            // Right to left text in a left to right interface: the ellipsis is at the start edge.
+            Assert.InRange(drawn.Left - column.Left, -1, 3);
+            Assert.True(characters.Left - drawn.Left > 4, "an ellipsis is drawn before the text");
+        }
+    });
+
+    /// <summary>The first and last pixel columns (window coordinates) drawn inside an area.</summary>
+    private static (double Left, double Right) DrawnColumns(Overview o, Rect area)
+    {
+        var view = o.View;
+        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(view.ActualWidth), (int)Math.Ceiling(view.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(view);
+        var stride = bitmap.PixelWidth * 4;
+        var pixels = new byte[stride * bitmap.PixelHeight];
+        bitmap.CopyPixels(pixels, stride, 0);
+        int left = (int)Math.Floor(area.Left), right = (int)Math.Ceiling(area.Right);
+        int top = (int)Math.Ceiling(area.Top), bottom = (int)Math.Floor(area.Bottom);
+        var background = top * stride + left * 4;
+        var drawn = Enumerable.Range(left, right - left).Where(x => Enumerable.Range(top, bottom - top).Any(y =>
+        {
+            var at = y * stride + x * 4;
+            return Math.Abs(pixels[at] - pixels[background]) + Math.Abs(pixels[at + 1] - pixels[background + 1])
+                + Math.Abs(pixels[at + 2] - pixels[background + 2]) > 60;
+        })).ToList();
+        Assert.NotEmpty(drawn);
+        return (drawn[0], drawn[^1] + 1);
+    }
 
     [Fact]
     public void ARightToLeftInterface_MirrorsEveryRowTogether_NeverRowByRow() => WpfTestApplication.Run(() =>
