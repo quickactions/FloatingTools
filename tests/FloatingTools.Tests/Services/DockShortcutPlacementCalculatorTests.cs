@@ -58,6 +58,8 @@ public sealed class DockShortcutPlacementCalculatorTests
     [InlineData(0, 0, 1920, 1080, 1.25, PanelSizePreset.Standard, 140)]
     [InlineData(0, 0, 1366, 768, 1.0, PanelSizePreset.Standard, 80)]
     [InlineData(-1920, -100, 1920, 1080, 1.5, PanelSizePreset.Standard, 80)]
+    [InlineData(0, 0, 1920, 1080, 1.0, PanelSizePreset.Large, 100)]
+    [InlineData(0, 0, 2560, 1440, 1.5, PanelSizePreset.Large, 100)]
     public void SideShortcut_CentersVisiblePanelAndKeepsCurrentAttachment(
         int left, int top, int width, int height, double scale,
         PanelSizePreset preset, double zoom)
@@ -78,6 +80,27 @@ public sealed class DockShortcutPlacementCalculatorTests
                 result.VisibleSize.VisibleHeightPixels);
             Assert.Equal(new PixelPoint(result.ToolbarBounds.Left, result.ToolbarBounds.Top),
                 aligned.ToolbarPosition);
+        }
+    }
+
+    [Theory]
+    [InlineData(1920, 1080, 1.0)]
+    [InlineData(1920, 1080, 1.5)]
+    [InlineData(1366, 768, 1.25)]
+    [InlineData(1280, 720, 1.5)]
+    public void ShortcutDocks_KeepPanelAndToolbarInsideTheWorkArea(int width, int height, double scale)
+    {
+        var monitor = Monitor(0, 0, width, height, scale);
+        foreach (var dock in new[] { DockSide.Top, DockSide.Left, DockSide.Right })
+        foreach (var opening in new[] { TopOpeningDirection.Left, TopOpeningDirection.Right })
+        foreach (var preset in new[] { PanelSizePreset.Standard, PanelSizePreset.Large })
+        {
+            var result = DockShortcutPlacementCalculator.Calculate(dock, opening, monitor, preset, 100);
+            var work = monitor.WorkArea;
+            Assert.InRange(result.PanelPosition.X, work.Left, work.Right - result.VisibleSize.VisibleWidthPixels);
+            Assert.InRange(result.PanelPosition.Y, work.Top, work.Bottom - result.VisibleSize.VisibleHeightPixels);
+            Assert.InRange(result.ToolbarBounds.Left, work.Left, work.Right - result.ToolbarBounds.Width);
+            Assert.InRange(result.ToolbarBounds.Top, work.Top, work.Bottom - result.ToolbarBounds.Height);
         }
     }
 

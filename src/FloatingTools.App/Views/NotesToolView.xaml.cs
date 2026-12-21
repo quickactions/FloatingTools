@@ -543,6 +543,7 @@ public partial class NotesToolView : UserControl
     // keyboard users, so a pointer user sees nothing change.
     private void NotesSettingsPage_OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
+        if (IsDockTransitionCaptured) return;
         if (e.NewValue is true)
         {
             Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
@@ -898,12 +899,19 @@ public partial class NotesToolView : UserControl
         else if (e.Key == Key.Escape) { e.Handled = true; CancelImageRename(); Focus(); }
     }
 
+    // The toolbar takes the keyboard when its cube is pressed to move the panel: a title being
+    // typed waits for it, like a formula draft does.
+    private static bool IsToolbarFocus(IInputElement? focus) =>
+        focus is DependencyObject element && Window.GetWindow(element) is ToolbarWindow;
+
     private void ImageTitleEditor_OnLostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
-        => CancelImageRename();
+    {
+        if (!IsToolbarFocus(e.NewFocus)) CancelImageRename();
+    }
 
     private void ImageTitleEditor_OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        if (sender is not TextBox editor || !editor.IsVisible) return;
+        if (IsDockTransitionCaptured || sender is not TextBox editor || !editor.IsVisible) return;
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
             if (!editor.IsVisible || editor.DataContext is not ImageNoteBlock { IsRenamingTitle: true }) return;
@@ -1780,7 +1788,8 @@ public partial class NotesToolView : UserControl
         object sender,
         KeyboardFocusChangedEventArgs e)
     {
-        if (DataContext is NotesToolViewModel viewModel
+        if (!IsToolbarFocus(e.NewFocus)
+            && DataContext is NotesToolViewModel viewModel
             && viewModel.RenamingNote is not null)
         {
             viewModel.CancelRenameCommand.Execute(null);
@@ -1791,6 +1800,7 @@ public partial class NotesToolView : UserControl
         object sender,
         DependencyPropertyChangedEventArgs e)
     {
+        if (IsDockTransitionCaptured) return;
         if (sender is TextBox editor) GroupedTextHistory.Reset(editor);
         if (e.NewValue is not true || sender is not TextBox textBox)
         {
@@ -1899,12 +1909,22 @@ public partial class NotesToolView : UserControl
 
     private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
+        // A title being typed waits out a dock move (the panel is hidden and shown again), but a
+        // real close, or another tool, ends it as it always has: reopening shows no stale editor.
+        if (e.NewValue is false && !IsDockTransitionCaptured) CancelUnfinishedRenames();
         if (e.NewValue is not true || _hasShownOnce) return;
         _hasShownOnce = true;
         // Preserve the existing fresh-view editing default. Subsequent shows of
         // this same live view must leave its caret and reading position alone.
         FocusTextBlock((DataContext as NotesToolViewModel)?.ActiveBlocks
             .OfType<TextNoteBlock>().LastOrDefault());
+    }
+
+    internal void CancelUnfinishedRenames()
+    {
+        CancelImageRename();
+        if (DataContext is NotesToolViewModel { RenamingNote: not null } viewModel)
+            viewModel.CancelRenameCommand.Execute(null);
     }
 
     private void FocusTextBlock(TextNoteBlock? block)

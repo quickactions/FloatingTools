@@ -34,6 +34,7 @@ public sealed class WindowCoordinator : FloatingTools.App.Services.Operations.IW
     private readonly ThemeService _themeService;
     private readonly ExitWorkflow _exitWorkflow;
     private readonly PanelDragVisibilitySession _panelDragSession = new();
+    private bool _returnKeyboardToPanel;
     private readonly ApplicationVisibilitySession _visibilitySession = new();
     private bool _isClosing;
     private bool _globalHotkeysRegistered;
@@ -986,6 +987,10 @@ public sealed class WindowCoordinator : FloatingTools.App.Services.Operations.IW
 
         ToolbarWindow.UpdatePanelConnection(null);
 
+        // Asked before the panel is hidden, which itself moves the keyboard away.
+        _returnKeyboardToPanel = PanelWindow.IsVisible
+            && (PanelWindow.IsActive || ToolbarWindow.TookKeyboardFrom(PanelWindow));
+
         if (PanelWindow.IsVisible)
         {
             PanelWindow.BeginDockTransition();
@@ -998,6 +1003,8 @@ public sealed class WindowCoordinator : FloatingTools.App.Services.Operations.IW
         var shouldRestore = _panelDragSession.Complete(
             _viewModel.PanelState,
             _isClosing);
+        var returnKeyboard = _returnKeyboardToPanel;
+        _returnKeyboardToPanel = false;
 
         try
         {
@@ -1018,6 +1025,13 @@ public sealed class WindowCoordinator : FloatingTools.App.Services.Operations.IW
         finally
         {
             PanelWindow.EndDockTransition();
+        }
+
+        // Only while FloatingTools still has the keyboard: never pull it back from another app.
+        if (returnKeyboard && shouldRestore && PanelWindow.IsVisible
+            && (ToolbarWindow.IsActive || PanelWindow.IsActive))
+        {
+            PanelWindow.ReturnKeyboard();
         }
     }
 
@@ -1178,6 +1192,9 @@ public sealed class WindowCoordinator : FloatingTools.App.Services.Operations.IW
 
         if (_viewModel.PanelState == PanelState.Closed)
         {
+            // A close ends an unfinished title even when a drag already hid the panel (no
+            // visibility change is left to do it); a completed dock move never reaches here.
+            PanelWindow.ExistingNotesView?.CancelUnfinishedRenames();
             if (_viewModel.ActiveTool == ToolId.Notes)
             {
                 await _notesToolViewModel.LeaveAsync();

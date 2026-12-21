@@ -30,6 +30,24 @@ Two global shortcuts, **Open Controller** and **Open current tool**, have no key
 
 Esc first closes what is open on top (a menu, the guide, a find bar, a rename, an editor), then the panel. When Esc closes the panel, the toolbar takes the keyboard, and **a second press reopens** the tool or Settings. The offer ends as soon as the toolbar loses the keyboard or anything else opens something. A held key counts once. Esc is not a global shortcut: it does nothing while you work in another program.
 
+## Docking the panel
+
+The toolbar cube moves the panel between the top edge and the two sides.
+
+| Gesture on the cube | Docked on a side | Docked on top |
+|---|---|---|
+| Click | opens or closes the panel | opens or closes the panel |
+| Double-click | moves to Top | moves to the preferred side |
+| Triple-click | moves to the other side | moves to the side opposite the preferred one |
+| Drag | docks on the edge you drop it next to | docks on the edge you drop it next to |
+
+- The **preferred side** follows the app language: left in English, right in Hebrew. It is not a separate setting.
+- A click waits for the Windows double-click time before it acts, and so does a double-click, so that a triple-click moves the panel once. A fourth click does nothing. A drag that starts on the second press cancels the double-click.
+- A double- or triple-click centres the panel along the new edge, with the toolbar attached to that edge beside it. A drag to a side keeps the height you drop it at.
+- A move keeps the tool, whether the panel is open, its size and zoom, and what you were typing: drafts, the caret and selection, and an unfinished note title, image title, formula or calendar event. Closing the panel, or switching tool, still cancels an unfinished note or image title.
+- If the keyboard was in the panel when you pressed the cube, it goes back there after the move. The panel comes back without taking the foreground, so a window you switched to mid-drag keeps it; opening the panel yourself still activates it.
+- An API key typed but not saved in AI settings is cleared whenever the panel is hidden, a move included.
+
 ## Tool order
 
 **Settings → Tools** lists the tools in order:

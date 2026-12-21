@@ -71,8 +71,19 @@ public partial class CalendarToolView : UserControl
         UpdateDayPanelSizing();
     }
 
-    internal void CaptureDockTransitionScroll() => _scrollPositionKeeper.CaptureDockTransition();
-    internal void ClearDockTransitionScroll() => _scrollPositionKeeper.EndDockTransition();
+    // A dock move hides and re-shows the panel: the event editor keeps its caret and undo history.
+    private bool _isDockTransition;
+    internal void CaptureDockTransitionScroll()
+    {
+        _isDockTransition = true;
+        _scrollPositionKeeper.CaptureDockTransition();
+    }
+
+    internal void ClearDockTransitionScroll()
+    {
+        _isDockTransition = false;
+        _scrollPositionKeeper.EndDockTransition();
+    }
     internal void CaptureLayoutChange() => _scrollPositionKeeper.CaptureLayout();
     internal void RestoreLayoutChange() => _scrollPositionKeeper.RestoreLayout();
     internal bool IsDayScrollRestorePending => _scrollPositionKeeper.IsDayRestorePending;
@@ -522,6 +533,7 @@ public partial class CalendarToolView : UserControl
         object sender,
         DependencyPropertyChangedEventArgs e)
     {
+        if (_isDockTransition) return;
         if (sender is TextBox editor) GroupedTextHistory.Reset(editor);
         if (e.NewValue is true && sender is TextBox textBox)
         {

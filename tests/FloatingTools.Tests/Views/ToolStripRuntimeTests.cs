@@ -305,6 +305,35 @@ public sealed partial class ToolStripRuntimeTests
         });
 
     [Fact]
+    public void DragStartedOnTheSecondPress_CancelsTheDoubleClickAndKeepsTheNextClick()
+        => WpfTestApplication.Run(() =>
+        {
+            using var fixture = new Fixture(DockSide.Left);
+            var toolbar = fixture.Toolbar;
+            toolbar.Show();
+            var main = (Button)toolbar.FindName("MainTileButton");
+            var dockRequests = new List<DockShortcutClick>();
+            var singleRequests = 0;
+            toolbar.DockShortcutRequested += dockRequests.Add;
+            toolbar.TranslationRequested += (_, _) => singleRequests++;
+
+            Click(main);
+            DoubleClick(main);
+            typeof(ToolbarWindow).GetMethod("BeginToolbarDrag",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .Invoke(toolbar, null);
+            toolbar.CompletePendingDrag();
+            toolbar.CompletePendingMainClick();
+            Assert.Empty(dockRequests);
+            Assert.Equal(0, singleRequests);
+
+            Click(main);
+            toolbar.CompletePendingMainClick();
+            Assert.Equal(1, singleRequests);
+            Assert.Empty(dockRequests);
+        });
+
+    [Fact]
     public void MinimizingForCapture_CancelsPendingMainClick()
         => WpfTestApplication.Run(() =>
         {

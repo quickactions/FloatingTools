@@ -20,6 +20,7 @@ public partial class ToolbarWindow : Window
     private const int DwmCornerDefault = 0;
     private const int DwmCornerDoNotRound = 1;
     private const int WmQueryOpen = 0x0013;
+    private const int WmActivate = 0x0006;
     private const int WmSysCommand = 0x0112;
     private const long SystemCommandMask = 0xFFF0;
     private const long ScMinimize = 0xF020;
@@ -55,6 +56,8 @@ public partial class ToolbarWindow : Window
     private bool _applicationMinimizeInProgress;
     private bool _closed;
     private HwndSource? _source;
+    // The window that had the keyboard when the toolbar was last activated (zero once it is left).
+    private IntPtr _keyboardTakenFrom;
     private bool _restoreRequestQueued;
     private bool _captureRestorePending;
     private bool _shutdownStarted;
@@ -220,8 +223,18 @@ public partial class ToolbarWindow : Window
         }
     }
 
+    /// <summary>
+    /// Whether the toolbar has the keyboard only because it took it from <paramref name="window"/>:
+    /// a press on the cube activates the toolbar before its gesture is known.
+    /// </summary>
+    internal bool TookKeyboardFrom(Window window) =>
+        IsActive && _keyboardTakenFrom != IntPtr.Zero
+        && _keyboardTakenFrom == new WindowInteropHelper(window).Handle;
+
     private IntPtr OnWindowMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (message == WmActivate)
+            _keyboardTakenFrom = (wParam.ToInt64() & 0xFFFF) != 0 ? lParam : IntPtr.Zero;
         if ((DeferRestoreForCapture || _shutdownStarted) && WindowState == WindowState.Minimized
             && (message == WmQueryOpen || (message == WmSysCommand && (wParam.ToInt64() & SystemCommandMask) == ScRestore)))
         {

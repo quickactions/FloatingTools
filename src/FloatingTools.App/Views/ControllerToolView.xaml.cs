@@ -38,6 +38,11 @@ public partial class ControllerToolView : UserControl
 
     internal TextBox Composer => ComposerTextBox;
 
+    // A dock move hides and re-shows the panel: the conversation and the keyboard stay where they were.
+    private bool _isDockTransition;
+    internal void BeginDockTransition() => _isDockTransition = true;
+    internal void EndDockTransition() => _isDockTransition = false;
+
     private void Subscribe(ControllerToolViewModel? viewModel)
     {
         if (ReferenceEquals(_viewModel, viewModel)) return;
@@ -57,7 +62,7 @@ public partial class ControllerToolView : UserControl
 
     private async void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        if (e.NewValue is not true || _viewModel is null) return;
+        if (_isDockTransition || e.NewValue is not true || _viewModel is null) return;
         ScrollToLatest();
         _ = Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {

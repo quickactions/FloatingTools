@@ -128,6 +128,7 @@ public partial class PanelWindow : Window
         ExistingTranslationView?.CaptureDockTransitionScroll();
         ExistingQuickChatView?.CaptureDockTransitionScroll();
         ExistingCalendarView?.CaptureDockTransitionScroll();
+        ExistingControllerView?.BeginDockTransition();
     }
 
     /// <summary>Discards transition state the restored panel did not use.</summary>
@@ -138,6 +139,14 @@ public partial class PanelWindow : Window
         ExistingTranslationView?.ClearDockTransitionScroll();
         ExistingQuickChatView?.ClearDockTransitionScroll();
         ExistingCalendarView?.ClearDockTransitionScroll();
+        ExistingControllerView?.EndDockTransition();
+    }
+
+    /// <summary>Gives the keyboard back to what had it before the panel moved to another dock.</summary>
+    internal void ReturnKeyboard()
+    {
+        Activate();
+        if (FocusManager.GetFocusedElement(this) is UIElement { IsVisible: true } element) element.Focus();
     }
 
     internal PanelRevealController Reveal => _reveal;
@@ -163,6 +172,12 @@ public partial class PanelWindow : Window
             HideLastPresentedFrame(new WindowInteropHelper(this).Handle);
         }
 
+        // A dock move comes back without taking the foreground: the user may have gone to another
+        // window since the move began, and activation cannot be undone once Show has run. The
+        // coordinator hands the keyboard back, only if FloatingTools still has it. An explicit
+        // open keeps the window's own ShowActivated.
+        var activatesOnShow = ShowActivated;
+        if (dockTransition) ShowActivated = false;
         try
         {
             Show();
@@ -171,6 +186,10 @@ public partial class PanelWindow : Window
         {
             _reveal.Cancel();
             throw;
+        }
+        finally
+        {
+            ShowActivated = activatesOnShow;
         }
 
         if (animate) _reveal.StartAfterFirstFrame();
