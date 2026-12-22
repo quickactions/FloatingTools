@@ -4,7 +4,7 @@ Application Settings opens from the toolbar's right-click menu and from links in
 
 | Category | What is on it |
 |---|---|
-| General | Theme, panel size and zoom (the same state as the panel's own size menu and Ctrl+Plus/Minus), app language, my language, second language |
+| General | Theme, style (Slate, Paper, Ink, Mono or Graphite Tint; saved separately from the theme), panel size and zoom (the same state as the panel's own size menu and Ctrl+Plus/Minus), app language, my language, second language |
 | Tools | The tool order (drag, arrows, Alt+Up/Down) and links to each tool's own settings page |
 | Keyboard shortcuts | The changeable shortcuts and their recorder. A global shortcut that Windows refused is reported first. |
 | AI providers | API keys, the default provider and model, models per tool (collapsed), token usage this session (collapsed) |

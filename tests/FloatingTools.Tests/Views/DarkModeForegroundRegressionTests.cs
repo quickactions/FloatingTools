@@ -241,7 +241,9 @@ public sealed class DarkModeForegroundRegressionTests
                 AppAppearanceMode.Light,
                 new AppAppearanceResolver(() => AppTheme.Light),
                 new NoopThemeChangeNotifier(),
-                Application.Current.Resources);
+                Application.Current.Resources,
+                // These checks compare against the base (Graphite Tint) colour values.
+                AppAppearanceStyle.GraphiteTint);
 
             var window = new Window
             {

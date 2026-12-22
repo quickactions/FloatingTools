@@ -53,7 +53,11 @@ public sealed class ThemeColorDictionaryContractTests
             // Design System v1 adds BorderFocus and Accent. The readable Today
             // marker adds a foreground color/brush pair. SurfaceSearch is the one
             // shared Search surface; TopDockSearchSurface stays as its legacy alias.
-            Assert.Equal(82, dark.Count);
+            // FT-05 adds the tool hues and tints (5 x colour, tint, 2 brushes) and AccentHover,
+            // AccentPressed and ForegroundOnAccent (colour and brush each).
+            // FT-05 appearances add per-tool glyph and header-rule pairs (5 x 2 x 2), the selected-tile
+            // outline pair, and the two non-colour traits (tool-mark visibility, header-rule thickness).
+            Assert.Equal(132, dark.Count);
             Assert.True(dark.Contains("FloatingToolsColorStatusSuccess"));
             Assert.True(dark.Contains("FloatingToolsBrushStatusSuccess"));
             Assert.True(dark.Contains("FloatingToolsColorSurfaceBase"));
@@ -116,9 +120,9 @@ public sealed class ThemeColorDictionaryContractTests
 
     [Theory]
     [InlineData("Colors.Light.xaml", "#FFF1F2F4", "#FFFBFBFC", "#FFE8EAED",
-        "#FFDEE2E7", "#FFD5DAE0", "#FFCCD3DB", "#FF607F9F")]
+        "#FFDEE2E7", "#FFD5DAE0", "#FFCCD3DB", "#FF4455D6")]
     [InlineData("Colors.Dark.xaml", "#FF181A1D", "#FF202328", "#FF282C31",
-        "#FF32373D", "#FF393F46", "#FF424950", "#FF82A2C3")]
+        "#FF32373D", "#FF393F46", "#FF424950", "#FF8C9AFF")]
     public void SoftGraphiteRolesAndLegacyAliases_ResolveToApprovedValues(
         string file, string baseHex, string raisedHex, string controlHex,
         string hoverHex, string pressedHex, string selectedHex, string accentHex)
@@ -138,10 +142,8 @@ public sealed class ThemeColorDictionaryContractTests
                 Assert.Equal((Color)ColorConverter.ConvertFromString(selectedHex), ColorOf(role));
             Assert.Equal((Color)ColorConverter.ConvertFromString(accentHex), ColorOf("Accent"));
             Assert.Equal(ColorOf("Accent"), ColorOf("BorderFocus"));
-            if (file == "Colors.Dark.xaml")
-                Assert.Equal(ColorOf("Accent"), ColorOf("AccentToday"));
-            else
-                Assert.NotEqual(ColorOf("Accent"), ColorOf("AccentToday"));
+            // FT-05: the app accent is indigo; the Calendar's Today marker keeps its own colour.
+            Assert.NotEqual(ColorOf("Accent"), ColorOf("AccentToday"));
             Assert.Equal(ColorOf("BorderDefault"), ColorOf("BorderDivider"));
             foreach (var role in RequiredRoles)
             {

@@ -16,6 +16,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly Action<int> _historyLimitChanged;
     private ApplicationLanguageMode _selectedApplicationLanguage;
     private AppAppearanceMode _selectedAppearance;
+    private AppAppearanceStyle _selectedAppearanceStyle;
     private TranslationLanguageMode _selectedLanguageMode;
     private int _selectedHistoryLimit;
 
@@ -46,6 +47,9 @@ public sealed partial class SettingsViewModel : ObservableObject
         _selectedAppearance = Enum.IsDefined(settings.Appearance)
             ? settings.Appearance
             : AppAppearanceMode.System;
+        _selectedAppearanceStyle = Enum.IsDefined(settings.AppearanceStyle)
+            ? settings.AppearanceStyle
+            : AppAppearanceStyle.Slate;
         _selectedLanguageMode = Enum.IsDefined(settings.LanguageMode)
             ? settings.LanguageMode
             : TranslationLanguageMode.Automatic;
@@ -63,6 +67,15 @@ public sealed partial class SettingsViewModel : ObservableObject
         new(ApplicationLanguageMode.System, "System"),
         new(ApplicationLanguageMode.English, "English"),
         new(ApplicationLanguageMode.Hebrew, "Hebrew")
+    ];
+
+    public IReadOnlyList<AppAppearanceStyleChoice> AppearanceStyleChoices { get; } =
+    [
+        new(AppAppearanceStyle.Slate, "Slate"),
+        new(AppAppearanceStyle.Paper, "Paper"),
+        new(AppAppearanceStyle.Ink, "Ink"),
+        new(AppAppearanceStyle.Mono, "Mono"),
+        new(AppAppearanceStyle.GraphiteTint, "Graphite Tint")
     ];
 
     public IReadOnlyList<AppAppearanceChoice> AppearanceChoices { get; } =
@@ -109,6 +122,28 @@ public sealed partial class SettingsViewModel : ObservableObject
     }
 
     public event Action<AppAppearanceMode>? AppearanceChanged;
+
+    public event Action<AppAppearanceStyle>? AppearanceStyleChanged;
+
+    public AppAppearanceStyle SelectedAppearanceStyle
+    {
+        get => _selectedAppearanceStyle;
+        set
+        {
+            var normalized = Enum.IsDefined(value) ? value : AppAppearanceStyle.Slate;
+            if (normalized == _selectedAppearanceStyle
+                || !PersistSetting(
+                    () => _settings.AppearanceStyle,
+                    previous => _settings.AppearanceStyle = previous,
+                    () => _settings.AppearanceStyle = normalized))
+            {
+                return;
+            }
+
+            SetProperty(ref _selectedAppearanceStyle, normalized);
+            AppearanceStyleChanged?.Invoke(normalized);
+        }
+    }
 
     public AppAppearanceMode SelectedAppearance
     {

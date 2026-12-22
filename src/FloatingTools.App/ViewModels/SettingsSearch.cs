@@ -183,6 +183,8 @@ public static class SettingsSearch
         // General
         Add("theme", SettingsPage.General, "AppearanceComboBox", "Theme", "ערכת נושא",
             "dark light mode appearance colour color system night black white מצב כהה בהיר מראה צבע לילה שחור לבן");
+        Add("appearance-style", SettingsPage.General, "AppearanceStyleComboBox", "Style", "סגנון",
+            "appearance look colours colors slate paper ink mono graphite tint accent warm green gray grey סגנון מראה צבעים צפחה נייר דיו מונו גרפיט");
         Add("panel-size", SettingsPage.General, "PanelSizeComboBox", "Panel size", "גודל החלונית",
             "large standard wide narrow width bigger window גדול רגיל רחב צר רוחב חלון");
         Add("zoom", SettingsPage.General, "ZoomText", "Zoom", "זום",

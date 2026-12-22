@@ -231,7 +231,7 @@ public sealed class SharedInteractionStateTests
         Assert.DoesNotContain("FloatingToolsBrushOverlayPressed", source);
         Assert.DoesNotContain("FloatingToolsBrushSurfaceFocus", source);
         Assert.Contains("FloatingToolsBrushBorderFocus", source);
-        Assert.Contains("FloatingToolsStrokeThin", source);
+        Assert.Contains("FloatingToolsStrokeFocus", source); // FT-05: the 2 px ring
         Assert.Contains("FloatingToolsRadiusControl", source);
         Assert.Contains("FloatingToolsOpacityDisabled", source);
     }

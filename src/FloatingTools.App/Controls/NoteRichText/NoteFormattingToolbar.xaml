@@ -1,6 +1,7 @@
 <UserControl x:Class="FloatingTools.App.Controls.NoteRichText.NoteFormattingToolbar"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:notesText="clr-namespace:FloatingTools.App.Notes"
              xmlns:local="clr-namespace:FloatingTools.App.Controls.NoteRichText"
              xmlns:controls="clr-namespace:FloatingTools.App.Controls"
              xmlns:textHistory="clr-namespace:FloatingTools.App.SharedUi.Text"
@@ -10,7 +11,7 @@
              Focusable="False"
              SnapsToDevicePixels="True"
              UseLayoutRounding="True"
-             AutomationProperties.Name="Text formatting">
+             AutomationProperties.Name="{notesText:NotesText TextFormatting}">
     <UserControl.Resources>
         <!-- The toolbar is a piece of Notes paper (white in both app themes): its colours are the
              Notes-paper tokens, never the app theme's chrome. -->
@@ -281,29 +282,29 @@
                         KeyboardNavigation.DirectionalNavigation="Cycle">
                 <local:NoteFormattingToolbarButton x:Name="BoldButton"
                                                    Style="{StaticResource ToolbarButtonStyle}"
-                                                   ToolTip="Bold (Ctrl+B)"
-                                                   AutomationProperties.Name="Bold"
+                                                   ToolTip="{notesText:NotesText BoldKey}"
+                                                   AutomationProperties.Name="{notesText:NotesText Bold}"
                                                    Click="BoldButton_OnClick">
                     <TextBlock Text="B" FontWeight="Bold" FontSize="14" />
                 </local:NoteFormattingToolbarButton>
                 <local:NoteFormattingToolbarButton x:Name="ItalicButton"
                                                    Style="{StaticResource ToolbarButtonStyle}"
-                                                   ToolTip="Italic (Ctrl+I)"
-                                                   AutomationProperties.Name="Italic"
+                                                   ToolTip="{notesText:NotesText ItalicKey}"
+                                                   AutomationProperties.Name="{notesText:NotesText Italic}"
                                                    Click="ItalicButton_OnClick">
                     <TextBlock Text="I" FontStyle="Italic" FontSize="14" FontFamily="Georgia, Segoe UI" />
                 </local:NoteFormattingToolbarButton>
                 <local:NoteFormattingToolbarButton x:Name="LinkButton"
                                                    Style="{StaticResource ToolbarButtonStyle}"
-                                                   ToolTip="Link (Ctrl+K)"
-                                                   AutomationProperties.Name="Link"
+                                                   ToolTip="{notesText:NotesText LinkKey}"
+                                                   AutomationProperties.Name="{notesText:NotesText Link}"
                                                    Click="LinkButton_OnClick">
                     <TextBlock Text="&#xE71B;" FontFamily="Segoe MDL2 Assets" FontSize="14" />
                 </local:NoteFormattingToolbarButton>
                 <Border Style="{StaticResource ToolbarSeparatorStyle}" />
                 <local:NoteFormattingToolbarButton x:Name="SizeButton"
                                                    Style="{StaticResource ToolbarButtonStyle}"
-                                                   AutomationProperties.Name="Font size"
+                                                   AutomationProperties.Name="{notesText:NotesText FontSize}"
                                                    Click="SizeButton_OnClick">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock x:Name="SizeLabel" MinWidth="16" TextAlignment="Center" VerticalAlignment="Center" />
@@ -313,7 +314,7 @@
                 <local:NoteFormattingToolbarButton x:Name="FontButton"
                                                    Style="{StaticResource ToolbarButtonStyle}"
                                                    MaxWidth="116"
-                                                   AutomationProperties.Name="Font"
+                                                   AutomationProperties.Name="{notesText:NotesText Font}"
                                                    Click="FontButton_OnClick">
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Right" Style="{StaticResource ToolbarChevronStyle}" />
@@ -323,7 +324,7 @@
                 <Border Style="{StaticResource ToolbarSeparatorStyle}" />
                 <local:NoteFormattingToolbarButton x:Name="AlignButton"
                                                    Style="{StaticResource ToolbarButtonStyle}"
-                                                   AutomationProperties.Name="Paragraph alignment"
+                                                   AutomationProperties.Name="{notesText:NotesText ParagraphAlignment}"
                                                    Click="AlignButton_OnClick">
                     <StackPanel Orientation="Horizontal">
                         <Path x:Name="AlignIcon"
@@ -428,7 +429,7 @@
                              Tag="Paste or type a link"
                              textHistory:GroupedTextHistory.IsEnabled="True"
                              textHistory:GroupedTextHistory.EnterMode="Submit"
-                             AutomationProperties.Name="Link address"
+                             AutomationProperties.Name="{notesText:NotesText LinkAddress}"
                              SpellCheck.IsEnabled="False"
                              PreviewKeyDown="LinkField_OnPreviewKeyDown"
                              TextChanged="LinkField_OnTextChanged" />
@@ -437,18 +438,18 @@
                                FontSize="11"
                                TextWrapping="Wrap"
                                Foreground="{StaticResource NotesPaperWarningText}"
-                               Text="Enter a web address (http:// or https://)."
+                               Text="{notesText:NotesText EnterWebAddress}"
                                Visibility="Collapsed" />
                     <StackPanel Margin="0,6,0,0" Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button x:Name="RemoveLinkButton"
                                 Style="{StaticResource ToolbarTextActionStyle}"
-                                Content="Remove link"
-                                AutomationProperties.Name="Remove link"
+                                Content="{notesText:NotesText RemoveLink}"
+                                AutomationProperties.Name="{notesText:NotesText RemoveLink}"
                                 Click="RemoveLinkButton_OnClick" />
                         <Button x:Name="ApplyLinkButton"
                                 Style="{StaticResource ToolbarTextActionStyle}"
-                                Content="Apply"
-                                AutomationProperties.Name="Apply link"
+                                Content="{notesText:NotesText Apply}"
+                                AutomationProperties.Name="{notesText:NotesText ApplyLink}"
                                 Click="ApplyLinkButton_OnClick" />
                     </StackPanel>
                 </StackPanel>
@@ -475,7 +476,7 @@
                              Tag="Search fonts"
                              textHistory:GroupedTextHistory.IsEnabled="True"
                              textHistory:GroupedTextHistory.EnterMode="Submit"
-                             AutomationProperties.Name="Search fonts"
+                             AutomationProperties.Name="{notesText:NotesText SearchFonts}"
                              SpellCheck.IsEnabled="False"
                              PreviewKeyDown="FontSearch_OnPreviewKeyDown"
                              TextChanged="FontSearch_OnTextChanged" />
@@ -490,7 +491,7 @@
                              VirtualizingPanel.VirtualizationMode="Recycling"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              KeyboardNavigation.DirectionalNavigation="Contained"
-                             AutomationProperties.Name="Fonts"
+                             AutomationProperties.Name="{notesText:NotesText Fonts}"
                              PreviewKeyDown="FontList_OnPreviewKeyDown">
                         <ListBox.Template>
                             <ControlTemplate TargetType="{x:Type ListBox}">
@@ -522,7 +523,7 @@
 
                 <!-- The AI result: a preview or an answer and what to do with it. The note itself
                      is untouched until Replace or Insert below. -->
-                <DockPanel x:Name="AiResultPanel" Width="264" Margin="2" Visibility="Collapsed" AutomationProperties.Name="AI result">
+                <DockPanel x:Name="AiResultPanel" Width="264" Margin="2" Visibility="Collapsed" AutomationProperties.Name="{notesText:NotesText AiResult}">
                     <WrapPanel x:Name="AiResultActions"
                                 DockPanel.Dock="Bottom"
                                 Margin="0,6,0,0"

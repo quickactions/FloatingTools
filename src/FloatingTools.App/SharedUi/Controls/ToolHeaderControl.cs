@@ -37,6 +37,17 @@ public sealed class ToolHeaderControl : Button
         set => SetValue(TitleTextAlignmentProperty, value);
     }
 
+    /// <summary>The tool's hue: a small mark before the title. Null shows no mark.</summary>
+    public static readonly DependencyProperty MarkBrushProperty =
+        DependencyProperty.Register(nameof(MarkBrush), typeof(Brush),
+            typeof(ToolHeaderControl), new PropertyMetadata(null));
+
+    public Brush? MarkBrush
+    {
+        get => (Brush?)GetValue(MarkBrushProperty);
+        set => SetValue(MarkBrushProperty, value);
+    }
+
     private const string SecondaryActionPartName = "PART_SecondaryAction";
 
     public static readonly DependencyProperty TitleProperty =

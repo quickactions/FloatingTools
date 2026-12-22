@@ -66,14 +66,32 @@
                             CornerRadius="{TemplateBinding CornerRadius}"
                             Padding="{TemplateBinding Padding}">
                         <Grid>
-                            <TextBlock Text="{TemplateBinding Title}"
-                                       Margin="{TemplateBinding TitleMargin}"
-                                       FlowDirection="{TemplateBinding TitleFlowDirection}"
-                                       TextAlignment="{TemplateBinding TitleTextAlignment}"
-                                       HorizontalAlignment="{TemplateBinding TitleHorizontalAlignment}"
-                                       VerticalAlignment="Center"
-                                       Foreground="{TemplateBinding Foreground}"
-                                       TextTrimming="CharacterEllipsis" />
+                            <!-- The tool's mark sits at the header's start edge, right next to the title (the title
+                                 block keeps its own FlowDirection and alignment); the star column lets a long title trim. -->
+                            <Grid HorizontalAlignment="{TemplateBinding TitleHorizontalAlignment}"
+                                  VerticalAlignment="Center">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border x:Name="ToolMark"
+                                        Visibility="{DynamicResource FloatingToolsToolMarkVisibility}"
+                                        Width="{StaticResource FloatingToolsSizeToolMark}"
+                                        Height="{StaticResource FloatingToolsSizeToolMark}"
+                                        Margin="0,0,7,0"
+                                        VerticalAlignment="Center"
+                                        CornerRadius="{StaticResource FloatingToolsRadiusSmall}"
+                                        Background="{TemplateBinding MarkBrush}" />
+                                <TextBlock Grid.Column="1"
+                                           Text="{TemplateBinding Title}"
+                                           Margin="{TemplateBinding TitleMargin}"
+                                           FlowDirection="{TemplateBinding TitleFlowDirection}"
+                                           HorizontalAlignment="{TemplateBinding TitleHorizontalAlignment}"
+                                           TextAlignment="{TemplateBinding TitleTextAlignment}"
+                                           VerticalAlignment="Center"
+                                           Foreground="{TemplateBinding Foreground}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </Grid>
                             <Button x:Name="PART_SecondaryAction"
                                     Width="30"
                                     Height="30"
@@ -109,6 +127,11 @@
                                               ContentTemplate="{TemplateBinding ChevronTemplate}" />
                         </Grid>
                     </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="MarkBrush" Value="{x:Null}">
+                            <Setter TargetName="ToolMark" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

@@ -891,6 +891,14 @@ public partial class ToolbarWindow : Window
         foreach (var button in buttons)
         {
             button.Visibility = _isToolStripExpanded ? Visibility.Visible : Visibility.Collapsed;
+            // The selected edge sits on the side away from the panel: the screen edge in a side
+            // dock, the top edge in the top dock.
+            InteractionState.SetAccentEdge(button, dockSide switch
+            {
+                DockSide.Top => Dock.Top,
+                DockSide.Right => Dock.Right,
+                _ => Dock.Left
+            });
             if (_isToolStripExpanded)
             {
                 var cellIndex = IndexOfTool(layout, (ToolId)button.Tag);

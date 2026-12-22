@@ -24,6 +24,45 @@ public partial class TranslationToolView : UserControl
             typeof(TranslationToolView),
             new PropertyMetadata(false));
 
+    /// <summary>
+    /// The panel is narrow (Standard at the side): each history row then puts its delete X above its
+    /// chevron in one action column, so the text keeps the width.
+    /// </summary>
+    public static readonly DependencyProperty IsNarrowProperty =
+        DependencyProperty.Register(
+            nameof(IsNarrow),
+            typeof(bool),
+            typeof(TranslationToolView),
+            new PropertyMetadata(false));
+
+    /// <summary>Narrower than this (in layout pixels, after the panel zoom) is a narrow panel: Standard at the side (300) and at the top (460) are narrow, Large (560) is not.</summary>
+    internal const double NarrowWidth = 480;
+
+    public bool IsNarrow
+    {
+        get => (bool)GetValue(IsNarrowProperty);
+        private set
+        {
+            SetValue(IsNarrowProperty, value);
+            // The chevron's own column is only there beside the delete X; in a narrow panel the chevron
+            // sits under the X, so its column gives the width back to the text.
+            EntryChevronColumnWidth = new GridLength(value ? 0 : 30);
+        }
+    }
+
+    public static readonly DependencyProperty EntryChevronColumnWidthProperty =
+        DependencyProperty.Register(
+            nameof(EntryChevronColumnWidth),
+            typeof(GridLength),
+            typeof(TranslationToolView),
+            new PropertyMetadata(new GridLength(30)));
+
+    public GridLength EntryChevronColumnWidth
+    {
+        get => (GridLength)GetValue(EntryChevronColumnWidthProperty);
+        private set => SetValue(EntryChevronColumnWidthProperty, value);
+    }
+
     public bool IsTopDocked
     {
         get => (bool)GetValue(IsTopDockedProperty);
@@ -61,6 +100,7 @@ public partial class TranslationToolView : UserControl
     public TranslationToolView()
     {
         InitializeComponent();
+        SizeChanged += (_, e) => IsNarrow = e.NewSize.Width > 0 && e.NewSize.Width < NarrowWidth;
         _scrollAnchor = new ScrollAnchorController(FeedScrollViewer, FeedItemsControl);
         _scrollAnchor.StateChanged += (_, _) => UpdateReturnButton();
         FeedScrollViewer.AddHandler(UIElement.PreviewMouseWheelEvent,

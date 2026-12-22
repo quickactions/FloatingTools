@@ -155,89 +155,57 @@
     </DataTemplate>
 
     <!-- Controller: a command line (a prompt and the start of a typed instruction). -->
+    <!-- Controller: a wide terminal window. Stroked with the tool's own hue (FloatingToolsBrushToolController); the silhouette alone tells the tools apart. -->
     <DataTemplate x:Key="ControllerIconTemplate">
         <Viewbox Width="22" Height="22">
-            <Grid Width="24" Height="24">
-                <Path Data="M3,5 L21,5 L21,19 L3,19 Z"
-                      Stroke="{DynamicResource FloatingToolsBrushForegroundPrimary}"
-                      StrokeThickness="1.7"
-                      StrokeLineJoin="Round" />
-                <Path Data="M7,9.5 L10.5,12 L7,14.5 M12.5,15 L17,15"
-                      Stroke="{DynamicResource FloatingToolsBrushForegroundPrimary}"
-                      StrokeThickness="1.6"
-                      StrokeLineJoin="Round"
-                      StrokeStartLineCap="Round"
-                      StrokeEndLineCap="Round" />
-            </Grid>
+            <Canvas Width="24" Height="24">
+                <Rectangle Canvas.Left="2.5" Canvas.Top="5" Width="19" Height="14" RadiusX="2.5" RadiusY="2.5" Stroke="{DynamicResource FloatingToolsBrushToolGlyphController}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                <Path Data="M7,9.5 L10.2,12 L7,14.5 M12.5,15 L17,15" Stroke="{DynamicResource FloatingToolsBrushToolGlyphController}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+            </Canvas>
         </Viewbox>
     </DataTemplate>
 
+    <!-- Translation: two offset panes, diagonal. Stroked with the tool's own hue (FloatingToolsBrushToolTranslation); the silhouette alone tells the tools apart. -->
     <DataTemplate x:Key="TranslationIconTemplate">
         <Viewbox Width="22" Height="22">
-            <Grid Width="24" Height="24">
-                <Path Data="M3,4 L14,4 L14,13 L3,13 Z"
-                      Stroke="{DynamicResource FloatingToolsBrushForegroundPrimary}"
-                      StrokeThickness="1.7"
-                      StrokeLineJoin="Round" />
-                <Path Data="M10,11 L21,11 L21,20 L10,20 Z"
-                      Fill="{DynamicResource FloatingToolsBrushSurfaceElevated}"
-                      Stroke="{DynamicResource FloatingToolsBrushForegroundPrimary}"
-                      StrokeThickness="1.7"
-                      StrokeLineJoin="Round" />
-                <Path Data="M6,7 L11,7 M6,10 L10,10 M13,14 L18,14 M13,17 L17,17"
-                      Stroke="{DynamicResource FloatingToolsBrushForegroundPrimary}"
-                      StrokeThickness="1.5"
-                      StrokeStartLineCap="Round"
-                      StrokeEndLineCap="Round" />
-            </Grid>
+            <Canvas Width="24" Height="24">
+                <Path Data="M7.5,15.5 L5.5,15.5 A2.5,2.5 0 0 1 3,13 L3,6 A2.5,2.5 0 0 1 5.5,3.5 L13,3.5 A2.5,2.5 0 0 1 15.5,6 L15.5,7.5" Stroke="{DynamicResource FloatingToolsBrushToolGlyphTranslation}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                <Path Data="M4.8,10.4 L7,5.4 L9.2,10.4 M5.6,8.8 L8.4,8.8" Stroke="{DynamicResource FloatingToolsBrushToolGlyphTranslation}" StrokeThickness="1.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                <Rectangle Canvas.Left="10.5" Canvas.Top="10.5" Width="10.5" Height="10" RadiusX="2.5" RadiusY="2.5" Stroke="{DynamicResource FloatingToolsBrushToolGlyphTranslation}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                <Path Data="M13.8,13.8 L13.8,15.6 M17.6,16.6 L17.6,18.4 M13.6,18.4 L17.8,13.4" Stroke="{DynamicResource FloatingToolsBrushToolGlyphTranslation}" StrokeThickness="1.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+            </Canvas>
         </Viewbox>
     </DataTemplate>
 
+    <!-- Notes: a tall page with a folded corner. Stroked with the tool's own hue (FloatingToolsBrushToolNotes); the silhouette alone tells the tools apart. -->
     <DataTemplate x:Key="NotesIconTemplate">
         <Viewbox Width="22" Height="22">
-            <Grid Width="24" Height="24">
-                <Path Data="M5,3 L19,3 L19,21 L5,21 Z"
-                      Stroke="{DynamicResource FloatingToolsBrushForegroundPrimary}"
-                      StrokeThickness="1.7"
-                      StrokeLineJoin="Round" />
-                <Path Data="M8,8 L16,8 M8,12 L16,12 M8,16 L14,16"
-                      Stroke="{DynamicResource FloatingToolsBrushForegroundPrimary}"
-                      StrokeThickness="1.5"
-                      StrokeStartLineCap="Round"
-                      StrokeEndLineCap="Round" />
-            </Grid>
+            <Canvas Width="24" Height="24">
+                <Path Data="M6,3 L14.5,3 L19,7.5 L19,20 A1,1 0 0 1 18,21 L6,21 A1,1 0 0 1 5,20 L5,4 A1,1 0 0 1 6,3 Z" Stroke="{DynamicResource FloatingToolsBrushToolGlyphNotes}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                <Path Data="M14.5,3 L14.5,7.5 L19,7.5 M8.5,12.5 L15.5,12.5 M8.5,16 L15.5,16" Stroke="{DynamicResource FloatingToolsBrushToolGlyphNotes}" StrokeThickness="1.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+            </Canvas>
         </Viewbox>
     </DataTemplate>
 
+    <!-- QuickChat: a round speech bubble. Stroked with the tool's own hue (FloatingToolsBrushToolQuickChat); the silhouette alone tells the tools apart. -->
     <DataTemplate x:Key="QuickChatIconTemplate">
         <Viewbox Width="22" Height="22">
-            <Grid Width="24" Height="24">
-                <Path Data="M3,4 L21,4 L21,17 L10,17 L5,21 L5,17 L3,17 Z"
-                      Stroke="{DynamicResource FloatingToolsBrushForegroundPrimary}"
-                      StrokeThickness="1.7"
-                      StrokeLineJoin="Round" />
-                <Path Data="M7,9 L17,9 M7,13 L14,13"
-                      Stroke="{DynamicResource FloatingToolsBrushForegroundPrimary}"
-                      StrokeThickness="1.5"
-                      StrokeStartLineCap="Round"
-                      StrokeEndLineCap="Round" />
-            </Grid>
+            <Canvas Width="24" Height="24">
+                <Path Data="M12,3.5 C16.7,3.5 20.5,6.6 20.5,10.5 C20.5,14.4 16.7,17.5 12,17.5 C11.1,17.5 10.3,17.4 9.5,17.2 L5,20 L6,16.5 C4.3,15.2 3.5,13.2 3.5,10.5 C3.5,6.6 7.3,3.5 12,3.5 Z" Stroke="{DynamicResource FloatingToolsBrushToolGlyphQuickChat}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                <Path Data="M8.5,10.5 L8.51,10.5 M12,10.5 L12.01,10.5 M15.5,10.5 L15.51,10.5" Stroke="{DynamicResource FloatingToolsBrushToolGlyphQuickChat}" StrokeThickness="2.4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+            </Canvas>
         </Viewbox>
     </DataTemplate>
 
+    <!-- Calendar: a square with binder rings. Stroked with the tool's own hue (FloatingToolsBrushToolCalendar); the silhouette alone tells the tools apart. -->
     <DataTemplate x:Key="CalendarIconTemplate">
         <Viewbox Width="22" Height="22">
-            <Grid Width="24" Height="24">
-                <Path Data="M4,5 L20,5 L20,20 L4,20 Z M4,9 L20,9"
-                      Stroke="{DynamicResource FloatingToolsBrushForegroundPrimary}"
-                      StrokeThickness="1.7"
-                      StrokeLineJoin="Round" />
-                <Path Data="M8,3 L8,7 M16,3 L16,7 M8,13 L9,13 M12,13 L13,13 M16,13 L17,13 M8,17 L9,17 M12,17 L13,17 M16,17 L17,17"
-                      Stroke="{DynamicResource FloatingToolsBrushForegroundPrimary}"
-                      StrokeThickness="1.7"
-                      StrokeStartLineCap="Round"
-                      StrokeEndLineCap="Round" />
-            </Grid>
+            <Canvas Width="24" Height="24">
+                <Rectangle Canvas.Left="3.5" Canvas.Top="5" Width="17" Height="15.5" RadiusX="2.5" RadiusY="2.5" Stroke="{DynamicResource FloatingToolsBrushToolGlyphCalendar}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                <Path Data="M3.5,10 L20.5,10 M8,2.8 L8,6.8 M16,2.8 L16,6.8" Stroke="{DynamicResource FloatingToolsBrushToolGlyphCalendar}" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                <Path Data="M7.8,14 L7.81,14 M12,14 L12.01,14 M7.8,17.3 L7.81,17.3 M12,17.3 L12.01,17.3" Stroke="{DynamicResource FloatingToolsBrushToolGlyphCalendar}" StrokeThickness="2.2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                <Rectangle Canvas.Left="14.6" Canvas.Top="15.6" Width="3" Height="3" RadiusX="0.7" RadiusY="0.7" Fill="{DynamicResource FloatingToolsBrushToolGlyphCalendar}" />
+            </Canvas>
         </Viewbox>
     </DataTemplate>
 

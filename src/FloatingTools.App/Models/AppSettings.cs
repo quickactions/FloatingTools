@@ -52,6 +52,9 @@ public sealed class AppSettings
 
     public AppAppearanceMode Appearance { get; set; } = AppAppearanceMode.System;
 
+    /// <summary>The colour style (Slate, Paper, Ink, Mono, Graphite Tint), independent of Light and Dark.</summary>
+    public AppAppearanceStyle AppearanceStyle { get; set; } = AppAppearanceStyle.Slate;
+
     public CalendarSettings Calendar { get; set; } = new();
 
     /// <summary>N7: the Notes formatting defaults (font, size, alignment of unformatted text).</summary>

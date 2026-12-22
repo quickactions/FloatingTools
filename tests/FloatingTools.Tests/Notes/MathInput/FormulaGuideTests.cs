@@ -166,7 +166,8 @@ public sealed class FormulaGuideTests
         Assert.Equal(title, guide.TitleText.Text);
         Assert.NotEmpty(guide.Examples);
         Assert.True(guide.ActualWidth <= 360, $"{guide.ActualWidth}"); // no sideways scrolling in a narrow panel
-        Assert.Equal("Hide formula shortcuts", button.Content);
+        // The button's words are the Notes interface's, in the app language.
+        Assert.Equal(FloatingTools.App.Notes.NotesStrings.For(appLanguage).HideFormulaShortcuts, button.Content);
 
         // The guide's own switch changes the guide only, never the app's language.
         Invoke(appLanguage == ApplicationDisplayLanguage.Hebrew ? guide.EnglishButton : guide.HebrewButton);

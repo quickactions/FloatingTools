@@ -53,6 +53,13 @@ public partial class NotesToolView : UserControl
     public NotesToolView()
     {
         InitializeComponent();
+        // The words that code sets (the guide button) follow the app language while the view is shown.
+        Loaded += (_, _) =>
+        {
+            NotesTextSource.Instance.PropertyChanged += OnNotesTextChanged;
+            RefreshLocalizedLabels();
+        };
+        Unloaded += (_, _) => NotesTextSource.Instance.PropertyChanged -= OnNotesTextChanged;
         // One Formula Inspector for the whole page, shown over its viewport.
         NoteRichTextEditor.SetFormulaInspectorHost(this, NotePageScrollViewer);
         FormulaInspector.For(NotePageScrollViewer).Closed += async (_, backInText) =>
@@ -574,11 +581,21 @@ public partial class NotesToolView : UserControl
         // After the settings page has been laid out, so the guide can be brought into view.
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => SetFormulaGuideOpen(true));
 
+    private void OnNotesTextChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) =>
+        Dispatcher.BeginInvoke(RefreshLocalizedLabels);
+
+    private void RefreshLocalizedLabels()
+    {
+        var open = FormulaGuide.Visibility == Visibility.Visible;
+        FormulaGuideButton.Content = open ? NotesTextSource.Instance.Text.HideFormulaShortcuts : NotesTextSource.Instance.Text.FormulaShortcutsGuide;
+        if (NoteFindBar.Visibility == Visibility.Visible) ShowFindMatches(bringIntoView: false);
+    }
+
     private void SetFormulaGuideOpen(bool open)
     {
         if (open && DataContext is NotesToolViewModel viewModel) FormulaGuide.GuideLanguage = viewModel.ApplicationLanguage;
         FormulaGuide.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        FormulaGuideButton.Content = open ? "Hide formula shortcuts" : "Formula shortcuts guide";
+        FormulaGuideButton.Content = open ? NotesTextSource.Instance.Text.HideFormulaShortcuts : NotesTextSource.Instance.Text.FormulaShortcutsGuide;
         if (open) FormulaGuide.BringIntoView();
     }
 

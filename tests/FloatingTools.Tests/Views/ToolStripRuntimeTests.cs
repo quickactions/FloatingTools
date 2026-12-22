@@ -103,7 +103,7 @@ public sealed partial class ToolStripRuntimeTests
             var selected = (Button)toolbar.FindName("NotesTileButton");
             selected.ApplyTemplate();
             Assert.Equal(
-                Assert.IsType<SolidColorBrush>(toolbar.FindResource("FloatingToolsBrushSurfaceSelected")).Color,
+                Assert.IsType<SolidColorBrush>(toolbar.FindResource("FloatingToolsBrushToolNotesTint")).Color, // FT-05: the selected tile carries its tool's tint
                 Assert.IsType<SolidColorBrush>(
                     ((Border)selected.Template.FindName("ButtonBorder", selected)).Background).Color);
             var layout = ToolStripLayoutCalculator.Calculate(dock, opening, true, 5);
@@ -407,7 +407,7 @@ public sealed partial class ToolStripRuntimeTests
             Assert.Equal(((SolidColorBrush)Application.Current.FindResource(
                 "FloatingToolsBrushSurfaceControl")).Color, idleColor);
             Assert.Equal(((SolidColorBrush)Application.Current.FindResource(
-                "FloatingToolsBrushSurfaceSelected")).Color, selectedColor);
+                "FloatingToolsBrushToolNotesTint")).Color, selectedColor);
             var handle = new WindowInteropHelper(toolbar).Handle;
             var bounds = fixture.Placement.GetWindowBounds(handle);
             var dpi = VisualTreeHelper.GetDpi(toolbar);

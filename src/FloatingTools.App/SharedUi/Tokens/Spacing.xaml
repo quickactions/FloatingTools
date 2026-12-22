@@ -2,6 +2,10 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:system="clr-namespace:System;assembly=System.Runtime">
     <system:Double x:Key="FloatingToolsSizeIconButton">30</system:Double>
+    <!-- A selected toolbar tile's slim accent edge. -->
+    <system:Double x:Key="FloatingToolsSizeSelectedEdge">3</system:Double>
+    <!-- The tool's hue mark before a tool header's title. -->
+    <system:Double x:Key="FloatingToolsSizeToolMark">7</system:Double>
     <system:Double x:Key="FloatingToolsSizeActionButtonHeight">28</system:Double>
     <!-- A list row's own action (delete a chat): a 26 px hit target around a 9 px glyph. -->
     <system:Double x:Key="FloatingToolsSizeRowActionButton">26</system:Double>
@@ -22,6 +26,8 @@
 
     <Thickness x:Key="FloatingToolsSpacingNone">0</Thickness>
     <Thickness x:Key="FloatingToolsStrokeThin">1</Thickness>
+    <!-- The keyboard-focus ring: one weight for every control, drawn in the accent. -->
+    <Thickness x:Key="FloatingToolsStrokeFocus">2</Thickness>
     <Thickness x:Key="FloatingToolsSpacingMenuSurface">4</Thickness>
     <Thickness x:Key="FloatingToolsSpacingMenuItem">12,0</Thickness>
     <Thickness x:Key="FloatingToolsSpacingActionButton">8,5</Thickness>

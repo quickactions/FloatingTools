@@ -105,7 +105,8 @@ public sealed class NotesNavigationViewTests
         var header = h.View.FindName("NoteNavigation") as FrameworkElement;
         Assert.NotNull(header);
         Assert.True(h.Previous.IsVisible && h.Next.IsVisible);
-        Assert.Equal(34, ((FrameworkElement)VisualTreeHelper.GetParent(h.Navigation)).RowDefinitionsHeight());
+        // The panel sits in a grid that carries the interface direction; that grid fills the header row.
+        Assert.Equal(34, ((FrameworkElement)VisualTreeHelper.GetParent(VisualTreeHelper.GetParent(h.Navigation))).RowDefinitionsHeight());
         var bounds = h.Navigation.TransformToAncestor(h.View).TransformBounds(new Rect(h.Navigation.RenderSize));
         Assert.True(bounds.Bottom <= 34 && bounds.Top >= 0, $"{bounds}"); // inside the header row
         Assert.True(bounds.Right < h.View.ActualWidth - 20, $"{bounds}"); // before the header's own chevron
@@ -147,6 +148,78 @@ public sealed class NotesNavigationViewTests
         var next = h.Next.TransformToAncestor(h.Window).Transform(new Point(h.Next.ActualWidth / 2, 0));
         Assert.True(previous.X > next.X, $"previous {previous.X}, next {next.X}"); // previous at the reading start (right)
     });
+
+    /// <summary>
+    /// FT-05: Notes follows the app language through its own view model (the view's direction stays
+    /// the app's). The header (title, chevron, previous/next) and the footer mirror together: the
+    /// title starts at the right edge, the buttons are on the left, the "+" is at the right.
+    /// </summary>
+    [Fact]
+    public void WhenTheNotesInterfaceIsHebrew_HeaderAndFooterMirrorAroundTheTitle() => WpfTestApplication.Run(() =>
+    {
+        using var h = new Host();
+        h.A.Title = "שלום עולם";
+        h.Vm.ApplicationLanguage = ApplicationDisplayLanguage.Hebrew;
+        try
+        {
+            h.Drain();
+            Rect Bounds(FrameworkElement element) => element.TransformToAncestor(h.View).TransformBounds(new Rect(element.RenderSize));
+            var header = Descendants<FloatingTools.App.SharedUi.Controls.ToolHeaderControl>(h.View).First();
+            var title = Descendants<TextBlock>(header).First(text => text.Text == "שלום עולם");
+            var previous = Bounds(h.Previous);
+            var next = Bounds(h.Next);
+            var titleBounds = Bounds(title);
+            var width = h.View.ActualWidth;
+
+            Assert.Equal(FlowDirection.RightToLeft, title.FlowDirection);
+            // The chevrons moved to the left end, the title text begins at the right end.
+            Assert.True(next.Right < width / 2, $"next {next}");
+            Assert.True(previous.Left > next.Left, "previous sits at the reading start, right of next");
+            Assert.True(titleBounds.Left >= previous.Right - 0.5, $"title {titleBounds} previous {previous}");
+            Assert.True(width - titleBounds.Right < 60, $"title ends {width - titleBounds.Right:F0} from the right edge");
+
+            var plus = Descendants<Button>(h.View).First(button => (button.Content as TextBlock)?.Text == "+");
+            Assert.True(Bounds(plus).Left > width / 2, "the new-note button is at the right edge in Hebrew");
+            Assert.True(Bounds(h.Date).Right <= Bounds(plus).Left + 0.5);
+        }
+        finally
+        {
+            h.Vm.ApplicationLanguage = ApplicationDisplayLanguage.English;
+        }
+    });
+
+    [Theory]
+    [InlineData(ApplicationDisplayLanguage.English, "New temporary note", "Temporary note")]
+    [InlineData(ApplicationDisplayLanguage.Hebrew, "פתק זמני חדש", "פתק זמני")]
+    public void NewTemporaryNote_IsACompactIconButton_WhileTheStatusStaysReadable(ApplicationDisplayLanguage language, string action, string status) => WpfTestApplication.Run(() =>
+    {
+        using var h = new Host();
+        h.Vm.ApplicationLanguage = language;
+        h.Drain();
+        var button = (Button)h.View.FindName("NewTemporaryNoteButton");
+        Assert.Null(button.Content as string);                       // an icon, not the word "Temporary"
+        Assert.NotEmpty(Descendants<System.Windows.Shapes.Path>(button));
+        Assert.Equal(action, button.ToolTip);
+        Assert.Equal(action, System.Windows.Automation.AutomationProperties.GetName(button));
+        Assert.InRange(button.ActualWidth, 24, 34);
+        Assert.Equal(h.Vm.NewTemporaryNoteCommand, button.Command);
+
+        h.Wait(h.Vm.NewTemporaryNoteCommand.ExecuteAsync(null));
+        var statusText = Descendants<TextBlock>(h.View).Where(t => t.IsVisible).Select(t => t.Text);
+        Assert.Contains(status, statusText);                          // the current note's own status
+        var keep = Descendants<Button>(h.View).Single(b => Equals(b.Content, FloatingTools.App.Notes.NotesStrings.For(language).Keep));
+        Assert.True(keep.IsVisible);                                  // Keep is preserved
+    });
+
+    private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match) yield return match;
+            foreach (var nested in Descendants<T>(child)) yield return nested;
+        }
+    }
 
     [Fact]
     public void NavigatingFromTheReader_ClosesIt_AndKeepsTheNoteUnmodified() => WpfTestApplication.Run(() =>

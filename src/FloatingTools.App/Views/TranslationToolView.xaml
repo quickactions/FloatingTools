@@ -255,6 +255,7 @@
 
         <sharedControls:ToolHeaderControl Grid.Row="0"
                                           Style="{StaticResource TranslationToolHeaderStyle}"
+                                          MarkBrush="{DynamicResource FloatingToolsBrushToolTranslation}"
                                           Title="Translation Assistant"
                                           IsMenuOpen="{Binding IsAppMenuOpen}"
                                           ExpandedContentRoot="{Binding ElementName=TranslationHeaderExpandedContent}"
@@ -396,9 +397,21 @@
                                     BorderThickness="0,0,0,1"
                                     Padding="3,11,1,11">
                                 <Grid FlowDirection="LeftToRight">
+                                    <!-- In a narrow panel the actions share one column: the delete X sits above the
+                                         chevron, each its own hit target (the chevron moves under the X, below), so the
+                                         text keeps the width. -->
+                                    <Grid.Style>
+                                        <Style TargetType="{x:Type Grid}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsNarrow, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" Value="True">
+                                                    <Setter Property="MinHeight" Value="64" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Grid.Style>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="30" />
+                                        <ColumnDefinition Width="{Binding EntryChevronColumnWidth, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" />
                                         <ColumnDefinition Width="28" />
                                     </Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
@@ -467,10 +480,22 @@
                                             Grid.Column="1"
                                             Grid.RowSpan="3"
                                             VerticalAlignment="Top"
-                                            Style="{StaticResource IconButtonStyle}"
                                             Command="{Binding ToggleActionsCommand}"
                                             ToolTip="Entry actions"
                                             AutomationProperties.Name="Toggle translation actions">
+                                        <Button.Style>
+                                            <Style TargetType="{x:Type Button}" BasedOn="{StaticResource IconButtonStyle}">
+                                                <Style.Triggers>
+                                                    <!-- Below the delete X, centred on it, in the one narrow action column. -->
+                                                    <DataTrigger Binding="{Binding IsNarrow, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}" Value="True">
+                                                        <Setter Property="Grid.Column" Value="1" />
+                                                        <Setter Property="Grid.ColumnSpan" Value="2" />
+                                                        <Setter Property="HorizontalAlignment" Value="Right" />
+                                                        <Setter Property="Margin" Value="0,31,-2,0" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
                                         <Grid Width="8" Height="12">
                                             <Path Data="M 1,1 L 6,6 L 1,11"
                                                   Stroke="{DynamicResource FloatingToolsBrushForegroundMuted}"
@@ -512,9 +537,9 @@
                                             Grid.Row="0"
                                             Grid.Column="2"
                                             Grid.RowSpan="3"
+                                            Style="{StaticResource FloatingToolsSharedRevealRemoveItemButtonStyle}"
                                             VerticalAlignment="Top"
                                             Margin="0,1,0,0"
-                                            Style="{StaticResource FloatingToolsSharedRevealRemoveItemButtonStyle}"
                                             Command="{Binding DataContext.DeleteEntryCommand, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}"
                                             CommandParameter="{Binding}"
                                             ToolTip="Delete this translation (Ctrl+Z restores it)"
@@ -828,7 +853,7 @@
                                   StrokeEndLineCap="Round" />
                         </Button>
 
-                        <Button Style="{StaticResource IconButtonStyle}"
+                        <Button Style="{StaticResource FloatingToolsSharedAccentIconButtonStyle}"
                                 Command="{Binding SendCommand}"
                                 ToolTip="Send (Enter)"
                                 AutomationProperties.Name="Send for translation">

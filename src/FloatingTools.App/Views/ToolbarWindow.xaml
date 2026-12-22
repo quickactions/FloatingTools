@@ -142,19 +142,48 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="{x:Type Button}">
-                        <Border x:Name="ButtonBorder"
-                                Background="{TemplateBinding Background}"
-                                CornerRadius="0">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
+                        <Grid>
+                            <Border x:Name="ButtonBorder"
+                                    Background="{TemplateBinding Background}"
+                                    CornerRadius="0">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <!-- Some appearances (Ink, Mono) mark the selected tile with an outline too. -->
+                            <Border x:Name="SelectedOutline"
+                                    Margin="4"
+                                    IsHitTestVisible="False"
+                                    BorderBrush="{DynamicResource FloatingToolsBrushTransparent}"
+                                    BorderThickness="1.5"
+                                    CornerRadius="{StaticResource FloatingToolsRadiusControl}" />
+                            <!-- The selected tile's slim edge, in the tool's own hue, on the side away from the panel. -->
+                            <Border x:Name="SelectedEdge"
+                                    Visibility="Collapsed"
+                                    IsHitTestVisible="False"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Stretch"
+                                    Width="{StaticResource FloatingToolsSizeSelectedEdge}"
+                                    Background="{Binding (sharedControls:InteractionState.AccentBrush), RelativeSource={RelativeSource TemplatedParent}}" />
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="ButtonBorder" Property="Background"
                                         Value="{DynamicResource FloatingToolsBrushSurfaceHover}" />
                             </Trigger>
+                            <Trigger Property="sharedControls:InteractionState.AccentEdge" Value="Right">
+                                <Setter TargetName="SelectedEdge" Property="HorizontalAlignment" Value="Right" />
+                            </Trigger>
+                            <Trigger Property="sharedControls:InteractionState.AccentEdge" Value="Top">
+                                <Setter TargetName="SelectedEdge" Property="HorizontalAlignment" Value="Stretch" />
+                                <Setter TargetName="SelectedEdge" Property="VerticalAlignment" Value="Top" />
+                                <Setter TargetName="SelectedEdge" Property="Width" Value="NaN" />
+                                <Setter TargetName="SelectedEdge" Property="Height" Value="{StaticResource FloatingToolsSizeSelectedEdge}" />
+                            </Trigger>
                             <Trigger Property="sharedControls:InteractionState.IsSelected" Value="True">
                                 <Setter TargetName="ButtonBorder" Property="Background"
-                                        Value="{DynamicResource FloatingToolsBrushSurfaceSelected}" />
+                                        Value="{Binding (sharedControls:InteractionState.AccentTintBrush), RelativeSource={RelativeSource TemplatedParent}}" />
+                                <Setter TargetName="SelectedEdge" Property="Visibility" Value="Visible" />
+                                <Setter TargetName="SelectedOutline" Property="BorderBrush"
+                                        Value="{DynamicResource FloatingToolsBrushToolSelectedOutline}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="ButtonBorder" Property="Background"
@@ -296,26 +325,36 @@
             </Grid>
 
             <Button x:Name="ControllerTileButton" Style="{StaticResource ToolStripTileStyle}"
+                    sharedControls:InteractionState.AccentBrush="{DynamicResource FloatingToolsBrushToolController}"
+                    sharedControls:InteractionState.AccentTintBrush="{DynamicResource FloatingToolsBrushToolControllerTint}"
                     Tag="{x:Static models:ToolId.Controller}" ToolTip="Controller"
                     AutomationProperties.Name="Controller" Click="ToolTileButton_OnClick">
                 <ContentControl ContentTemplate="{StaticResource ControllerIconTemplate}" />
             </Button>
             <Button x:Name="TranslationTileButton" Style="{StaticResource ToolStripTileStyle}"
+                    sharedControls:InteractionState.AccentBrush="{DynamicResource FloatingToolsBrushToolTranslation}"
+                    sharedControls:InteractionState.AccentTintBrush="{DynamicResource FloatingToolsBrushToolTranslationTint}"
                     Tag="{x:Static models:ToolId.Translation}" ToolTip="Translation"
                     AutomationProperties.Name="Translation" Click="ToolTileButton_OnClick">
                 <ContentControl ContentTemplate="{StaticResource TranslationIconTemplate}" />
             </Button>
             <Button x:Name="NotesTileButton" Style="{StaticResource ToolStripTileStyle}"
+                    sharedControls:InteractionState.AccentBrush="{DynamicResource FloatingToolsBrushToolNotes}"
+                    sharedControls:InteractionState.AccentTintBrush="{DynamicResource FloatingToolsBrushToolNotesTint}"
                     Tag="{x:Static models:ToolId.Notes}" ToolTip="Notes"
                     AutomationProperties.Name="Notes" Click="ToolTileButton_OnClick">
                 <ContentControl ContentTemplate="{StaticResource NotesIconTemplate}" />
             </Button>
             <Button x:Name="QuickChatTileButton" Style="{StaticResource ToolStripTileStyle}"
+                    sharedControls:InteractionState.AccentBrush="{DynamicResource FloatingToolsBrushToolQuickChat}"
+                    sharedControls:InteractionState.AccentTintBrush="{DynamicResource FloatingToolsBrushToolQuickChatTint}"
                     Tag="{x:Static models:ToolId.QuickChat}" ToolTip="Quick Chat"
                     AutomationProperties.Name="Quick Chat" Click="ToolTileButton_OnClick">
                 <ContentControl ContentTemplate="{StaticResource QuickChatIconTemplate}" />
             </Button>
             <Button x:Name="CalendarTileButton" Style="{StaticResource ToolStripTileStyle}"
+                    sharedControls:InteractionState.AccentBrush="{DynamicResource FloatingToolsBrushToolCalendar}"
+                    sharedControls:InteractionState.AccentTintBrush="{DynamicResource FloatingToolsBrushToolCalendarTint}"
                     Tag="{x:Static models:ToolId.Calendar}" ToolTip="Calendar"
                     AutomationProperties.Name="Calendar" Click="ToolTileButton_OnClick">
                 <ContentControl ContentTemplate="{StaticResource CalendarIconTemplate}" />

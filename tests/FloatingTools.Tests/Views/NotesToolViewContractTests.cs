@@ -4,10 +4,29 @@ namespace FloatingTools.Tests.Views;
 
 public sealed class NotesToolViewContractTests
 {
+    /// <summary>
+    /// Loads a view's XAML with each `{notesText:NotesText Key}` replaced by its English text, so the contract
+    /// checks keep reading the words a user sees (the words themselves are tested in NotesStringsTests).
+    /// </summary>
+    private static XDocument LoadResolved(string path)
+    {
+        var document = XDocument.Load(path);
+        foreach (var attribute in document.Descendants().SelectMany(element => element.Attributes()).ToList())
+        {
+            var match = System.Text.RegularExpressions.Regex.Match(attribute.Value, @"^\{notesText:NotesText (\w+)\}$");
+            if (!match.Success) continue;
+            var property = typeof(FloatingTools.App.Notes.NotesStrings).GetProperty(match.Groups[1].Value)
+                ?? throw new InvalidOperationException($"No Notes word named {match.Groups[1].Value}");
+            attribute.Value = (string)property.GetValue(FloatingTools.App.Notes.NotesStrings.English)!;
+        }
+
+        return document;
+    }
+
     [Fact]
     public void NotePage_CaretMarginBehaviorIsOnContentGridBeforeNonLogicalScrolling()
     {
-        var document = XDocument.Load(FindPath("NotesToolView.xaml"));
+        var document = LoadResolved(FindPath("NotesToolView.xaml"));
         XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
         XNamespace controls = "clr-namespace:FloatingTools.App.Controls";
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
@@ -36,7 +55,7 @@ public sealed class NotesToolViewContractTests
     [Fact]
     public void Editor_IsLightMultilineAndFillsTheFlexibleRow()
     {
-        var document = XDocument.Load(FindPath("NotesToolView.xaml"));
+        var document = LoadResolved(FindPath("NotesToolView.xaml"));
         XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
         XNamespace controls = "clr-namespace:FloatingTools.App.Controls";
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
@@ -58,7 +77,7 @@ public sealed class NotesToolViewContractTests
     [Fact]
     public void NotesNaturalLanguageInputs_UseTheSharedNotesDirectionalControl()
     {
-        var document = XDocument.Load(FindPath("NotesToolView.xaml"));
+        var document = LoadResolved(FindPath("NotesToolView.xaml"));
         XNamespace controls = "clr-namespace:FloatingTools.App.Controls";
 
         Assert.Contains(document.Descendants(controls + "NoteDirectionalTextBox"),
@@ -75,7 +94,7 @@ public sealed class NotesToolViewContractTests
     [Fact]
     public void NotesMenu_HasTitleSearchAndCompactRenameDeleteActions()
     {
-        var document = XDocument.Load(FindPath("NotesToolView.xaml"));
+        var document = LoadResolved(FindPath("NotesToolView.xaml"));
         XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
         XNamespace controls = "clr-namespace:FloatingTools.App.Controls";
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
@@ -118,7 +137,7 @@ public sealed class NotesToolViewContractTests
     [Fact]
     public void GroupedTextHistory_IsEnabledOnlyOnTheNoteBodyEditor()
     {
-        var document = XDocument.Load(FindPath("NotesToolView.xaml"));
+        var document = LoadResolved(FindPath("NotesToolView.xaml"));
         XNamespace controls = "clr-namespace:FloatingTools.App.Controls";
         XNamespace history = "clr-namespace:FloatingTools.App.SharedUi.Text";
         var groupedEditors = document.Descendants(controls + "NoteDirectionalTextBox")
@@ -142,7 +161,7 @@ public sealed class NotesToolViewContractTests
     [Fact]
     public void TextAndInsertionMenus_ExposeOnlyPlainTextBlockActions()
     {
-        var document = XDocument.Load(FindPath("NotesToolView.xaml"));
+        var document = LoadResolved(FindPath("NotesToolView.xaml"));
         XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
         var textTemplate = document.Descendants(presentation + "DataTemplate")
             .Single(template => (string?)template.Attribute("DataType")
@@ -171,7 +190,7 @@ public sealed class NotesToolViewContractTests
     [Fact]
     public void DocumentInsertionZones_AreWhiteHitAreasWithHoverOnlyIndicator()
     {
-        var document = XDocument.Load(FindPath("NotesToolView.xaml"));
+        var document = LoadResolved(FindPath("NotesToolView.xaml"));
         XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
         var styles = document.Descendants(presentation + "Style").ToArray();
@@ -212,7 +231,7 @@ public sealed class NotesToolViewContractTests
     [Fact]
     public void DocumentCanvas_FillsViewportAndImageRowsLeaveTheirMarginsToThePage()
     {
-        var document = XDocument.Load(FindPath("NotesToolView.xaml"));
+        var document = LoadResolved(FindPath("NotesToolView.xaml"));
         XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
         var canvas = document.Descendants(presentation + "Grid")
@@ -244,7 +263,7 @@ public sealed class NotesToolViewContractTests
     [Fact]
     public void TextEditor_HasNoHyperlinkPopupOrHitTesting()
     {
-        var document = XDocument.Load(FindPath("NotesToolView.xaml"));
+        var document = LoadResolved(FindPath("NotesToolView.xaml"));
         var code = File.ReadAllText(FindPath("NotesToolView.xaml.cs"));
         XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
         XNamespace controls = "clr-namespace:FloatingTools.App.Controls";
@@ -409,7 +428,7 @@ public sealed class NotesToolViewContractTests
     [Fact]
     public void ImageContextMenu_ExposesDarkCopyCutDeleteActions()
     {
-        var document = XDocument.Load(FindPath("NotesToolView.xaml"));
+        var document = LoadResolved(FindPath("NotesToolView.xaml"));
         XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
         var headers = document.Descendants(presentation + "MenuItem")
@@ -434,7 +453,7 @@ public sealed class NotesToolViewContractTests
     [Fact]
     public void NotePage_UsesContinuousTextAndImageBlockTemplates()
     {
-        var document = XDocument.Load(FindPath("NotesToolView.xaml"));
+        var document = LoadResolved(FindPath("NotesToolView.xaml"));
         XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
         XNamespace controls = "clr-namespace:FloatingTools.App.Controls";
 
@@ -460,7 +479,7 @@ public sealed class NotesToolViewContractTests
     [Fact]
     public void NotesRuntime_HasNoLegacyLinkTemplateOrInlineHyperlinkUi()
     {
-        var document = XDocument.Load(FindPath("NotesToolView.xaml"));
+        var document = LoadResolved(FindPath("NotesToolView.xaml"));
         XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
         var code = File.ReadAllText(FindPath("NotesToolView.xaml.cs"));
         var viewerXaml = File.ReadAllText(FindPath("ImageViewerWindow.xaml"));
@@ -488,8 +507,8 @@ public sealed class NotesToolViewContractTests
     [Fact]
     public void LinkListRuntime_UsesOneDedicatedTokenControlAndLeavesTextPlain()
     {
-        var notes = XDocument.Load(FindPath("NotesToolView.xaml"));
-        var control = XDocument.Load(FindControlPath("LinkListBlockControl.xaml"));
+        var notes = LoadResolved(FindPath("NotesToolView.xaml"));
+        var control = LoadResolved(FindControlPath("LinkListBlockControl.xaml"));
         var code = File.ReadAllText(FindControlPath("LinkListBlockControl.xaml.cs"));
         var notesCode = File.ReadAllText(FindPath("NotesToolView.xaml.cs"));
         XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
@@ -575,7 +594,7 @@ public sealed class NotesToolViewContractTests
     [Fact]
     public void InlineRename_HandlesEnterEscapeAndLostFocus()
     {
-        var document = XDocument.Load(FindPath("NotesToolView.xaml"));
+        var document = LoadResolved(FindPath("NotesToolView.xaml"));
         XNamespace controls = "clr-namespace:FloatingTools.App.Controls";
         var rename = document.Descendants(controls + "NoteDirectionalTextBox")
             .Single(element => (string?)element.Attribute("PreviewKeyDown")
@@ -590,7 +609,7 @@ public sealed class NotesToolViewContractTests
     [Fact]
     public void NotesMenu_IsFlatAndRenameUsesCustomDarkInputTemplate()
     {
-        var document = XDocument.Load(FindPath("NotesToolView.xaml"));
+        var document = LoadResolved(FindPath("NotesToolView.xaml"));
         XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
         var menu = document.Descendants(presentation + "Border")
@@ -618,7 +637,7 @@ public sealed class NotesToolViewContractTests
     [Fact]
     public void NoteActionsMenu_ExposesPdfWordAndMarkdownExports()
     {
-        var document = XDocument.Load(FindPath("NotesToolView.xaml"));
+        var document = LoadResolved(FindPath("NotesToolView.xaml"));
         XNamespace presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
         XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
         var export = document.Descendants(presentation + "MenuItem")

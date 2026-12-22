@@ -167,6 +167,46 @@ public sealed class SettingsViewModelTests
         Assert.Equal(AppAppearanceMode.System, viewModel.SelectedAppearance);
     }
 
+    [Fact]
+    public void AppearanceStyle_DefaultsToSlateAndListsAllFiveLooks()
+    {
+        var viewModel = Create();
+
+        Assert.Equal(AppAppearanceStyle.Slate, viewModel.SelectedAppearanceStyle);
+        Assert.Equal(
+            ["Slate", "Paper", "Ink", "Mono", "Graphite Tint"],
+            viewModel.AppearanceStyleChoices.Select(choice => choice.DisplayName).ToArray());
+    }
+
+    [Fact]
+    public void AppearanceStyle_PersistsAndNotifiesWithoutTouchingTheThemeMode()
+    {
+        var settings = new AppSettings { Appearance = AppAppearanceMode.Dark };
+        var store = new RecordingSettingsStore(settings);
+        var viewModel = Create(settings, settingsStore: store);
+        AppAppearanceStyle? changed = null;
+        viewModel.AppearanceStyleChanged += value => changed = value;
+
+        viewModel.SelectedAppearanceStyle = AppAppearanceStyle.Mono;
+
+        Assert.Equal(AppAppearanceStyle.Mono, settings.AppearanceStyle);
+        Assert.Equal(AppAppearanceStyle.Mono, changed);
+        Assert.Equal(AppAppearanceMode.Dark, settings.Appearance);
+        Assert.Equal(1, store.SaveCount);
+    }
+
+    [Fact]
+    public void AppearanceStyle_InvalidSelectionNormalizesToSlate()
+    {
+        var settings = new AppSettings { AppearanceStyle = AppAppearanceStyle.Ink };
+        var viewModel = Create(settings);
+
+        viewModel.SelectedAppearanceStyle = (AppAppearanceStyle)999;
+
+        Assert.Equal(AppAppearanceStyle.Slate, settings.AppearanceStyle);
+        Assert.Equal(AppAppearanceStyle.Slate, viewModel.SelectedAppearanceStyle);
+    }
+
     private static SettingsViewModel Create(
         AppSettings? settings = null,
         IAppSettingsStore? settingsStore = null,

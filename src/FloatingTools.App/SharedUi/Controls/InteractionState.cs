@@ -48,4 +48,37 @@ public static class InteractionState
 
     public static void SetIsMenuOpen(DependencyObject element, bool value) =>
         element.SetValue(IsMenuOpenProperty, value);
+
+    /// <summary>The control's own hue (a toolbar tile's tool colour): its selected edge.</summary>
+    public static readonly DependencyProperty AccentBrushProperty =
+        DependencyProperty.RegisterAttached("AccentBrush", typeof(System.Windows.Media.Brush),
+            typeof(InteractionState), new FrameworkPropertyMetadata(null));
+
+    public static System.Windows.Media.Brush? GetAccentBrush(DependencyObject element) =>
+        (System.Windows.Media.Brush?)element.GetValue(AccentBrushProperty);
+
+    public static void SetAccentBrush(DependencyObject element, System.Windows.Media.Brush? value) =>
+        element.SetValue(AccentBrushProperty, value);
+
+    /// <summary>A restrained tint of <see cref="AccentBrushProperty"/>: the selected background.</summary>
+    public static readonly DependencyProperty AccentTintBrushProperty =
+        DependencyProperty.RegisterAttached("AccentTintBrush", typeof(System.Windows.Media.Brush),
+            typeof(InteractionState), new FrameworkPropertyMetadata(null));
+
+    public static System.Windows.Media.Brush? GetAccentTintBrush(DependencyObject element) =>
+        (System.Windows.Media.Brush?)element.GetValue(AccentTintBrushProperty);
+
+    public static void SetAccentTintBrush(DependencyObject element, System.Windows.Media.Brush? value) =>
+        element.SetValue(AccentTintBrushProperty, value);
+
+    /// <summary>The side of a selected tile that carries the accent edge (away from the panel).</summary>
+    public static readonly DependencyProperty AccentEdgeProperty =
+        DependencyProperty.RegisterAttached("AccentEdge", typeof(System.Windows.Controls.Dock),
+            typeof(InteractionState), new FrameworkPropertyMetadata(System.Windows.Controls.Dock.Left));
+
+    public static System.Windows.Controls.Dock GetAccentEdge(DependencyObject element) =>
+        (System.Windows.Controls.Dock)element.GetValue(AccentEdgeProperty);
+
+    public static void SetAccentEdge(DependencyObject element, System.Windows.Controls.Dock value) =>
+        element.SetValue(AccentEdgeProperty, value);
 }

@@ -75,8 +75,8 @@ public sealed class SettingsPageShellContractTests
         var notesShell = AssertSettingsShell(
             "NotesToolView.xaml",
             "{Binding BackToNoteCommand}",
-            "Notes text");
-        Assert.Equal("Settings", (string?)notesShell.Attribute("Title"));
+            "{notesText:NotesText NotesText}");   // Notes words come from NotesStrings (English "Notes text")
+        Assert.Equal("{notesText:NotesText Settings}", (string?)notesShell.Attribute("Title"));
         // Its selects follow the shared compact form rule, like the other settings pages.
         Assert.All(notesShell.Descendants(Presentation + "ComboBox"), combo =>
             Assert.Equal("{StaticResource CompactFormComboBoxStyle}", (string?)combo.Attribute("Style")));

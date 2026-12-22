@@ -53,9 +53,13 @@ internal static class WpfTestApplication
             // Keyboard focus is dispatcher-wide and can outlive an individual
             // test window. Keep each resource-backed WPF invocation isolated.
             Keyboard.ClearFocus();
+            // The Notes words follow one process-wide app language: a test that switched it to Hebrew
+            // must not leave the next test's menus and labels in Hebrew.
+            FloatingTools.App.Notes.NotesTextSource.Instance.Language = FloatingTools.App.Services.ApplicationDisplayLanguage.English;
             try { action(); }
             finally
             {
+                FloatingTools.App.Notes.NotesTextSource.Instance.Language = FloatingTools.App.Services.ApplicationDisplayLanguage.English;
                 Keyboard.ClearFocus();
                 CloseLeftOverPopups();
             }

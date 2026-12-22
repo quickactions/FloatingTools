@@ -20,6 +20,8 @@ public sealed class SettingsService : IAppSettingsStore
                 ApplicationLanguageMode.System),
             new NormalizedEnumJsonConverter<AppAppearanceMode>(
                 AppAppearanceMode.System),
+            new NormalizedEnumJsonConverter<AppAppearanceStyle>(
+                AppAppearanceStyle.Slate),
             new NormalizedEnumJsonConverter<CalendarView>(CalendarView.Month),
             new NormalizedEnumJsonConverter<CalendarLanguageMode>(
                 CalendarLanguageMode.UseAppLanguage),
@@ -91,6 +93,9 @@ public sealed class SettingsService : IAppSettingsStore
         settings.Appearance = Enum.IsDefined(settings.Appearance)
             ? settings.Appearance
             : AppAppearanceMode.System;
+        settings.AppearanceStyle = Enum.IsDefined(settings.AppearanceStyle)
+            ? settings.AppearanceStyle
+            : AppAppearanceStyle.Slate;
         var legacyZoom = settings.PanelZoomPercentage;
         settings.StandardPanelZoomPercentage = PanelZoomCalculator.NormalizePercentage(
             PanelSizePreset.Standard,

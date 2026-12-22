@@ -31,6 +31,23 @@
                 </ComboBox.ItemTemplate>
             </ComboBox>
 
+            <TextBlock Text="{vm:SettingsText AppearanceStyle}"
+                       Style="{StaticResource FloatingToolsSettingsLabelStyle}"
+                       Margin="0,6,0,0" />
+            <ComboBox x:Name="AppearanceStyleComboBox"
+                      Margin="0,3,0,4"
+                      Style="{StaticResource CompactFormComboBoxStyle}"
+                      ItemsSource="{Binding AppearanceStyleChoices}"
+                      SelectedValuePath="Value"
+                      SelectedValue="{Binding SelectedAppearanceStyle, Mode=TwoWay}"
+                      AutomationProperties.Name="{vm:SettingsText AppearanceStyle}">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding DisplayName}" />
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+
             <!-- The panel's size and zoom (absent where Settings is shown outside the panel). -->
             <StackPanel x:Name="PanelGroup" Visibility="Collapsed">
                 <TextBlock Text="{vm:SettingsText PanelSize}"

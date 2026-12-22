@@ -73,7 +73,8 @@ public partial class App : Application
             settings.Appearance,
             appAppearanceResolver,
             new WindowsThemeWatcher(),
-            Resources);
+            Resources,
+            settings.AppearanceStyle);
         var credentialDirectory = AppDataLocation.Root;
         // The shared AI platform: one DPAPI key per provider, routing from settings, one client.
         var aiCredentials = new AiCredentialVault(credentialDirectory);
@@ -284,6 +285,8 @@ public partial class App : Application
         };
         translationToolViewModel.Settings.AppearanceChanged +=
             themeService.ApplyAppearance;
+        translationToolViewModel.Settings.AppearanceStyleChanged +=
+            themeService.ApplyStyle;
         await calendarToolViewModel.InitializeAsync();
         var toolbarWindow = new ToolbarWindow(
             placementService,

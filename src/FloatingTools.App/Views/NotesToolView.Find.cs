@@ -135,8 +135,8 @@ public partial class NotesToolView
     {
         var count = _findMatches.Count;
         NoteFindStatus.Text = NoteFindTextBox.Text.Trim().Length == 0 ? string.Empty
-            : count == 0 ? "No matches"
-            : $"{_findActive + 1} of {count}{(count >= NoteTextSearch.MaximumMatches ? "+" : string.Empty)}";
+            : count == 0 ? NotesTextSource.Instance.Text.NoMatches
+            : string.Format(NotesTextSource.Instance.Text.FindCount, _findActive + 1, $"{count}{(count >= NoteTextSearch.MaximumMatches ? "+" : string.Empty)}");
         NoteFindPreviousButton.IsEnabled = NoteFindNextButton.IsEnabled = count > 0;
         var active = _findActive >= 0 && _findActive < count ? _findMatches[_findActive] : null;
         foreach (var editor in NoteEditors())

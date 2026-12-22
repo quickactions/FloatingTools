@@ -132,6 +132,18 @@ public sealed class SettingsSearchTests
         Assert.DoesNotContain("sk-", text, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("paper")]
+    [InlineData("mono")]
+    [InlineData("סגנון")]
+    public void TheAppearanceStyle_IsFoundByItsLooksInBothLanguages(string query)
+    {
+        var result = SettingsSearch.Find(query).First();
+
+        Assert.Equal("appearance-style", result.Id);
+        Assert.Equal(new SettingsLocation(SettingsPage.General, "AppearanceStyleComboBox"), result.Location);
+    }
+
     // ------------------------------------------------------------------ the navigation model
 
     [Fact]

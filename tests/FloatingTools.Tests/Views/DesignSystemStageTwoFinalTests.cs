@@ -86,7 +86,7 @@ public sealed class DesignSystemStageTwoFinalTests
         }
 
         var dots = row.Descendants(P + "Button").Single(button =>
-            (string?)button.Attribute("ToolTip") == "Note actions");
+            (string?)button.Attribute("ToolTip") == "{notesText:NotesText NoteActions}");
         Assert.Equal("{StaticResource NotesTextActionStyle}", (string?)dots.Attribute("Style"));
         var actionStyle = Style(notes, "NotesTextActionStyle");
         var states = actionStyle.Descendants(P + "ControlTemplate.Triggers")

@@ -19,6 +19,32 @@ public sealed class NotesToolViewModelTests
     }
 
     [Fact]
+    public void NotesInterface_FollowsTheAppLanguage_AndTheNoteContentKeepsItsOwnWords()
+        // The Notes words are one process-wide source, so this runs on the serialized WPF test dispatcher
+        // (which also puts the source back to English around every test).
+        => WpfTestApplication.Run(() =>
+        {
+            var (viewModel, _) = CreateAsync().GetAwaiter().GetResult();
+            Assert.Equal(System.Windows.FlowDirection.LeftToRight, viewModel.UiFlowDirection);
+
+            viewModel.ApplicationLanguage = ApplicationDisplayLanguage.Hebrew;
+
+            Assert.Equal(System.Windows.FlowDirection.RightToLeft, viewModel.UiFlowDirection);
+            Assert.Equal("he-IL", viewModel.UiCulture.Name);
+            Assert.Equal(ApplicationDisplayLanguage.Hebrew, FloatingTools.App.Notes.NotesTextSource.Instance.Language);
+            Assert.Equal(FloatingTools.App.Notes.NotesStrings.Hebrew.NewNoteKey,
+                FloatingTools.App.Notes.NotesTextSource.Instance.Text.NewNoteKey);
+            // A generated title is the note's content, not interface chrome: it does not translate.
+            Assert.Equal("Untitled note", viewModel.ActiveTitle);
+
+            viewModel.ApplicationLanguage = ApplicationDisplayLanguage.English;
+
+            Assert.Equal(System.Windows.FlowDirection.LeftToRight, viewModel.UiFlowDirection);
+            Assert.Equal("en-US", viewModel.UiCulture.Name);
+            Assert.Equal(ApplicationDisplayLanguage.English, FloatingTools.App.Notes.NotesTextSource.Instance.Language);
+        });
+
+    [Fact]
     public async Task NewNote_ReplacesUnusedBlankDraftWithoutPersistingIt()
     {
         var (viewModel, _) = await CreateAsync();

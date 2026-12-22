@@ -214,9 +214,67 @@
                 <Border x:Name="ActiveToolHeader"
                         Grid.Row="0"
                         Padding="14,0,8,0"
-                        Background="{DynamicResource FloatingToolsBrushSurfaceHeader}"
-                        BorderBrush="{DynamicResource FloatingToolsBrushBorderDivider}"
-                        BorderThickness="0,0,0,1">
+                        Background="{DynamicResource FloatingToolsBrushSurfaceHeader}">
+                    <!-- The header's bottom rule: the plain divider, or a 2 px rule in the active
+                         tool's hue while a tool (not Settings) is shown. -->
+                    <Border.Style>
+                        <Style TargetType="{x:Type Border}">
+                            <Setter Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushBorderDivider}" />
+                            <Setter Property="BorderThickness" Value="0,0,0,1" />
+                            <Style.Triggers>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding PanelState}"
+                                           Value="{x:Static models:PanelState.ActiveTool}" />
+                                <Condition Binding="{Binding ActiveTool}"
+                                           Value="{x:Static models:ToolId.Controller}" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushToolRuleController}" />
+                            <Setter Property="BorderThickness" Value="{DynamicResource FloatingToolsStrokeToolRule}" />
+                        </MultiDataTrigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding PanelState}"
+                                           Value="{x:Static models:PanelState.ActiveTool}" />
+                                <Condition Binding="{Binding ActiveTool}"
+                                           Value="{x:Static models:ToolId.Translation}" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushToolRuleTranslation}" />
+                            <Setter Property="BorderThickness" Value="{DynamicResource FloatingToolsStrokeToolRule}" />
+                        </MultiDataTrigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding PanelState}"
+                                           Value="{x:Static models:PanelState.ActiveTool}" />
+                                <Condition Binding="{Binding ActiveTool}"
+                                           Value="{x:Static models:ToolId.Notes}" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushToolRuleNotes}" />
+                            <Setter Property="BorderThickness" Value="{DynamicResource FloatingToolsStrokeToolRule}" />
+                        </MultiDataTrigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding PanelState}"
+                                           Value="{x:Static models:PanelState.ActiveTool}" />
+                                <Condition Binding="{Binding ActiveTool}"
+                                           Value="{x:Static models:ToolId.QuickChat}" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushToolRuleQuickChat}" />
+                            <Setter Property="BorderThickness" Value="{DynamicResource FloatingToolsStrokeToolRule}" />
+                        </MultiDataTrigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding PanelState}"
+                                           Value="{x:Static models:PanelState.ActiveTool}" />
+                                <Condition Binding="{Binding ActiveTool}"
+                                           Value="{x:Static models:ToolId.Calendar}" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="BorderBrush" Value="{DynamicResource FloatingToolsBrushToolRuleCalendar}" />
+                            <Setter Property="BorderThickness" Value="{DynamicResource FloatingToolsStrokeToolRule}" />
+                        </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />

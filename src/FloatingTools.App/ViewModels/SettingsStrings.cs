@@ -61,7 +61,7 @@ public sealed partial class SettingsStrings
 
     public string Description(SettingsPage page) => page switch
     {
-        SettingsPage.General => T("Theme, panel size, languages", "ערכת נושא, גודל החלונית, שפות"),
+        SettingsPage.General => T("Theme, style, panel size, languages", "ערכת נושא, סגנון, גודל החלונית, שפות"),
         SettingsPage.Tools => T("Order and each tool's settings", "סדר הכלים וההגדרות של כל כלי"),
         SettingsPage.Shortcuts => T("Change the keys", "שינוי המקשים"),
         SettingsPage.AiProviders => T("API keys and models", "מפתחות API ומודלים"),
@@ -101,6 +101,18 @@ public sealed partial class SettingsStrings
     public string Appearance => T("Appearance", "מראה");
 
     public string Theme => T("Theme", "ערכת נושא");
+
+    public string AppearanceStyle => T("Style", "סגנון");
+
+    public string StyleSlate => T("Slate", "צפחה");
+
+    public string StylePaper => T("Paper", "נייר");
+
+    public string StyleInk => T("Ink", "דיו");
+
+    public string StyleMono => T("Mono", "מונו");
+
+    public string StyleGraphiteTint => T("Graphite Tint", "גרפיט צבעוני");
 
     public string PanelSize => T("Panel size", "גודל החלונית");
 

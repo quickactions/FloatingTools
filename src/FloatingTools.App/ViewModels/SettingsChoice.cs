@@ -23,6 +23,9 @@ public sealed class ApplicationLanguageChoice(Models.ApplicationLanguageMode val
 public sealed class AppAppearanceChoice(Models.AppAppearanceMode value, string displayName)
     : SettingsChoice<Models.AppAppearanceMode>(value, displayName);
 
+public sealed class AppAppearanceStyleChoice(Models.AppAppearanceStyle value, string displayName)
+    : SettingsChoice<Models.AppAppearanceStyle>(value, displayName);
+
 public sealed class PanelSizeChoice(Models.PanelSizePreset value, string displayName)
     : SettingsChoice<Models.PanelSizePreset>(value, displayName);
 

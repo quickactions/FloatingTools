@@ -17,7 +17,46 @@ public sealed class ThemeServiceTests
 
             Assert.Equal(AppTheme.Dark, service.CurrentAppliedTheme);
             Assert.Single(resources.MergedDictionaries);
+            // Slate is the default look: its dark dictionary, not the Graphite Tint base.
+            Assert.Contains("Appearances/Slate.Dark.xaml", ActiveSourceUri(resources));
+        });
+
+    [Fact]
+    public void ApplyStyle_SwapsTheColourDictionaryAndKeepsTheTheme()
+        => WpfTestApplication.Run(() =>
+        {
+            var resources = new ResourceDictionary();
+            using var service = CreateService(AppAppearanceMode.Light, resources: resources);
+            Assert.Equal(AppAppearanceStyle.Slate, service.CurrentStyle);
+
+            service.ApplyStyle(AppAppearanceStyle.Mono);
+
+            Assert.Equal(AppAppearanceStyle.Mono, service.CurrentStyle);
+            Assert.Equal(AppTheme.Light, service.CurrentAppliedTheme);
+            Assert.Single(resources.MergedDictionaries);
+            Assert.Contains("Appearances/Mono.Light.xaml", ActiveSourceUri(resources));
+
+            service.ApplyStyle(AppAppearanceStyle.GraphiteTint);
+            Assert.Contains("Colors.Light.xaml", ActiveSourceUri(resources));
+
+            // The theme changes under the chosen style, not back to the default one.
+            service.ApplyAppearance(AppAppearanceMode.Dark);
+            Assert.Single(resources.MergedDictionaries);
             Assert.Contains("Colors.Dark.xaml", ActiveSourceUri(resources));
+        });
+
+    [Fact]
+    public void ApplyStyle_UnknownValueFallsBackToSlate()
+        => WpfTestApplication.Run(() =>
+        {
+            var resources = new ResourceDictionary();
+            using var service = CreateService(AppAppearanceMode.Dark, resources: resources);
+            service.ApplyStyle(AppAppearanceStyle.Ink);
+
+            service.ApplyStyle((AppAppearanceStyle)999);
+
+            Assert.Equal(AppAppearanceStyle.Slate, service.CurrentStyle);
+            Assert.Contains("Appearances/Slate.Dark.xaml", ActiveSourceUri(resources));
         });
 
     [Fact]
@@ -29,7 +68,7 @@ public sealed class ThemeServiceTests
 
             Assert.Equal(AppTheme.Light, service.CurrentAppliedTheme);
             Assert.Single(resources.MergedDictionaries);
-            Assert.Contains("Colors.Light.xaml", ActiveSourceUri(resources));
+            Assert.Contains("Appearances/Slate.Light.xaml", ActiveSourceUri(resources));
         });
 
     [Fact]

@@ -35,6 +35,57 @@ public sealed class SettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public void AppearanceStyle_DefaultsToSlate_AndExistingSettingsWithoutItGetSlate()
+    {
+        Assert.Equal(AppAppearanceStyle.Slate, new AppSettings().AppearanceStyle);
+        Directory.CreateDirectory(_testDirectory);
+        // A settings file from before appearance styles existed: it has a theme mode but no style.
+        File.WriteAllText(GetSettingsPath(), "{ \"appearance\": \"Dark\" }");
+
+        var result = CreateService().Load();
+
+        Assert.Equal(AppAppearanceMode.Dark, result.Appearance);
+        Assert.Equal(AppAppearanceStyle.Slate, result.AppearanceStyle);
+    }
+
+    [Theory]
+    [InlineData(AppAppearanceStyle.Slate)]
+    [InlineData(AppAppearanceStyle.Paper)]
+    [InlineData(AppAppearanceStyle.Ink)]
+    [InlineData(AppAppearanceStyle.Mono)]
+    [InlineData(AppAppearanceStyle.GraphiteTint)]
+    public void AppearanceStyle_SurvivesARestart_IndependentlyOfTheThemeMode(AppAppearanceStyle style)
+    {
+        var first = CreateService();
+        var settings = first.Load();
+        settings.AppearanceStyle = style;
+        settings.Appearance = AppAppearanceMode.Light;
+        first.Save(settings);
+
+        // A new service instance reads the file the way the next launch does.
+        var restarted = CreateService().Load();
+
+        Assert.Equal(style, restarted.AppearanceStyle);
+        Assert.Equal(AppAppearanceMode.Light, restarted.Appearance);
+    }
+
+    [Theory]
+    [InlineData("\"Neon\"")]
+    [InlineData("999")]
+    [InlineData("null")]
+    public void AppearanceStyle_UnknownValueFallsBackToSlateWithoutLosingOtherSettings(string json)
+    {
+        Directory.CreateDirectory(_testDirectory);
+        File.WriteAllText(GetSettingsPath(),
+            "{ \"appearanceStyle\": " + json + ", \"appearance\": \"Light\" }");
+
+        var result = CreateService().Load();
+
+        Assert.Equal(AppAppearanceStyle.Slate, result.AppearanceStyle);
+        Assert.Equal(AppAppearanceMode.Light, result.Appearance);
+    }
+
+    [Fact]
     public void Load_ReturnsDefaultsWhenJsonIsMalformed()
     {
         Directory.CreateDirectory(_testDirectory);

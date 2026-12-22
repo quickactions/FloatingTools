@@ -80,6 +80,15 @@ public sealed partial class SettingsViewModel
                 AppAppearanceMode.Light => text.Light,
                 _ => text.FollowSystem,
             };
+        foreach (var choice in AppearanceStyleChoices)
+            choice.DisplayName = choice.Value switch
+            {
+                AppAppearanceStyle.Paper => text.StylePaper,
+                AppAppearanceStyle.Ink => text.StyleInk,
+                AppAppearanceStyle.Mono => text.StyleMono,
+                AppAppearanceStyle.GraphiteTint => text.StyleGraphiteTint,
+                _ => text.StyleSlate,
+            };
         foreach (var choice in ApplicationLanguageChoices)
             choice.DisplayName = choice.Value switch
             {

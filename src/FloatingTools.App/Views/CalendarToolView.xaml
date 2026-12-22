@@ -442,6 +442,7 @@
 
         <sharedControls:ToolHeaderControl x:Name="CalendarToolHeader" Grid.Row="0"
                                           Style="{StaticResource CalendarToolHeaderStyle}"
+                                          MarkBrush="{DynamicResource FloatingToolsBrushToolCalendar}"
                                           Title="{Binding HeaderTitle}"
                                           IsMenuOpen="{Binding IsHeaderExpanded}"
                                           ExpandedContentRoot="{Binding ElementName=CalendarHeaderExpandedContent}"

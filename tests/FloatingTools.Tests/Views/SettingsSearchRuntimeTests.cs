@@ -65,6 +65,36 @@ public sealed class SettingsSearchRuntimeTests
         });
 
     [Fact]
+    public void GeneralPage_OffersTheAppearanceStyleBesideTheTheme_AndChoosingOneIsSavedAndApplied()
+        => WpfTestApplication.Run(() =>
+        {
+            var (model, ai) = Model();
+            using var _ = ai;
+            var (view, window) = Show(model, 420);
+            try
+            {
+                model.Navigation.Open(SettingsPage.General);
+                Drain(window);
+                var style = (ComboBox)view.FindPageElement("AppearanceStyleComboBox")!;
+                var theme = (ComboBox)view.FindPageElement("AppearanceComboBox")!;
+                Assert.True(style.IsVisible);
+                Assert.Equal(5, style.Items.Count);
+                Assert.Equal(AppAppearanceStyle.Slate, ((AppAppearanceStyleChoice)style.SelectedItem).Value);   // the default
+                Assert.True(style.TransformToAncestor(view).Transform(new Point()).Y > theme.TransformToAncestor(view).Transform(new Point()).Y);
+
+                AppAppearanceStyle? applied = null;
+                model.AppearanceStyleChanged += value => applied = value;
+                style.SelectedIndex = model.AppearanceStyleChoices.ToList().FindIndex(choice => choice.Value == AppAppearanceStyle.Paper);
+                Drain(window);
+
+                Assert.Equal(AppAppearanceStyle.Paper, applied);
+                Assert.Equal(AppAppearanceStyle.Paper, ai.Settings.AppearanceStyle);
+                Assert.Equal(AppAppearanceMode.System, model.SelectedAppearance);   // the theme is its own choice
+            }
+            finally { window.Close(); }
+        });
+
+    [Fact]
     public void Keyboard_CtrlF_Type_Enter_OpensTheSetting_AndFocusesIt()
         => WpfTestApplication.Run(() =>
         {

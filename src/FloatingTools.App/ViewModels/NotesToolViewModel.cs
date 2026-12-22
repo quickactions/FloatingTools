@@ -129,6 +129,19 @@ public partial class NotesToolViewModel : ObservableObject
 
     partial void OnUiCultureChanged(CultureInfo value) => RefreshActiveDates();
 
+    /// <summary>
+    /// Notes follows the app language: the structure around the document mirrors (right to left for
+    /// Hebrew), dates and the interface's own words switch, and a note's content keeps its own direction.
+    /// </summary>
+    partial void OnApplicationLanguageChanged(ApplicationDisplayLanguage value)
+    {
+        var hebrew = value == ApplicationDisplayLanguage.Hebrew;
+        UiFlowDirection = hebrew ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+        UiCulture = CultureInfo.GetCultureInfo(hebrew ? "he-IL" : "en-US");
+        FloatingTools.App.Notes.NotesTextSource.Instance.Language = value;
+        OnPropertyChanged(nameof(ActiveTitle));
+    }
+
     // ------------------------------------------------------------------ Previous / Next note
 
     // The notes list (search applied, most recently modified first) as it was when the user came
@@ -189,13 +202,12 @@ public partial class NotesToolViewModel : ObservableObject
     /// <summary>
     /// The direction of the Notes interface itself — the overview's rows, the header — as
     /// opposed to each note's content, which keeps its own reading direction. The Notes UI is
-    /// English today, so it is left to right; when Notes is localized it follows the app
-    /// language (as Calendar's layout does), and the whole structure mirrors at once.
+    /// the app language, as Calendar's layout does: left to right in English, mirrored for Hebrew.
     /// </summary>
     [ObservableProperty]
     private FlowDirection _uiFlowDirection = FlowDirection.LeftToRight;
 
-    /// <summary>The language of the Notes interface's own words and dates (English today; see <see cref="UiFlowDirection"/>).</summary>
+    /// <summary>The language of the Notes interface's own words and dates (the app language; see <see cref="UiFlowDirection"/>).</summary>
     [ObservableProperty]
     private CultureInfo _uiCulture = CultureInfo.GetCultureInfo("en-US");
 
@@ -253,7 +265,7 @@ public partial class NotesToolViewModel : ObservableObject
 
     public string ActiveTitle => ActiveNote switch
     {
-        { IsTemporary: true } => "Temporary note",
+        { IsTemporary: true } => FloatingTools.App.Notes.NotesStrings.For(ApplicationLanguage).TemporaryNote,
         { } note => note.Title,
         _ => NoteTitleGenerator.UntitledTitle
     };

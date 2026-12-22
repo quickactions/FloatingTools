@@ -163,6 +163,7 @@
 
         <sharedControls:ToolHeaderControl Grid.Row="0"
                                           Style="{StaticResource QuickChatToolHeaderStyle}"
+                                          MarkBrush="{DynamicResource FloatingToolsBrushToolQuickChat}"
                                           Title="Quick Chat"
                                           IsMenuOpen="{Binding IsHeaderExpanded}"
                                           ExpandedContentRoot="{Binding ElementName=QuickChatHeaderExpandedContent}"
@@ -573,7 +574,7 @@
                         <Button HorizontalAlignment="Right" Content="↑" ToolTip="Send"
                                 AutomationProperties.Name="Send" Command="{Binding SendCommand}">
                             <Button.Style>
-                                <Style TargetType="{x:Type Button}" BasedOn="{StaticResource FloatingToolsSharedIconButtonStyle}">
+                                <Style TargetType="{x:Type Button}" BasedOn="{StaticResource FloatingToolsSharedAccentIconButtonStyle}">
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsGenerating}" Value="True">
                                             <Setter Property="Visibility" Value="Collapsed" />

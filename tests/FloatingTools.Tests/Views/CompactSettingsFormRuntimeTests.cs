@@ -40,7 +40,7 @@ public sealed class CompactSettingsFormRuntimeTests
                     window.UpdateLayout();
                     combos.AddRange(Descendants(view.Page(page)).OfType<ComboBox>().Where(combo => combo.IsVisible));
                 }
-                Assert.Equal(12, combos.Count); // Theme, App language, My language, Second language, Default provider, Default model, six per-tool models
+                Assert.Equal(13, combos.Count); // Theme, Style, App language, My language, Second language, Default provider, Default model, six per-tool models
                 foreach (var combo in combos)
                 {
                     // Application Settings currently has an English shell. Exercise the

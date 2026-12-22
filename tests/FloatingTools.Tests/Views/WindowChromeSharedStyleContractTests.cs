@@ -253,9 +253,13 @@ public sealed class WindowChromeSharedStyleContractTests
             Assert.Equal(
                 "{DynamicResource FloatingToolsBrushSurfaceHeader}",
                 (string?)header.Attribute("Background"));
-            Assert.Equal(
-                "{DynamicResource FloatingToolsBrushBorderDivider}",
-                (string?)header.Attribute("BorderBrush"));
+            // The tool header's divider is a style, so its rule can take the active tool's hue (FT-05);
+            // the plain divider is the style's default.
+            var divider = (string?)header.Attribute("BorderBrush")
+                ?? header.Descendants(Presentation + "Setter")
+                    .First(setter => (string?)setter.Attribute("Property") == "BorderBrush")
+                    .Attribute("Value")?.Value;
+            Assert.Equal("{DynamicResource FloatingToolsBrushBorderDivider}", divider);
         });
     }
 

@@ -1,6 +1,7 @@
 <UserControl x:Class="FloatingTools.App.Controls.LinkListBlockControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:notesText="clr-namespace:FloatingTools.App.Notes"
     xmlns:converters="clr-namespace:FloatingTools.App.Converters"
     xmlns:direction="clr-namespace:FloatingTools.App.SharedUi.Direction"
     xmlns:textHistory="clr-namespace:FloatingTools.App.SharedUi.Text"
@@ -66,16 +67,16 @@
         <DataTemplate x:Key="LinkActionToolbarTemplate">
             <Border PreviewKeyDown="PopupContent_OnPreviewKeyDown">
                 <StackPanel x:Name="ActionToolbar" Orientation="Horizontal" Margin="3">
-                    <Button Style="{StaticResource LinkToolbarIconButton}" ToolTip="Open" Click="Open_OnClick">
+                    <Button Style="{StaticResource LinkToolbarIconButton}" ToolTip="{notesText:NotesText Open}" Click="Open_OnClick">
                         <Path Data="M 4,12 L 12,4 M 7,4 L 12,4 L 12,9" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                     </Button>
-                    <Button Style="{StaticResource LinkToolbarIconButton}" ToolTip="Copy" Click="Copy_OnClick">
+                    <Button Style="{StaticResource LinkToolbarIconButton}" ToolTip="{notesText:NotesText Copy}" Click="Copy_OnClick">
                         <Grid><Path Data="M 5,5 L 12,5 L 12,12 L 5,12 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" StrokeThickness="1.1" /><Path Data="M 2,9 L 2,2 L 9,2" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" StrokeThickness="1.1" /></Grid>
                     </Button>
-                    <Button Style="{StaticResource LinkToolbarIconButton}" ToolTip="Edit" Click="Edit_OnClick">
+                    <Button Style="{StaticResource LinkToolbarIconButton}" ToolTip="{notesText:NotesText Edit}" Click="Edit_OnClick">
                         <Path Data="M 3,12 L 4,9 L 10,3 L 12,5 L 6,11 Z M 9,4 L 11,6" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" StrokeThickness="1.1" StrokeLineJoin="Round" />
                     </Button>
-                    <Button Style="{StaticResource LinkToolbarIconButton}" ToolTip="Delete" Click="DeleteItem_OnClick">
+                    <Button Style="{StaticResource LinkToolbarIconButton}" ToolTip="{notesText:NotesText Delete}" Click="DeleteItem_OnClick">
                         <Grid><Path Data="M 4,5 L 11,5 L 10.5,12 L 4.5,12 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" StrokeThickness="1.1" /><Path Data="M 3,5 L 12,5 M 5,3 L 10,3" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" StrokeThickness="1.1" /></Grid>
                     </Button>
                 </StackPanel>
@@ -86,7 +87,7 @@
             <Border PreviewKeyDown="PopupContent_OnPreviewKeyDown">
                 <StackPanel Width="170" Margin="5">
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                        <Button x:Name="NameTab" Content="Name" Style="{StaticResource LinkToolbarTabButton}" Click="NameTab_OnClick" />
+                        <Button x:Name="NameTab" Content="{notesText:NotesText Name}" Style="{StaticResource LinkToolbarTabButton}" Click="NameTab_OnClick" />
                         <Button x:Name="UrlTab" Content="URL" Style="{StaticResource LinkToolbarTabButton}" Click="UrlTab_OnClick" />
                     </StackPanel>
                     <TextBox x:Name="EditInput"
@@ -96,7 +97,7 @@
                              direction:ContentDirection.IsEnabled="True"
                              PreviewKeyDown="EditInput_OnPreviewKeyDown" />
                     <TextBlock x:Name="EditError"
-                               Text="Enter a valid HTTP/HTTPS URL."
+                               Text="{notesText:NotesText InvalidUrl}"
                                Foreground="{DynamicResource FloatingToolsBrushStatusError}"
                                FontSize="10"
                                Visibility="Collapsed" />
@@ -109,9 +110,9 @@
     <Grid x:Name="Root" Margin="0" Background="Transparent">
         <Grid.ContextMenu>
             <ContextMenu x:Name="BlockContextMenu" Opened="BlockContextMenu_OnOpened">
-                <MenuItem Header="Copy block" Click="CopyBlock_OnClick" />
-                <MenuItem Header="Cut block" Click="CutBlock_OnClick" />
-                <MenuItem Header="Delete block" Click="DeleteBlock_OnClick" />
+                <MenuItem Header="{notesText:NotesText CopyBlock}" Click="CopyBlock_OnClick" />
+                <MenuItem Header="{notesText:NotesText CutBlock}" Click="CutBlock_OnClick" />
+                <MenuItem Header="{notesText:NotesText DeleteBlock}" Click="DeleteBlock_OnClick" />
             </ContextMenu>
         </Grid.ContextMenu>
         <Grid x:Name="LinkItemsLayout" Margin="16,5" VerticalAlignment="Top">
@@ -158,7 +159,7 @@
                          BorderThickness="0" FocusVisualStyle="{x:Null}"
                          TextChanged="DraftToken_OnTextChanged"
                          PreviewKeyDown="DraftToken_OnPreviewKeyDown" />
-                <TextBlock x:Name="AddLinkHint" Text="Add link"
+                <TextBlock x:Name="AddLinkHint" Text="{notesText:NotesText AddLink}"
                            Margin="4,0,0,0" VerticalAlignment="Center"
                            HorizontalAlignment="Left" FlowDirection="LeftToRight"
                            Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
@@ -181,7 +182,7 @@
             </Grid>
             <TextBlock x:Name="DraftError" Grid.Row="2" Margin="0,1,0,0"
                        Foreground="{DynamicResource FloatingToolsBrushStatusError}"
-                       FontSize="11" Visibility="Collapsed" Text="Only HTTP/HTTPS links are supported." />
+                       FontSize="11" Visibility="Collapsed" Text="{notesText:NotesText OnlyHttp}" />
         </Grid>
 
     </Grid>

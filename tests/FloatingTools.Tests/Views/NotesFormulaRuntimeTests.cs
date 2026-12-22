@@ -441,7 +441,7 @@ public sealed class NotesFormulaRuntimeTests
                 "insertion zone" => f.Element<Border>("InsertionZone", f.After),
                 "trailing zone" => (Border)f.View.FindName("TrailingInsertionZone"),
                 "empty page" => f.Scroll,
-                "footer" => Descendants(f.View).OfType<Button>().Single(button => Equals(button.Content, "Temporary")),
+                "footer" => Descendants(f.View).OfType<Button>().Single(button => button.Name == "NewTemporaryNoteButton"),
                 "header" => Descendants(f.View).OfType<ToolHeaderControl>().Single(),
                 _ => Descendants(f.Scroll).OfType<ScrollBar>()
                     .Single(bar => bar.Orientation == Orientation.Vertical && ReferenceEquals(bar.TemplatedParent, f.Scroll))
