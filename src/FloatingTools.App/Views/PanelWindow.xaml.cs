@@ -112,7 +112,67 @@ public partial class PanelWindow : Window
         _applicationSettingsViewModel = applicationSettingsViewModel
             ?? throw new ArgumentNullException(nameof(applicationSettingsViewModel));
         _reveal = new PanelRevealController(VisiblePanelHost);
+        _toolInUse = viewModel.ActiveTool;
+        viewModel.PropertyChanged += OnToolbarActiveToolChanged;
         IsVisibleChanged += OnPanelIsVisibleChanged;
+        PreviewMouseWheel += OnPanelPreviewMouseWheel;
+    }
+
+    private ToolId _toolInUse;
+
+    // Choosing another tool leaves Calendar with its day details closed, so the next visit starts closed.
+    // Only the choice counts, not what is on screen: hiding FloatingTools, closing the panel and a dock
+    // move also take Calendar off the screen, and they keep the details as the user left them.
+    private void OnToolbarActiveToolChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(FloatingToolbarViewModel.ActiveTool)
+            || sender is not FloatingToolbarViewModel toolbar || toolbar.ActiveTool == _toolInUse) return;
+        var left = _toolInUse;
+        _toolInUse = toolbar.ActiveTool;
+        if (left == ToolId.Calendar) _calendarToolViewModel.CollapseDayPanelForNextVisit();
+    }
+
+    /// <summary>The modifier keys held now; replaceable in tests, which cannot press a key.</summary>
+    internal Func<ModifierKeys> ModifierKeysProvider { get; set; } = () => Keyboard.Modifiers;
+
+    private readonly PinchSteps _pinch = new();
+
+    /// <summary>
+    /// A touchpad pinch reaches the app as Ctrl + mouse wheel (±120 a step, with nothing to tell it
+    /// from the real keys: the N3 finding). It zooms the panel through the same commands as Ctrl+Plus
+    /// and Ctrl+Minus and the zoom controls. A wheel without Ctrl scrolls as before, and the PDF
+    /// reader keeps its own Ctrl+wheel zoom of the page.
+    /// </summary>
+    private void OnPanelPreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (e.Handled || DataContext is not FloatingToolbarViewModel toolbar
+            || IsWithinPdfReader(e.OriginalSource as DependencyObject))
+        {
+            _pinch.Reset();
+            return;
+        }
+
+        if (!_pinch.TryRead(e.Delta, ModifierKeysProvider(), out var steps)) return;
+        e.Handled = true;
+        var command = steps > 0 ? toolbar.ZoomInCommand : toolbar.ZoomOutCommand;
+        for (var step = 0; step < Math.Abs(steps); step++)
+        {
+            if (command.CanExecute(null)) command.Execute(null);
+        }
+    }
+
+    private static DependencyObject? Parent(DependencyObject element) =>
+        (element is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(element) : null)
+        ?? LogicalTreeHelper.GetParent(element);
+
+    private static bool IsWithinPdfReader(DependencyObject? source)
+    {
+        for (var current = source; current is not null; current = Parent(current))
+        {
+            if (current is NotePdfReaderView) return true;
+        }
+
+        return false;
     }
 
     /// <summary>

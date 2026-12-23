@@ -484,6 +484,13 @@ public partial class CalendarToolViewModel : ObservableObject
     [RelayCommand]
     private void ToggleDayPanel() => IsDayPanelExpanded = !IsDayPanelExpanded;
 
+    /// <summary>Closes the day panel when Calendar is left, unless an event is being written or the events list is open.</summary>
+    public void CollapseDayPanelForNextVisit()
+    {
+        if (IsEventEditorOpen || IsContextualEventsOpen) return;
+        IsDayPanelExpanded = false;
+    }
+
     [RelayCommand(CanExecute = nameof(CanGoToToday))]
     private void GoToToday()
     {
