@@ -245,6 +245,8 @@ public sealed partial class ControllerDispatcherTests
         }
 
         public Task<OperationResult<Guid>> NewChatAsync(ControllerStepAuthority authority) => Task.FromResult(OperationResult<Guid>.Success(Guid.NewGuid()));
+        public bool IsComposerFloating() => false;
+        public Task<OperationResult<bool>> FloatComposerAsync(ControllerStepAuthority authority) => Task.FromResult(OperationResult<bool>.Success(true));
         public Task<OperationResult<bool>> DraftChatAsync(string text, ControllerStepAuthority authority) => Task.FromResult(OperationResult<bool>.Success(true));
         public Task<OperationResult<bool>> PrepareTranslationAsync(string text, ControllerStepAuthority authority) => Task.FromResult(OperationResult<bool>.Success(true));
         public Task<OperationResult<ControllerTranslation>> TranslateAsync(string text, string? language, ControllerRouteBinding? approvedRoute, ControllerStepAuthority authority) =>

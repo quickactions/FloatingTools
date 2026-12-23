@@ -10,9 +10,9 @@ Every operation has one category (`ControllerOperations.Category`). `hello`, `st
 
 | Category | Operations | Default | Owner can choose | Needs the owner's running instruction |
 |---|---|---|---|---|
-| App control | navigation, panel, show/hide, pages, `calendar.show_date`, `text_capture.start`, undo and redo of the tool order | Allow | Allow, Ask, Deny | No |
+| App control | navigation, panel, show/hide, pages, `calendar.show_date`, `text_capture.start`, `quick_chat.float_composer` (shows the window; its text is not shared), undo and redo of the tool order | Allow | Allow, Ask, Deny | No |
 | Settings read | `settings.read` (languages, shortcuts, AI providers and models; never keys) | Allow | Allow, Ask, Deny | No |
-| Settings change | dock, appearance, panel size, zoom, tool order, `shortcut.set` | Allow | Allow, Ask, Deny | No |
+| Settings change | dock, appearance, colour style, panel size, zoom, tool order, `shortcut.set` | Allow | Allow, Ask, Deny | No |
 | Local content | `notes.open`, `conversation.copy` (the Controller's own messages to the clipboard) | Allow | Allow, Ask, Deny | Yes |
 | Item create | `notes.create`, `notes.append`, `calendar.add_event`, `quick_chat.new_conversation`, `quick_chat.draft`, `translation.prepare`, `conversation.to_note`, and the Undo of the Controller's own content change (with its receipt, below) | Ask | Allow, Ask, Deny | Yes |
 | External send | `translation.translate` (sends text to the owner's translation provider) | Ask | Ask, Deny | Yes |

@@ -24,7 +24,7 @@ public sealed class ControllerEndpointTests
         Task.FromResult(ControllerRequestParser.Error(request.RequestId, ControllerStatus.Succeeded, "echo", request.Operation));
 
     private static byte[] Request(string operation = "state.read", string id = "req-1") => Encoding.UTF8.GetBytes(
-        $"{{\"protocol\":\"floatingtools.controller\",\"version\":3,\"request_id\":\"{id}\",\"operation\":\"{operation}\",\"arguments\":{{}}}}");
+        $"{{\"protocol\":\"floatingtools.controller\",\"version\":4,\"request_id\":\"{id}\",\"operation\":\"{operation}\",\"arguments\":{{}}}}");
 
     [Fact]
     public async Task RoundTrip_AnswersOneFramedRequestPerConnection()

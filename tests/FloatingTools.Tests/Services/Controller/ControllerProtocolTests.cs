@@ -7,7 +7,7 @@ using FloatingTools.App.Services.Controller;
 namespace FloatingTools.Tests.Services.Controller;
 
 /// <summary>
-/// The Controller protocol v3 contract against the golden fixtures that Adaptive AI Menu shares
+/// The Controller protocol v4 contract against the golden fixtures that Adaptive AI Menu shares
 /// byte for byte: endpoint names, which requests are accepted or refused (and how), and the
 /// canonical response shape.
 /// </summary>
@@ -38,15 +38,15 @@ public sealed class ControllerProtocolTests
 
     /// <summary>
     /// Adaptive AI Menu keeps a copy of this fixture (tests/AiMenu.Tests/Core/Fixtures/
-    /// floatingtools-controller-protocol-v3.json) and pins the same hash, so a change on either side
+    /// floatingtools-controller-protocol-v4.json) and pins the same hash, so a change on either side
     /// shows up as a failing test in both until the copies agree again.
     /// </summary>
     [Fact]
     public void Fixtures_AreTheCopySharedWithAdaptiveAiMenu()
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "Services", "Controller", "Fixtures", "controller-protocol-v3.json");
+        var path = Path.Combine(AppContext.BaseDirectory, "Services", "Controller", "Fixtures", "controller-protocol-v4.json");
         var text = File.ReadAllText(path).ReplaceLineEndings("\n");
-        Assert.Equal("E274524C248C74759BE73F7A22CAB320B673D619A8E29078134FFA4C315B9EC3",
+        Assert.Equal("5B6770CC12F8E820DE4D2C8386570E868B6F95C0F88E665F9A0E8CDEFFD0C01C",
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(text))));
     }
 
@@ -198,13 +198,13 @@ public sealed class ControllerProtocolTests
     }
 
     private static string Envelope(string operation, string arguments, string id = "req-1") =>
-        $"{{\"protocol\":\"floatingtools.controller\",\"version\":3,\"request_id\":\"{id}\",\"operation\":\"{operation}\",\"arguments\":{arguments}}}";
+        $"{{\"protocol\":\"floatingtools.controller\",\"version\":4,\"request_id\":\"{id}\",\"operation\":\"{operation}\",\"arguments\":{arguments}}}";
 
     private static string Wire(ControllerStatus status) => JsonSerializer.Serialize(status, ControllerProtocol.Json).Trim('"');
 
     private static JsonObject LoadFixtures()
     {
-        var path = Path.Combine(AppContext.BaseDirectory, "Services", "Controller", "Fixtures", "controller-protocol-v3.json");
+        var path = Path.Combine(AppContext.BaseDirectory, "Services", "Controller", "Fixtures", "controller-protocol-v4.json");
         return JsonNode.Parse(File.ReadAllText(path))!.AsObject();
     }
 }

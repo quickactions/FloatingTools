@@ -57,6 +57,16 @@ public interface IControllerWorkspace
     Task<OperationResult<Guid>> NewChatAsync(ControllerStepAuthority authority);
     Task<OperationResult<bool>> DraftChatAsync(string text, ControllerStepAuthority authority);
 
+    /// <summary>
+    /// Takes Quick Chat's composer out of the panel into its floating window, as its own button does, or
+    /// brings the floating one forward. Succeeds only once that window shows. Nothing is sent, and what is
+    /// written or attached there is never part of the answer.
+    /// </summary>
+    Task<OperationResult<bool>> FloatComposerAsync(ControllerStepAuthority authority);
+
+    /// <summary>Quick Chat's floating composer is on the screen.</summary>
+    bool IsComposerFloating();
+
     Task<OperationResult<bool>> PrepareTranslationAsync(string text, ControllerStepAuthority authority);
 
     /// <summary>
@@ -132,7 +142,8 @@ public sealed class ApplicationControllerWorkspace(
     Action showShortcutGuide,
     Func<bool> isShortcutGuideOpen,
     Func<ControllerConversationScope, ControllerTranscript?> transcript,
-    IClipboardService clipboard) : IControllerWorkspace
+    IClipboardService clipboard,
+    Func<bool> isFloatingComposerShown) : IControllerWorkspace
 {
     public async Task<OperationResult<bool>> OpenPageAsync(ControllerPage page, ControllerStepAuthority authority)
     {
@@ -378,6 +389,44 @@ public sealed class ApplicationControllerWorkspace(
     {
         authority.ThrowIfRevoked();
         return quickChatOperations.PrepareDraftAsync(text, authority.Token);
+    }
+
+    public bool IsComposerFloating() => isFloatingComposerShown();
+
+    public async Task<OperationResult<bool>> FloatComposerAsync(ControllerStepAuthority authority)
+    {
+        authority.ThrowIfRevoked();
+        if (window.Blocker() is { } blocked)
+            return OperationResult<bool>.Failure(OperationStatus.Unavailable, WindowOperations.BlockerMessage(blocked), blocked);
+        if (quickChat.DetachedComposer is { } floating)
+        {
+            // Already out: unfolded if it was folded, and given the keyboard.
+            if (floating.IsCollapsed) floating.ToggleCollapsedCommand.Execute(null);
+            else floating.RequestFocus();
+        }
+        else
+        {
+            if (!quickChat.IsInitialized)
+            {
+                await quickChat.InitializeAsync(authority.Token);      // Quick Chat was not opened yet in this session
+                authority.ThrowIfRevoked();
+            }
+
+            // The same limits as the composer's own button: what cannot float stays in the panel.
+            if (quickChat.HasPendingAttachments)
+                return OperationResult<bool>.Failure(OperationStatus.Unavailable, "The composer has images attached, so it stays in the panel.", "composer_has_images");
+            if (quickChat.IsEditingMessage)
+                return OperationResult<bool>.Failure(OperationStatus.Unavailable, "A question is being edited in the composer.", "composer_editing");
+            if (!quickChat.DetachComposerCommand.CanExecute(null))
+                return OperationResult<bool>.Failure(OperationStatus.Unavailable, "The composer cannot float now.", "composer_unavailable");
+            // The detach saves first; the authority is asked again after that, right before the window shows.
+            if (!await quickChat.DetachComposerAsync(authority) && !quickChat.IsComposerDetached)
+                return OperationResult<bool>.Failure(OperationStatus.Unavailable, "The composer cannot float now.", "composer_unavailable");
+        }
+
+        return await window.WaitUntilAsync(isFloatingComposerShown)
+            ? OperationResult<bool>.Success(true)
+            : OperationResult<bool>.Failure(OperationStatus.Failed, "FloatingTools did not show the floating composer in time.", WindowBlockers.NotShown);
     }
 
     public Task<OperationResult<bool>> PrepareTranslationAsync(string text, ControllerStepAuthority authority)

@@ -110,7 +110,7 @@ FloatingTools' own Controller endpoint (AI Menu → FloatingTools) still admits 
 1. **Stronger peer authentication** on both endpoints, for example Authenticode verification of the connected process's executable against a pinned publisher, once both apps are signed. **Not met:** both apps are unsigned. This is why content disclosure stays unavailable and deleting is not offered.
 2. **Approval in the acting app's own UI.** The owner approves each sensitive request in the window of the app that owns the data. Approval is never carried as a protocol field. **Met** in version 3. The approval card refuses clicks raised by code or UI Automation, and each approval is bound to the request, its parameters, the peer, the instruction and the permission table, and checked again before every step. That is not proof a person pressed the button: input synthesized by a program running as you passes.
 3. **Least data.** Per-request scopes, size limits and redaction for any content that leaves its app, and a record of what was shared. **Partly met:** per-category scopes, size limits (4,000 characters, 50 events, 12 KB to the model), content marked as untrusted; no shared-content record yet, because nothing is shared.
-4. **A new protocol version**, with these rules in the golden fixtures and a failing test for each. **Met:** version 3.
+4. **A new protocol version**, with these rules in the golden fixtures and a failing test for each. **Met:** version 3 (and every later one).
 
 Item creation and translation run with the instruction binding and approvals; content reading and deleting do not run.
 

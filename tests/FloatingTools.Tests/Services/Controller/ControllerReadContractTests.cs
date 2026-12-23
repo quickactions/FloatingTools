@@ -4,7 +4,7 @@ using FloatingTools.App.Services.Controller;
 namespace FloatingTools.Tests.Services.Controller;
 
 /// <summary>
-/// The exact JSON of each read FloatingTools answers (protocol v3 data). Adaptive AI Menu passes a
+/// The exact JSON of each read FloatingTools answers (protocol v4 data). Adaptive AI Menu passes a
 /// read to its model only as its own typed copy of these shapes (FloatingToolsExecutor.Project), and
 /// its tests hold the same strings (FloatingToolsReadProjectionTests): a field added here without
 /// the same change there makes the read unreadable in AI Menu instead of silently forwarded.
@@ -26,7 +26,7 @@ public sealed class ControllerReadContractTests
     public const string Calendar = "{\"events\":[{\"date\":\"2026-12-20\",\"text\":\"Synthetic\"}],\"truncated\":true}";
 
     public const string Capabilities =
-        "{\"categories\":[{\"category\":\"item_create\",\"policy\":\"ask\",\"needs_instruction\":true}],\"operations\":[{\"operation\":\"notes.create\",\"category\":\"item_create\",\"policy\":\"ask\"}]}";
+        "{\"categories\":[{\"category\":\"item_create\",\"policy\":\"ask\",\"needs_instruction\":true}],\"operations\":[{\"operation\":\"notes.create\",\"category\":\"item_create\",\"policy\":\"ask\"}],\"appearance_styles\":[\"slate\",\"graphite_tint\"]}";
 
     [Fact]
     public void EachRead_IsSerializedExactlyAsAiMenuExpectsIt()
@@ -40,7 +40,8 @@ public sealed class ControllerReadContractTests
         Assert.Equal(Calendar, Serialize(new ControllerCalendarData([new ControllerEventData("2026-12-20", "Synthetic")], true)));
         Assert.Equal(Capabilities, Serialize(new ControllerCapabilitiesData(
             [new ControllerCategoryState(ControllerPermissionCategory.ItemCreate, ControllerPermissionPolicy.Ask, true)],
-            [new ControllerCapability("notes.create", ControllerPermissionCategory.ItemCreate, ControllerPermissionPolicy.Ask)])));
+            [new ControllerCapability("notes.create", ControllerPermissionCategory.ItemCreate, ControllerPermissionPolicy.Ask)],
+            [ControllerAppearanceStyle.Slate, ControllerAppearanceStyle.GraphiteTint])));
     }
 
     private static string Serialize<T>(T value) => JsonSerializer.Serialize(value, ControllerProtocol.Json);

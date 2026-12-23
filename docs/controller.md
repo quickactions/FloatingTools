@@ -27,12 +27,14 @@ The section uses the shared compact form styles. It follows the Light and Dark t
 
 | Area | Requests | Notes |
 |---|---|---|
-| Reading | the active tool, the previous tool, the panel and page shown, visibility, the tool order, dock side, appearance (the setting and the theme shown), panel size, zoom, undo and redo counts; the capabilities and your permissions; languages, shortcuts, and AI providers and models | Never any content: no notes, chats, translations, OCR results, calendar entries, keys or file paths. Reading note or calendar text is a separate permission that is not available yet. |
+| Reading | the active tool, the previous tool, the panel and page shown, visibility, the tool order, dock side, appearance (the setting and the theme shown), the colour style, whether Quick Chat's floating composer is open, panel size, zoom, undo and redo counts; the capabilities and your permissions; languages, shortcuts, and AI providers and models | Never any content: no notes, chats, translations, OCR results, calendar entries, keys or file paths. Reading note or calendar text is a separate permission that is not available yet. |
 | Tools | open a tool (including the Controller); next, previous, return to the previous tool | The same commands as the header arrows, Alt+PageUp/PageDown and Alt+Q. |
 | Panel | open, close, Standard or Large size, zoom in, out or reset | |
 | App | show, hide | Hide keeps FloatingTools running. AI Menu never starts FloatingTools. |
 | Window | dock left, right or top | |
-| Appearance | System, Dark, Light | |
+| Appearance | System, Dark, Light | The colour style stays as it is. |
+| Style | Slate, Paper, Ink, Mono, Graphite Tint ("the colourful style", "הסגנון הצבעוני") | A setting of its own: System, Dark or Light stays as it is. |
+| Floating composer | open Quick Chat's floating composer ("תפתח את התיבה הצפה"), or bring it forward | Nothing is sent, and AI Menu learns only that it is open. With images attached or a question being edited it stays in the panel, and the answer says why. |
 | Tool order | move a tool to a position (1–5); reset to the default order | Recorded in the tool-order history, like a drag in Settings. |
 | History | Undo and Redo in the tool order; Undo of the Controller's own latest change in an item history, with its receipt | Redoing an item step would delete again, so it stays in FloatingTools' own UI. Your own changes are never undone from AI Menu: there is no receipt for them. |
 | Pages | open a settings page, the shortcut guide, the formula guide, or a tool's page | Settings is one page: a section is scrolled into view. |

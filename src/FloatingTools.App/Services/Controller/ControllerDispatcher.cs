@@ -3,6 +3,7 @@ using System.Text.Json;
 using FloatingTools.App.Models;
 using FloatingTools.App.Services.History;
 using FloatingTools.App.Services.Operations;
+using FloatingTools.App.ViewModels;
 
 namespace FloatingTools.App.Services.Controller;
 
@@ -384,7 +385,7 @@ public sealed class ControllerDispatcher
         or ControllerOperations.NotesRead or ControllerOperations.CalendarShowDate or ControllerOperations.CalendarAddEvent
         or ControllerOperations.CalendarRead or ControllerOperations.QuickChatNew or ControllerOperations.QuickChatDraft
         or ControllerOperations.TranslationPrepare or ControllerOperations.TranslationTranslate or ControllerOperations.TextCaptureStart
-        or ControllerOperations.ConversationCopy or ControllerOperations.ConversationToNote;
+        or ControllerOperations.ConversationCopy or ControllerOperations.ConversationToNote or ControllerOperations.QuickChatFloatComposer;
 
     /// <summary>What the owner is asked to approve, in FloatingTools' own words (the text shown is the text that will be used).</summary>
     private ControllerApprovalItem Describe(ParsedControllerRequest step, ControllerPermissionCategory category, int index, IReadOnlyDictionary<int, Resolved> notes)
@@ -409,6 +410,10 @@ public sealed class ControllerDispatcher
             (ControllerOperations.CalendarRead, CalendarRangeArguments a) => ($"Share calendar events {a.From}–{a.To} with AI Menu and its AI provider",
                 $"שיתוף אירועי לוח השנה {a.From}–{a.To} עם AI Menu וספק ה-AI שלו", null),
             (ControllerOperations.QuickChatNew, _) => ("Start a new Quick Chat conversation", "פתיחת שיחה חדשה בצ'אט המהיר", null),
+            (ControllerOperations.QuickChatFloatComposer, _) => ("Open Quick Chat's floating composer", "פתיחת תיבת הכתיבה הצפה של הצ'אט המהיר", null),
+            (ControllerOperations.AppearanceSetStyle, AppearanceStyleArguments a) => (
+                $"Change the colour style to {SettingsStrings.English.StyleName(FromStyle(a.Style))}",
+                $"שינוי סגנון הצבעים ל„{SettingsStrings.Hebrew.StyleName(FromStyle(a.Style))}”", null),
             (ControllerOperations.QuickChatDraft, TextArguments a) => ("Put a draft in Quick Chat (not sent)", "הכנת טיוטה בצ'אט המהיר (לא נשלחת)", a.Text),
             (ControllerOperations.TranslationPrepare, TextArguments a) => ("Put text in Translation (not translated yet)", "הכנסת טקסט לתרגום (עוד לא מתורגם)", a.Text),
             (ControllerOperations.ConversationCopy, _) => ($"Copy {count} message(s) of this conversation to the clipboard", $"העתקת {count} הודעות מהשיחה הזאת ללוח", preview),
@@ -637,6 +642,8 @@ public sealed class ControllerDispatcher
                 return new(await window.DockAsync(ToDockSide(a.Side)));
             case (ControllerOperations.AppearanceSet, AppearanceArguments a):
                 return new(_operations.Appearance!.Set(ToAppearance(a.Mode)));
+            case (ControllerOperations.AppearanceSetStyle, AppearanceStyleArguments a):
+                return new(_operations.Appearance!.SetStyle(FromStyle(a.Style)));
             case (ControllerOperations.PanelSetSize, PanelSizeArguments a):
                 return new(window.SetPanelSize(a.Size == ControllerPanelSize.Large ? PanelSizePreset.Large : PanelSizePreset.Standard));
             case (ControllerOperations.PanelZoom, ZoomArguments { Percent: { } percent }):
@@ -705,6 +712,8 @@ public sealed class ControllerDispatcher
                 return new(OperationResult<bool>.Success(true), Data: workspace.ReadCalendar(ParseDate(a.From), ParseDate(a.To), MaximumCalendarEvents));
             case (ControllerOperations.QuickChatNew, _):
                 return Content(await workspace.NewChatAsync(authority));
+            case (ControllerOperations.QuickChatFloatComposer, _):
+                return new(await workspace.FloatComposerAsync(authority));
             case (ControllerOperations.QuickChatDraft, TextArguments a):
                 return Content(await workspace.DraftChatAsync(a.Text, authority));
             case (ControllerOperations.TranslationPrepare, TextArguments a):
@@ -748,7 +757,8 @@ public sealed class ControllerDispatcher
             .Where(operation => Workspace is not null || !IsWorkspaceOperation(operation))
             .Select(operation => ControllerOperations.Category(operation) is { } category
                 ? new ControllerCapability(operation, category, Permissions.PolicyFor(category))
-                : new ControllerCapability(operation, null, ControllerPermissionPolicy.Allow)).ToArray());
+                : new ControllerCapability(operation, null, ControllerPermissionPolicy.Allow)).ToArray(),
+        Enum.GetValues<ControllerAppearanceStyle>());
 
     private static JsonElement Serialize(object data) => JsonSerializer.SerializeToElement(data, data.GetType(), ControllerProtocol.Json);
 
@@ -759,6 +769,7 @@ public sealed class ControllerDispatcher
         ActivateArguments { ExpectedTool: { } tool } when tool != now.ActiveTool => "The active tool changed since.",
         DockArguments { ExpectedSide: { } side } when side != now.DockSide => "FloatingTools was docked elsewhere since.",
         AppearanceArguments { ExpectedMode: { } mode } when mode != now.Appearance => "The appearance changed since.",
+        AppearanceStyleArguments { ExpectedStyle: { } style } when style != now.AppearanceStyle => "The colour style changed since.",
         PanelSizeArguments { ExpectedSize: { } size } when size != now.PanelSize => "The panel size changed since.",
         ZoomArguments { ExpectedPercent: { } percent } when percent != now.ZoomPercent => "The zoom changed since.",
         MoveToolArguments { ExpectedOrder: { } order } when !order.SequenceEqual(now.ToolOrder) => "The tool order changed since.",
@@ -773,13 +784,13 @@ public sealed class ControllerDispatcher
     {
         switch (operation)
         {
-            case ControllerOperations.AppearanceSet:
+            case ControllerOperations.AppearanceSet or ControllerOperations.AppearanceSetStyle:
                 return ControllerPersistence.Saved; // saved before it was applied
             case ControllerOperations.AppShow or ControllerOperations.AppHide
                 or ControllerOperations.PanelOpen or ControllerOperations.PanelClose
                 or ControllerOperations.PageOpen or ControllerOperations.NotesOpen or ControllerOperations.CalendarShowDate
                 or ControllerOperations.QuickChatDraft or ControllerOperations.TranslationPrepare or ControllerOperations.TextCaptureStart
-                or ControllerOperations.ConversationCopy:
+                or ControllerOperations.ConversationCopy or ControllerOperations.QuickChatFloatComposer:
                 return ControllerPersistence.NotApplicable; // where the panel is, drafts and composers are not kept
             case ControllerOperations.HistoryUndo or ControllerOperations.HistoryRedo
                 when arguments is HistoryArguments { Context: not ControllerHistoryContext.ToolOrder }:
@@ -822,6 +833,8 @@ public sealed class ControllerDispatcher
                     : null;
             case ControllerOperations.AppearanceSet:
                 return Build(ControllerOperations.AppearanceSet, new AppearanceArguments(before.Appearance, after.Appearance));
+            case ControllerOperations.AppearanceSetStyle:
+                return Build(ControllerOperations.AppearanceSetStyle, new AppearanceStyleArguments(before.AppearanceStyle, after.AppearanceStyle));
             case ControllerOperations.PanelSetSize:
                 return Build(ControllerOperations.PanelSetSize, new PanelSizeArguments(before.PanelSize, after.PanelSize));
             case ControllerOperations.PanelZoom:
@@ -896,6 +909,14 @@ public sealed class ControllerDispatcher
                 AppAppearanceMode.Light => ControllerAppearance.Light,
                 _ => ControllerAppearance.System
             },
+            _operations.Appearance.Style switch
+            {
+                AppAppearanceStyle.Paper => ControllerAppearanceStyle.Paper,
+                AppAppearanceStyle.Ink => ControllerAppearanceStyle.Ink,
+                AppAppearanceStyle.Mono => ControllerAppearanceStyle.Mono,
+                AppAppearanceStyle.GraphiteTint => ControllerAppearanceStyle.GraphiteTint,
+                _ => ControllerAppearanceStyle.Slate
+            },
             _operations.Appearance.AppliedTheme switch
             {
                 AppTheme.Dark => ControllerTheme.Dark,
@@ -915,7 +936,8 @@ public sealed class ControllerDispatcher
             _operations.Items!.ReadHistory()
                 .Select(entry => new ControllerHistoryCount(FromContext(entry.Context), entry.UndoCount, entry.RedoCount))
                 .ToArray(),
-            Workspace?.CurrentPage());
+            Workspace?.CurrentPage(),
+            Workspace?.IsComposerFloating() == true);
     }
 
     private static bool SameState(ControllerState a, ControllerState b) =>
@@ -989,6 +1011,15 @@ public sealed class ControllerDispatcher
         ControllerAppearance.Dark => AppAppearanceMode.Dark,
         ControllerAppearance.Light => AppAppearanceMode.Light,
         _ => AppAppearanceMode.System
+    };
+
+    private static AppAppearanceStyle FromStyle(ControllerAppearanceStyle style) => style switch
+    {
+        ControllerAppearanceStyle.Paper => AppAppearanceStyle.Paper,
+        ControllerAppearanceStyle.Ink => AppAppearanceStyle.Ink,
+        ControllerAppearanceStyle.Mono => AppAppearanceStyle.Mono,
+        ControllerAppearanceStyle.GraphiteTint => AppAppearanceStyle.GraphiteTint,
+        _ => AppAppearanceStyle.Slate
     };
 
     private static HistoryContext ToContext(ControllerHistoryContext context) => context switch

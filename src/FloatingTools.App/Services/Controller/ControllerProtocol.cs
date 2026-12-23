@@ -5,7 +5,7 @@ using System.Text.Json.Serialization.Metadata;
 namespace FloatingTools.App.Services.Controller;
 
 /// <summary>
-/// The FloatingTools Controller protocol, version 3: a closed table of operations that a local
+/// The FloatingTools Controller protocol, version 4: a closed table of operations that a local
 /// controller (Adaptive AI Menu) can ask FloatingTools to perform. The written specification is
 /// docs/controller-protocol.md; the golden fixtures in tests/…/Controller/Fixtures are shared
 /// byte-for-byte with Adaptive AI Menu's mirrored contract.
@@ -13,7 +13,7 @@ namespace FloatingTools.App.Services.Controller;
 public static class ControllerProtocol
 {
     public const string Name = "floatingtools.controller";
-    public const int Version = 3;
+    public const int Version = 4;
     public static IReadOnlyList<int> SupportedVersions { get; } = [Version];
 
     /// <summary>A request is a few hundred bytes; anything larger is refused unread.</summary>
@@ -139,6 +139,10 @@ public static class ControllerOperations
     public const string ConversationCopy = "conversation.copy";
     public const string ConversationToNote = "conversation.to_note";
 
+    // Version 4: the colour style (its own setting, apart from Light and Dark), and Quick Chat's composer in its floating window.
+    public const string AppearanceSetStyle = "appearance.set_style";
+    public const string QuickChatFloatComposer = "quick_chat.float_composer";
+
     /// <summary>Each operation and the exact type of its arguments.</summary>
     public static IReadOnlyDictionary<string, Type> Arguments { get; } = new Dictionary<string, Type>(StringComparer.Ordinal)
     {
@@ -179,6 +183,8 @@ public static class ControllerOperations
         [TextCaptureStart] = typeof(EmptyArguments),
         [ConversationCopy] = typeof(ConversationArguments),
         [ConversationToNote] = typeof(ConversationNoteArguments),
+        [AppearanceSetStyle] = typeof(AppearanceStyleArguments),
+        [QuickChatFloatComposer] = typeof(EmptyArguments),
     };
 
     public static IReadOnlyList<string> All { get; } = Arguments.Keys.ToArray();
@@ -206,14 +212,14 @@ public static class ControllerOperations
     {
         Hello or StateRead or CapabilitiesRead or BatchRun => null,
         SettingsRead => ControllerPermissionCategory.SettingsRead,
-        Dock or AppearanceSet or PanelSetSize or PanelZoom or OrderMove or OrderReset or ShortcutSet => ControllerPermissionCategory.SettingsChange,
+        Dock or AppearanceSet or AppearanceSetStyle or PanelSetSize or PanelZoom or OrderMove or OrderReset or ShortcutSet => ControllerPermissionCategory.SettingsChange,
         // Local content that never leaves FloatingTools: opening a note, copying the Controller conversation.
         NotesOpen or ConversationCopy => ControllerPermissionCategory.LocalContent,
         NotesCreate or NotesAppend or ConversationToNote or CalendarAddEvent or QuickChatNew or QuickChatDraft or TranslationPrepare => ControllerPermissionCategory.ItemCreate,
         TranslationTranslate => ControllerPermissionCategory.ExternalSend,
         NotesRead or CalendarRead => ControllerPermissionCategory.ContentDisclosure,
-        // Navigation, the panel and windows, pages, the calendar's date, starting a capture the
-        // owner draws, and Undo/Redo in a history (item redo stays refused below).
+        // Navigation, the panel and windows (Quick Chat's floating composer too: its text stays where it
+        // is), pages, the calendar's date, starting a capture the owner draws, and Undo/Redo in a history (item redo stays refused below).
         _ => ControllerPermissionCategory.AppControl,
     };
 
@@ -242,6 +248,9 @@ public enum ControllerDockSide { Left, Right, Top }
 public enum ControllerAppearance { System, Dark, Light }
 
 public enum ControllerTheme { Dark, Light }
+
+/// <summary>The colour styles, chosen apart from <see cref="ControllerAppearance"/>. capabilities.read lists them.</summary>
+public enum ControllerAppearanceStyle { Slate, Paper, Ink, Mono, GraphiteTint }
 
 public enum ControllerPanelSize { Standard, Large }
 
@@ -300,6 +309,9 @@ public sealed record ActivateArguments(ControllerTool Tool, ControllerTool? Expe
 public sealed record DockArguments(ControllerDockSide Side, ControllerDockSide? ExpectedSide = null);
 
 public sealed record AppearanceArguments(ControllerAppearance Mode, ControllerAppearance? ExpectedMode = null);
+
+/// <summary>The colour style only: System, Dark or Light stays as it is.</summary>
+public sealed record AppearanceStyleArguments(ControllerAppearanceStyle Style, ControllerAppearanceStyle? ExpectedStyle = null);
 
 public sealed record PanelSizeArguments(ControllerPanelSize Size, ControllerPanelSize? ExpectedSize = null);
 
@@ -428,7 +440,10 @@ public sealed record ControllerHello(
     IReadOnlyList<int> ProtocolVersions,
     IReadOnlyList<string> Operations);
 
-/// <summary>What FloatingTools looks like now: navigation, windows, appearance, history counts. No tool content.</summary>
+/// <summary>
+/// What FloatingTools looks like now: navigation, windows, appearance, history counts. No tool content:
+/// <see cref="ComposerFloating"/> says only that Quick Chat's floating composer is open, never what is in it.
+/// </summary>
 public sealed record ControllerState(
     ControllerTool ActiveTool,
     ControllerTool? PreviousTool,
@@ -440,6 +455,7 @@ public sealed record ControllerState(
     bool DefaultToolOrder,
     ControllerDockSide? DockSide,
     ControllerAppearance Appearance,
+    ControllerAppearanceStyle AppearanceStyle,
     ControllerTheme? AppliedTheme,
     ControllerPanelSize PanelSize,
     int ZoomPercent,
@@ -447,16 +463,18 @@ public sealed record ControllerState(
     int ZoomMaximum,
     ControllerLanguage ApplicationLanguage,
     IReadOnlyList<ControllerHistoryCount> History,
-    ControllerPage? Page = null);
+    ControllerPage? Page = null,
+    bool ComposerFloating = false);
 
 public sealed record ControllerHistoryCount(ControllerHistoryContext Context, int Undo, int Redo);
 
 // ---------------------------------------------------------------------- version 3 data
 
-/// <summary>capabilities.read: every operation with its category and the owner's current policy for it.</summary>
+/// <summary>capabilities.read: every operation with its category and the owner's current policy for it, and the colour styles there are.</summary>
 public sealed record ControllerCapabilitiesData(
     IReadOnlyList<ControllerCategoryState> Categories,
-    IReadOnlyList<ControllerCapability> Operations);
+    IReadOnlyList<ControllerCapability> Operations,
+    IReadOnlyList<ControllerAppearanceStyle> AppearanceStyles);
 
 /// <summary>
 /// A permission category as the owner set it. <see cref="NeedsInstruction"/>: such operations run

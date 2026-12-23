@@ -42,7 +42,7 @@ public sealed partial class ControllerDispatcherTests
 
         Assert.Equal(ControllerStatus.Succeeded, hello.Status);
         Assert.Equal("FloatingTools", hello.Hello!.App);
-        Assert.Equal([3], hello.Hello.ProtocolVersions);
+        Assert.Equal([4], hello.Hello.ProtocolVersions);
         Assert.Equal(ControllerOperations.All, hello.Hello.Operations);
         Assert.Equal(ControllerTool.Translation, hello.State!.ActiveTool);
         Assert.Null(hello.Before);
@@ -610,6 +610,7 @@ public sealed partial class ControllerDispatcherTests
                 AppliedMode = mode;
                 AppliedTheme = mode == AppAppearanceMode.Dark ? AppTheme.Dark : AppTheme.Light;
             };
+            Settings.AppearanceStyleChanged += style => { if (!IgnoreStyle) AppliedStyle = style; };
             Window = new FakeWindow(Toolbar);
         }
 
@@ -622,6 +623,9 @@ public sealed partial class ControllerDispatcherTests
         public FakeWindow Window { get; }
         public AppAppearanceMode AppliedMode { get; private set; } = AppAppearanceMode.System;
         public AppTheme AppliedTheme { get; private set; } = AppTheme.Light;
+        public AppAppearanceStyle AppliedStyle { get; private set; } = AppAppearanceStyle.Slate;
+        /// <summary>The colours do not follow the saved style.</summary>
+        public bool IgnoreStyle { get; set; }
         public ApplicationLanguageMode Language { get; set; } = ApplicationLanguageMode.System;
         public bool Enabled { get; set; } = true;
         public TimeSpan QueueTimeout { get; init; } = ControllerProtocol.QueueTimeout;
@@ -649,7 +653,7 @@ public sealed partial class ControllerDispatcherTests
             {
                 Navigation = new NavigationOperations(Toolbar, Order) { Window = window },
                 Window = window,
-                Appearance = new AppearanceOperations(Settings, () => AppliedMode, () => AppliedTheme),
+                Appearance = new AppearanceOperations(Settings, () => AppliedMode, () => AppliedTheme, () => AppliedStyle),
                 Items = new ItemOperations(History, null, null, null, null)
             };
             var dispatcher = new ControllerDispatcher(operations, () => Language, () => Enabled, "1.0.0.0") { QueueTimeout = QueueTimeout,

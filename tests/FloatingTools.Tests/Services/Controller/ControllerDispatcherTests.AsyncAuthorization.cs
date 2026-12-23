@@ -29,7 +29,10 @@ public sealed partial class ControllerDispatcherTests
         ICalendarStore? calendarStore = null,
         IActiveQuickChatConversation? conversation = null,
         TranslationToolViewModel? translation = null,
-        AiOperations? ai = null)
+        AiOperations? ai = null,
+        QuickChatViewModel? quickChat = null,
+        Func<bool>? isFloatingComposerShown = null,
+        TimeSpan? settle = null)
     {
         var start = new DateTimeOffset(2026, 11, 1, 9, 0, 0, TimeSpan.Zero);
         var notes = Enumerable.Range(0, 2).Select(index =>
@@ -61,14 +64,14 @@ public sealed partial class ControllerDispatcherTests
         {
             WorkspaceFactory = w =>
             {
-                var window = new WindowOperations(w.Window, w.Toolbar) { SettleTimeout = TimeSpan.FromSeconds(10) };
+                var window = new WindowOperations(w.Window, w.Toolbar) { SettleTimeout = settle ?? TimeSpan.FromSeconds(10) };
                 return new ApplicationControllerWorkspace(
                     w.Toolbar,
                     new NavigationOperations(w.Toolbar, w.Order) { Window = window },
                     window,
                     notesViewModel,
                     calendar,
-                    quickChat: null!,
+                    quickChat: quickChat!,
                     quickChatOperations: conversation is null ? null! : new QuickChatOperations(
                         conversation, UnavailableToolHandoff.Instance, () => OperationResult<bool>.Success(true), () => null),
                     translation: translation!,
@@ -91,7 +94,8 @@ public sealed partial class ControllerDispatcherTests
                     showShortcutGuide: () => { },
                     isShortcutGuideOpen: () => false,
                     transcript: _ => null,
-                    clipboard: null!);
+                    clipboard: null!,
+                    isFloatingComposerShown: isFloatingComposerShown ?? (() => false));
             }
         };
         calendar.History = world.History;

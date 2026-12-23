@@ -1,4 +1,5 @@
 using System.Windows;
+using FloatingTools.App.Models;
 using FloatingTools.App.Services;
 
 namespace FloatingTools.App.ViewModels;
@@ -113,6 +114,16 @@ public sealed partial class SettingsStrings
     public string StyleMono => T("Mono", "מונו");
 
     public string StyleGraphiteTint => T("Graphite Tint", "גרפיט צבעוני");
+
+    /// <summary>A colour style's name, as Settings lists it.</summary>
+    public string StyleName(AppAppearanceStyle style) => style switch
+    {
+        AppAppearanceStyle.Paper => StylePaper,
+        AppAppearanceStyle.Ink => StyleInk,
+        AppAppearanceStyle.Mono => StyleMono,
+        AppAppearanceStyle.GraphiteTint => StyleGraphiteTint,
+        _ => StyleSlate,
+    };
 
     public string PanelSize => T("Panel size", "גודל החלונית");
 

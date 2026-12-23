@@ -7,7 +7,7 @@ using FloatingTools.App.Services.Operations;
 namespace FloatingTools.Tests.Services.Controller;
 
 /// <summary>
-/// Protocol v3: the owner's permission policies, instruction binding (only the AI Menu process
+/// The owner's permission policies, instruction binding (only the AI Menu process
 /// serving the owner's own instruction can run item or content operations), approvals answered
 /// only through the Controller tool, the self-description reads, and the tool workflows against a
 /// fake workspace. Synthetic data only.
@@ -1069,6 +1069,16 @@ public sealed partial class ControllerDispatcherTests
 
         public Task<OperationResult<Guid>> NewChatAsync(ControllerStepAuthority authority) =>
             Task.FromResult(OperationResult<Guid>.Success(Guid.NewGuid()));
+
+        public bool ComposerFloating { get; private set; }
+
+        public bool IsComposerFloating() => ComposerFloating;
+
+        public Task<OperationResult<bool>> FloatComposerAsync(ControllerStepAuthority authority)
+        {
+            ComposerFloating = true;
+            return Task.FromResult(OperationResult<bool>.Success(true));
+        }
 
         public Task<OperationResult<bool>> DraftChatAsync(string text, ControllerStepAuthority authority)
         {

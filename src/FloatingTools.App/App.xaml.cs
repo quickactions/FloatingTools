@@ -451,7 +451,8 @@ public partial class App : Application
             Appearance = new AppearanceOperations(
                 translationToolViewModel.Settings,
                 () => themeService.CurrentMode,
-                () => themeService.CurrentAppliedTheme),
+                () => themeService.CurrentAppliedTheme,
+                () => themeService.CurrentStyle),
             // No approver: no operation can delete items on its own (the Controller has no delete operation).
             Items = new ItemOperations(history, notesToolViewModel, quickChatViewModel, translationToolViewModel, calendarToolViewModel)
         };
@@ -490,7 +491,8 @@ public partial class App : Application
                 panelWindow.ShowShortcutGuide,
                 () => panelWindow.IsShortcutGuideOpen,
                 controllerToolViewModel.Transcript,
-                new WindowsClipboardService()),
+                new WindowsClipboardService(),
+                () => _floatingComposer?.IsShown == true),
             Permissions = controllerPermissions,
             Approvals = controllerApprovals,
             Instruction = controllerInstruction,
