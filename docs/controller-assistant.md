@@ -28,7 +28,7 @@ This page describes the tool, the reverse protocol (FloatingTools → AI Menu) a
 
 | Situation | What the Controller shows | Recovery |
 |---|---|---|
-| AI Menu is not running, or its FloatingTools access is off (both look the same from here: nothing is listening) | "AI Menu isn't running, or FloatingTools access is off in AI Menu. Start AI Menu, turn on Settings → FloatingTools there, then select Retry." | **Retry**. FloatingTools never starts AI Menu. |
+| AI Menu is not running, or its FloatingTools access is off (both look the same from here: nothing is listening) | "AI Menu isn't running, or FloatingTools access is off in AI Menu. Start AI Menu, turn on Settings → FloatingTools there, then select Retry." | **Open AI Menu** (below), or start it yourself and select **Retry** |
 | AI Menu runs, but has not allowed this FloatingTools | "AI Menu hasn't allowed this FloatingTools yet. In AI Menu, open Settings → FloatingTools and select Allow, then select Retry here." An instruction sent then gets "Not sent: AI Menu hasn't allowed this FloatingTools." | Allow it in AI Menu's Settings (only there), then **Retry** |
 | Too many instructions in a short time (AI Menu allows 10 a minute and 120 an hour) | "AI Menu is pausing instructions from FloatingTools: too many were sent in a short time. Try again in a minute." | Wait, then send again |
 | AI Menu is starting or closing | "AI Menu is starting or closing. Try again in a moment." | **Retry** |
@@ -37,7 +37,18 @@ This page describes the tool, the reverse protocol (FloatingTools → AI Menu) a
 
 An instruction that never reached AI Menu goes back into the composer, so nothing you typed is lost. The same applies to an instruction AI Menu refused before running anything (not allowed, access off, too many), and an Undo refused that way keeps its handle. An instruction that reached AI Menu but got no answer is reported as "may or may not have happened" and is **never sent again** automatically.
 
-**Open AI Menu (deferred).** A button that starts AI Menu was evaluated and left out. AI Menu is an unsigned, separately installed app with no registered location. Starting it would mean launching an executable found by path, which the batch rules forbid ("do not silently launch arbitrary executables or automatically start another application"). It can be added once AI Menu has a verified install location (for example a signed package or an owner-chosen path saved in Settings), and only as an explicit click.
+### Open AI Menu
+
+While AI Menu does not answer, the recovery strip offers **Open AI Menu** beside **Retry**. It runs only on that click: showing the tool, Retry and sending an instruction never start anything.
+
+- The click first checks again, so an AI Menu started by hand just connects.
+- The only program it can start is the one you paired (Settings → AI Menu control): a local `.exe` path, with no arguments and no search for another. The same Windows checks as a double-click apply.
+- Nothing paired, or a path that is not a local `.exe` or no longer exists: nothing is started; the strip says what to do and links to the pairing setting.
+- That program already running in your Windows session: nothing is started; turn on Settings → FloatingTools in AI Menu.
+- Windows refuses the start: the strip shows its reason. Try again, or start AI Menu yourself.
+- After a start, FloatingTools checks every half second for up to 30 seconds through the ordinary path: pairing before anything is sent, then AI Menu's access answer and protocol version. AI Menu's own connection back is checked as always. The click pairs, allows and turns on nothing, and the text in the composer is not sent.
+
+It is not a Controller operation: AI Menu cannot ask for it (there is no AI Menu to ask while it is closed, and the protocol starts no programs). Starting AI Menu with Windows, or automatically, is not offered.
 
 ## Origin and target
 

@@ -125,6 +125,7 @@ FloatingTools trusts one AI Menu, which you pair explicitly. Nothing is trusted 
 - **Every connection after that:** the peer's process is identified from the pipe (Windows reports its process id), and its full executable path and logon session are checked against the pairing before a byte is written or a request is served. A different path, an unidentifiable process or another session is refused, both when FloatingTools is the server (AI Menu control) and when it is the client (the Controller tool).
 - **AI Menu checks FloatingTools the same way**, with its own **Pair** in its Settings.
 - **Forget AI Menu** removes the pairing; the next AI Menu must be paired again.
+- **Open AI Menu** (Controller tool) starts only the paired program, only on your click, with no arguments. The path is matched, not verified as signed, so a file replaced at that path would be started (see the limits below). The pairing, access and version checks above still apply to what answers.
 - **What it stops:** a program that takes AI Menu's pipe name (for example while AI Menu is not running) or connects to FloatingTools' pipe; it is refused before any instruction, note or event text is exchanged.
 - **What it does not stop** (the same-user boundary):
   - a program running as you that replaces the paired executable at the same path (a build folder in your profile is writable by you), injects into the paired process, or clicks **Pair** through UI automation;

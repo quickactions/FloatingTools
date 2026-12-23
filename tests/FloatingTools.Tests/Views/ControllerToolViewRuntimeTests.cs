@@ -349,6 +349,56 @@ public sealed class ControllerToolViewRuntimeTests
         public Task<OperationResult<bool>> OpenInTranslationAsync(string text, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
+    [Theory]
+    [InlineData("Light", ApplicationDisplayLanguage.English, "Open AI Menu")]
+    [InlineData("Dark", ApplicationDisplayLanguage.Hebrew, "פתיחת AI Menu")]
+    public void OpenAiMenu_IsOfferedInTheRecoveryStrip_AndShowsWhyItCouldNot(string theme, ApplicationDisplayLanguage language, string label)
+        => WpfTestApplication.RunInTheme(theme, () =>
+        {
+            var model = new ControllerToolViewModel(new UnavailableAssistant(), () => true)
+            {
+                UiLanguage = language,
+                Launcher = new PairedAiMenuLauncher(() => null),
+                OpenSettingsLink = _ => { },
+            };
+            var view = new ControllerToolView { DataContext = model };
+            var window = new Window { Width = 330, Height = 520, Left = -10_000, Top = -10_000, ShowActivated = false, ShowInTaskbar = false, Content = view };
+            try
+            {
+                window.Show();
+                Drain();
+                var open = Named<Button>(view, "OpenAiMenuButton");
+                Assert.True(PumpUntil(() => open.IsVisible, TimeSpan.FromSeconds(5)));
+                Assert.Equal(label, open.Content);
+                Assert.Same(view.FindResource("ControllerSmallActionButtonStyle"), open.Style);
+                Assert.False(Named<TextBlock>(view, "OpenAiMenuStatusText").IsVisible);
+
+                open.Command.Execute(null);
+                Assert.True(PumpUntil(() => !model.IsOpeningAiMenu && model.HasOpenAiMenuStatus, TimeSpan.FromSeconds(5)));
+                Drain();
+
+                Assert.True(Named<TextBlock>(view, "OpenAiMenuStatusText").IsVisible);
+                Assert.True(Named<Button>(view, "RecoverySettingsLinkButton").IsVisible);
+                SavePng(window, "open-ai-menu-" + theme);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+
+    private static void SavePng(Window window, string name)
+    {
+        if (Environment.GetEnvironmentVariable("FT_RENDER_DIR") is not { Length: > 0 } folder) return;
+        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap((int)window.ActualWidth * 2, (int)window.ActualHeight * 2, 192, 192,
+            System.Windows.Media.PixelFormats.Pbgra32);
+        bitmap.Render((Visual)window.Content);
+        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+        using var file = File.Create(Path.Combine(folder, name + ".png"));
+        encoder.Save(file);
+    }
+
     private sealed class UnavailableAssistant : IAiMenuAssistant
     {
         public Task<AssistantCallResult> SendAsync(string requestId, string operation, object arguments, CancellationToken cancellationToken) =>

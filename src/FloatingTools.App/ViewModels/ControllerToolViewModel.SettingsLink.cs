@@ -26,6 +26,7 @@ public sealed partial class ControllerToolViewModel
     {
         ControllerAvailability.NotPaired or ControllerAvailability.UntrustedServer => SettingsLinks.ToPairing,
         ControllerAvailability.ControlOff => SettingsLinks.ToAiMenuControl,
+        _ when OpenProblem is AiMenuOpenProblem.NoPath or AiMenuOpenProblem.Missing => SettingsLinks.ToPairing,
         _ when PermissionsRefused => SettingsLinks.ToPermissions,
         _ => null,
     };
@@ -50,6 +51,14 @@ public sealed partial class ControllerToolViewModel
 
     partial void OnAvailabilityChanged(ControllerAvailability value)
     {
+        if (value is not (ControllerAvailability.AiMenuNotRunning or ControllerAvailability.AiMenuNotReady)) OpenProblem = null;
+        OnPropertyChanged(nameof(ShowsOpenAiMenu));
+        OpenAiMenuCommand.NotifyCanExecuteChanged();
+        NotifySettingsLink();
+    }
+
+    private void NotifySettingsLink()
+    {
         OnPropertyChanged(nameof(SettingsLink));
         OnPropertyChanged(nameof(HasSettingsLink));
         OnPropertyChanged(nameof(SettingsLinkText));
@@ -58,7 +67,12 @@ public sealed partial class ControllerToolViewModel
         OpenSettingsCommand.NotifyCanExecuteChanged();
     }
 
-    partial void OnUiLanguageChanged(ApplicationDisplayLanguage value) => OnPropertyChanged(nameof(SettingsLinkText));
+    partial void OnUiLanguageChanged(ApplicationDisplayLanguage value)
+    {
+        OnPropertyChanged(nameof(SettingsLinkText));
+        OnPropertyChanged(nameof(OpenAiMenuText));
+        OnPropertyChanged(nameof(OpenAiMenuStatus));
+    }
 
     /// <summary>After an instruction: a line saying permissions refused some steps, and the link to them.</summary>
     private void NotePermissionDenials(int denials)

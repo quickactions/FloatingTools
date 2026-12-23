@@ -120,8 +120,8 @@ public sealed partial class ControllerEntry : ObservableObject
 ///
 /// The view model is owned by the app, so the draft, the conversation and an instruction still
 /// running survive tool switches; an instruction that opens another tool still lands its receipt
-/// here. Nothing is contacted until the tool is first shown, nothing starts AI Menu, and every
-/// call is asynchronous (AI Menu calls back into FloatingTools on the UI thread while it works).
+/// here. Nothing is contacted until the tool is first shown, only the owner's "Open AI Menu" click
+/// starts AI Menu, and every call is asynchronous (AI Menu calls back into FloatingTools on the UI thread while it works).
 /// </summary>
 public sealed partial class ControllerToolViewModel : ObservableObject
 {
@@ -334,7 +334,7 @@ public sealed partial class ControllerToolViewModel : ObservableObject
     private string _draftText = string.Empty;
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(SubmitCommand), nameof(CancelCommand), nameof(NewConversationCommand))]
+    [NotifyCanExecuteChangedFor(nameof(SubmitCommand), nameof(CancelCommand), nameof(NewConversationCommand), nameof(OpenAiMenuCommand))]
     [NotifyPropertyChangedFor(nameof(StatusText))]
     private bool _isWorking;
 
@@ -588,7 +588,7 @@ public sealed partial class ControllerToolViewModel : ObservableObject
         }
     }
 
-    private bool CanRetry() => !_checking && Availability != ControllerAvailability.Ready;
+    private bool CanRetry() => !_checking && !IsOpeningAiMenu && Availability != ControllerAvailability.Ready;
 
     [RelayCommand(CanExecute = nameof(CanRetry))]
     private Task RetryAsync() => CheckAsync();

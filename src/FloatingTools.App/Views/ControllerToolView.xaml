@@ -307,7 +307,7 @@
         </Grid>
 
         <StackPanel Grid.Row="2">
-            <!-- AI Menu is not reachable or not set up: say what to do, never start anything by itself. -->
+            <!-- AI Menu is not reachable or not set up: say what to do. Only "Open AI Menu" starts it, on a click. -->
             <Border x:Name="RecoveryBanner" Margin="8,4,6,0" Padding="9,6"
                     CornerRadius="{StaticResource FloatingToolsRadiusControl}"
                     Background="{DynamicResource FloatingToolsBrushSurfaceControl}"
@@ -315,7 +315,15 @@
                 <StackPanel>
                     <TextBlock Text="{Binding RecoveryText}" TextWrapping="Wrap" FontSize="12"
                                Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}" />
+                    <TextBlock x:Name="OpenAiMenuStatusText" Text="{Binding OpenAiMenuStatus}" TextWrapping="Wrap" FontSize="12"
+                               Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"
+                               Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}"
+                               Visibility="{Binding HasOpenAiMenuStatus, Converter={StaticResource BooleanToVisibilityConverter}}" />
                     <WrapPanel>
+                        <Button x:Name="OpenAiMenuButton" Style="{StaticResource ControllerSmallActionButtonStyle}"
+                                Content="{Binding OpenAiMenuText}" AutomationProperties.Name="{Binding OpenAiMenuText}"
+                                Command="{Binding OpenAiMenuCommand}"
+                                Visibility="{Binding ShowsOpenAiMenu, Converter={StaticResource BooleanToVisibilityConverter}}" />
                         <Button x:Name="RetryButton" Style="{StaticResource ControllerSmallActionButtonStyle}"
                                 Content="{Binding RetryText}" AutomationProperties.Name="{Binding RetryText}"
                                 Command="{Binding RetryCommand}" />

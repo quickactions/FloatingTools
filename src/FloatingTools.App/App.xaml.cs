@@ -311,6 +311,8 @@ public partial class App : Application
             UiLanguage = applicationLanguageResolver.Resolve(settings.ApplicationLanguage),
             Instruction = controllerInstruction,
             Approvals = controllerApprovals,
+            // "Open AI Menu": the paired program only, and only on the owner's click.
+            Launcher = new PairedAiMenuLauncher(() => aiMenuPairing.PairedPath),
             Clipboard = new WindowsClipboardService(),
             Handoff = toolHandoff
         };

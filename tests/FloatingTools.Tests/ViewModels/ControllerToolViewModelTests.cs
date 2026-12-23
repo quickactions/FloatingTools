@@ -10,7 +10,7 @@ namespace FloatingTools.Tests.ViewModels;
 /// truthful states for "not sent" and "unknown outcome", receipts with Undo, clarifications whose
 /// choices become the owner's next instruction, and the recovery path. No pipe, no model.
 /// </summary>
-public sealed class ControllerToolViewModelTests
+public sealed partial class ControllerToolViewModelTests
 {
     private const string UndoHandle = "0123456789abcdef0123456789abcdef";
 
