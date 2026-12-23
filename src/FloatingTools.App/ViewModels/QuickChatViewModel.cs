@@ -139,6 +139,7 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable, IN
         !_disposed
         && IsInitialized
         && !IsGenerating
+        && !IsComposerDetached
         && (!string.IsNullOrWhiteSpace(DraftText)
             || PendingAttachments.Count > 0);
 
@@ -278,6 +279,12 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable, IN
             {
                 ErrorMessage = exception.Message;
             }
+        }
+        catch (Exception exception) when (!transfer.Accepted.Task.IsCompleted
+            && exception is System.IO.IOException or UnauthorizedAccessException)
+        {
+            // The message was not saved, so nothing was sent: its text and images are still in the composer.
+            ErrorMessage = Words.MessageNotSaved;
         }
         finally
         {
@@ -523,6 +530,7 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable, IN
     /// <summary>The sent question being edited in the composer (Send asks it again).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsEditingMessage))]
+    [NotifyPropertyChangedFor(nameof(CanDetachComposer))]
     private QuickChatMessageViewModel? _editingMessage;
 
     public bool IsEditingMessage => EditingMessage is not null;
@@ -809,8 +817,14 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable, IN
         QuickChatPendingAttachmentViewModel? pending,
         CancellationToken cancellationToken = default)
     {
-        if (pending is null || !PendingAttachments.Contains(pending))
+        if (pending is null) return;
+        if (!PendingAttachments.Contains(pending))
         {
+            // An image of the floating composer's draft, previewed in the panel: removed from that draft.
+            var draft = DetachedComposer?.Drafts.FirstOrDefault(item => item.Attachments.Contains(pending));
+            if (draft is null || DetachedComposer!.IsSending) return;
+            await _session.DeleteUnsentAttachmentAsync(pending.AssetFileName, cancellationToken);
+            _dispatcher.Invoke(() => draft.Attachments.Remove(pending));
             return;
         }
 
@@ -846,10 +860,16 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable, IN
         {
             // The unsent text comes back with its conversation next time.
             await _session.SaveDraftAsync(EditingMessage is null ? DraftText : _draftBeforeEdit);
+            await SaveDetachedDraftsAsync();
         }
         catch (Exception exception) when (exception is System.IO.IOException or UnauthorizedAccessException or OperationCanceledException or ObjectDisposedException)
         {
         }
+        // The floating window goes with the application; its drafts were saved above.
+        _dispatcher.Invoke(() =>
+        {
+            if (DetachedComposer is { } floating) CloseDetachedComposer(floating);
+        });
         QuickChatPendingAttachmentViewModel[] pending = [];
         _dispatcher.Invoke(() => pending = PendingAttachments.ToArray());
         await DeletePendingAssetsAsync(pending);
@@ -950,6 +970,7 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable, IN
                 case QuickChatConversationChangeKind.Reset:
                     SynchronizeMessages();
                     ScrollContextResetRequested?.Invoke(this, EventArgs.Empty);
+                    RefreshDetachedPreview();
                     break;
                 case QuickChatConversationChangeKind.MessageAdded:
                     if (args.Message is not null)
@@ -1125,6 +1146,8 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable, IN
         OnPropertyChanged(nameof(HasConversationContent));
         OnPropertyChanged(nameof(HasPendingAttachments));
         OnPropertyChanged(nameof(CanAttachImage));
+        OnPropertyChanged(nameof(CanDetachComposer));
+        DetachComposerCommand.NotifyCanExecuteChanged();
         SendCommand.NotifyCanExecuteChanged();
         AttachImageFileCommand.NotifyCanExecuteChanged();
         AttachClipboardImageCommand.NotifyCanExecuteChanged();

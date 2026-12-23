@@ -209,6 +209,23 @@ public sealed class WindowCoordinator : FloatingTools.App.Services.Operations.IW
 
     public bool IsPanelVisible => PanelWindow.IsVisible;
 
+    /// <summary>The launcher cube's place and dock, in device-independent units, for the floating composer's first open.</summary>
+    internal FloatingComposerLauncher? GetFloatingComposerLauncher()
+    {
+        var handle = new WindowInteropHelper(ToolbarWindow).Handle;
+        if (handle == IntPtr.Zero) return null;
+        var bounds = _placementService.GetWindowBounds(handle);
+        var monitors = _placementService.GetMonitors();
+        if (monitors.Count == 0) return null;
+        var monitor = WindowPlacementCalculator.SelectMonitor(bounds, monitors);
+        var side = _settings.WindowPlacement?.DockSide
+            ?? WindowPlacementCalculator.ChooseNearestDockSide(bounds, monitor.WorkArea);
+        var scale = double.IsFinite(monitor.DpiScale) && monitor.DpiScale > 0 ? monitor.DpiScale : 1;
+        static System.Windows.Rect ToDips(PixelRect rect, double scale) => new(
+            rect.Left / scale, rect.Top / scale, rect.Width / scale, rect.Height / scale);
+        return new FloatingComposerLauncher(ToDips(bounds, scale), ToDips(monitor.WorkArea, scale), side);
+    }
+
     public DockSide? CurrentDockSide => _settings.WindowPlacement?.DockSide;
 
     /// <summary>Shows the app the way the Show/Hide shortcut does (also restores a minimized toolbar).</summary>

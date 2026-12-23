@@ -283,6 +283,105 @@ public sealed class NotesStrings
     public string NoMatches => T("No matches", "אין תוצאות");
 
     public string FindCount => T("{0} of {1}", "{0} מתוך {1}");
+
+    // ---- The floating Quick Chat composer (drafts). The words live here because this is the one
+    //      place the app's language is already carried to the views (see NotesTextSource).
+
+    public string FloatingDraftsFor => T("Drafts for “{0}”", "טיוטות עבור “{0}”");
+
+    public string FloatingNewChat => T("New chat", "שיחה חדשה");
+
+    public string FloatingOneDraft => T("1 draft", "טיוטה אחת");
+
+    public string FloatingDraftCount => T("{0} drafts", "{0} טיוטות");
+
+    public string FloatingCollapse => T("Collapse to a slim bar", "כיווץ לסרגל צר");
+
+    public string FloatingExpand => T("Expand the composer", "הרחבת תיבת הכתיבה");
+
+    public string FloatingReturnTip => T("Return to Quick Chat: the drafts become one editable text, nothing is sent", "חזרה ל-Quick Chat: הטיוטות הופכות לטקסט אחד לעריכה, דבר אינו נשלח");
+
+    public string FloatingReturnName => T("Return to Quick Chat", "חזרה ל-Quick Chat");
+
+    public string FloatingReturnNothingToSend => T("Return to Quick Chat (nothing to send)", "חזרה ל-Quick Chat (אין מה לשלוח)");
+
+    public string FloatingReturn => T("Return", "חזרה");
+
+    public string FloatingAddDraftTip => T("Add another draft (up to five)", "הוספת טיוטה נוספת (עד חמש)");
+
+    public string FloatingAddDraft => T("Add draft", "הוספת טיוטה");
+
+    public string FloatingDraftNumber => T("Draft {0}", "טיוטה {0}");
+
+    public string FloatingDraftEmpty => T("Draft {0} (empty)", "טיוטה {0} (ריקה)");
+
+    public string FloatingDraftText => T("Draft text", "טקסט הטיוטה");
+
+    public string FloatingSendDraftTip => T("Send draft {0} to “{1}”", "שליחת טיוטה {0} אל “{1}”");
+
+    public string FloatingSendDraftName => T("Send this draft", "שליחת הטיוטה הזו");
+
+    public string FloatingSendAll => T("Send all drafts ({0})", "שליחת כל הטיוטות ({0})");
+
+    public string FloatingSendAllTip => T("Send every draft with content as one message to “{0}” (Ctrl+Enter)", "שליחת כל הטיוטות שיש בהן תוכן כהודעה אחת אל “{0}” (Ctrl+Enter)");
+
+    public string FloatingWaitingForReply => T("A reply is still being written. Drafts can be sent when it has finished.", "תשובה עדיין נכתבת. אפשר לשלוח את הטיוטות כשהיא תסתיים.");
+
+    public string FloatingOneImage => T("1 image attached", "תמונה אחת מצורפת");
+
+    public string FloatingImageCount => T("{0} images attached", "{0} תמונות מצורפות");
+
+    public string FloatingShowAttachments => T("{0}. Click to see them in Quick Chat.", "{0}. לחיצה תציג אותן ב-Quick Chat.");
+
+    public string FloatingNotAvailable => T("Quick Chat is not available.", "Quick Chat אינו זמין.");
+
+    public string FloatingNothingToSend => T("There is nothing to send.", "אין מה לשלוח.");
+
+    public string FloatingWaitForReply => T("A reply is still being written. Send again when it has finished; your drafts are kept.", "תשובה עדיין נכתבת. שלחו שוב כשהיא תסתיים; הטיוטות נשמרות.");
+
+    public string FloatingAnchorGone => T("The chat these drafts came from no longer exists. Return the drafts to keep their text.", "השיחה שממנה הגיעו הטיוטות כבר לא קיימת. החזירו את הטיוטות כדי לשמור את הטקסט.");
+
+    public string FloatingAnchorNotOpened => T("Quick Chat could not open the chat these drafts came from.", "Quick Chat לא הצליח לפתוח את השיחה שממנה הגיעו הטיוטות.");
+
+    public string FloatingNotSent => T("The draft could not be sent.", "לא ניתן היה לשלוח את הטיוטה.");
+
+    public string MessageNotSaved => T("The message could not be saved, so it was not sent. Nothing was lost; send it again.", "לא ניתן היה לשמור את ההודעה, ולכן היא לא נשלחה. שום דבר לא אבד; שלחו אותה שוב.");
+
+    public string FloatingNotDetached => T("The composer stays here because its draft could not be saved. Try again.", "תיבת הכתיבה נשארת כאן כי לא ניתן היה לשמור את הטיוטה. נסו שוב.");
+
+    public string FloatingReplyNotSaved => T("Quick Chat could not finish saving the reply.", "Quick Chat לא הצליח לסיים לשמור את התשובה.");
+
+    public string FloatingReturnedHere => T("Drafts returned here: “{0}” could not be opened right now.", "הטיוטות הוחזרו לכאן: לא ניתן לפתוח כרגע את “{0}”.");
+
+    public string FloatingNotice => T("Composer is floating · drafts go to “{0}”", "תיבת הכתיבה צפה · הטיוטות נשלחות אל “{0}”");
+
+    public string FloatingNoticeAttachments => T("Attached to the open draft in the floating composer", "מצורף לטיוטה הפתוחה בתיבת הכתיבה הצפה");
+
+    public string FloatingFloatTip => T("Float this composer in its own window", "הצפת תיבת הכתיבה בחלון משלה");
+
+    public string FloatingClose => T("Close", "סגירה");
+
+    public string FloatingCloseTip => T("Close the composer. Drafts with text or images ask before they are discarded", "סגירת תיבת הכתיבה. טיוטות עם טקסט או תמונות יישאלו לפני שהן נמחקות");
+
+    public string FloatingDiscardQuestion => T("Discard all drafts and their images?", "למחוק את כל הטיוטות והתמונות שלהן?");
+
+    public string FloatingDiscardDrafts => T("Discard drafts", "מחיקת הטיוטות");
+
+    public string FloatingKeepEditing => T("Keep editing", "המשך עריכה");
+
+    public string FloatingMore => T("More options", "אפשרויות נוספות");
+
+    public string FloatingResetSize => T("Reset size", "איפוס גודל");
+
+    public string FloatingResetSizeTip => T("Restore the default size of the composer", "החזרת תיבת הכתיבה לגודל ברירת המחדל");
+
+    public string FloatingResetTextSize => T("Reset text size", "איפוס גודל טקסט");
+
+    public string FloatingResetTextSizeTip => T("Restore the default text size. Pinch on the touchpad to change it", "החזרת הטקסט לגודל ברירת המחדל. משנים אותו בצביטה על משטח המגע");
+
+    public string FloatingResizeGrip => T("Resize the composer", "שינוי גודל תיבת הכתיבה");
+
+    public string FloatingFloatName => T("Float composer", "הצפת תיבת הכתיבה");
 }
 
 /// <summary>

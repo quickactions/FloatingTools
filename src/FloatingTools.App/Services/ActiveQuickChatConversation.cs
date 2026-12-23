@@ -179,17 +179,37 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
                 Attachments = attachments.Select(CloneAttachment).ToList(),
                 CreatedAt = _timeProvider.GetUtcNow()
             };
-            CurrentState.Messages.Add(userMessage);
-            RaiseChanged(QuickChatConversationChangeKind.MessageAdded, userMessage);
-
             var assistantMessage = NewAssistantMessage();
+            var before = (Draft: _pendingDraft, Listed: _libraryState?.Conversations.ToList(), Active: _libraryState?.ActiveConversationId);
+            CurrentState.Messages.Add(userMessage);
             CurrentState.Messages.Add(assistantMessage);
-            RaiseChanged(QuickChatConversationChangeKind.MessageAdded, assistantMessage);
 
             // Both messages are durably saved together, before HTTP starts, in a single write.
+            // Only then are they announced: a composer lets go of its text and images on MessageAdded.
             _pendingDraft = null;
-            await SaveCurrentAsync(cancellationToken, updateIndex: true, draft: string.Empty);
+            try
+            {
+                await SaveCurrentAsync(cancellationToken, updateIndex: true, draft: string.Empty);
+            }
+            catch
+            {
+                // Not saved: the conversation and its place in the list stay exactly as they were.
+                CurrentState.Messages.Remove(assistantMessage);
+                CurrentState.Messages.Remove(userMessage);
+                _pendingDraft = before.Draft;
+                if (_libraryState is not null)
+                {
+                    _libraryState.Conversations = before.Listed!;
+                    _libraryState.ActiveConversationId = before.Active;
+                }
+
+                await TakeBackUnlistedExchangeAsync();
+                throw;
+            }
+
             timing.Mark("pending_exchange_persisted");
+            RaiseChanged(QuickChatConversationChangeKind.MessageAdded, userMessage);
+            RaiseChanged(QuickChatConversationChangeKind.MessageAdded, assistantMessage);
             generation = StartGenerationLocked(
                 assistantMessage,
                 cancellationToken,
@@ -421,8 +441,47 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
             }
 
             if (string.Equals(_libraryState.Conversations[index].Draft, normalized, StringComparison.Ordinal)) return;
-            _libraryState.Conversations[index] = _libraryState.Conversations[index] with { Draft = normalized };
+            await SaveListedDraftAsync(index, normalized, cancellationToken);
+        }
+        finally
+        {
+            _stateGate.Release();
+        }
+    }
+
+    /// <summary>Saves a listed conversation's draft (gate held); a failed save leaves the draft as it was, so a retry writes it.</summary>
+    private async Task SaveListedDraftAsync(int index, string? draft, CancellationToken cancellationToken)
+    {
+        var previous = _libraryState!.Conversations[index];
+        _libraryState.Conversations[index] = previous with { Draft = draft };
+        try
+        {
             await _library!.SaveAsync(_libraryState, cancellationToken);
+        }
+        catch
+        {
+            _libraryState.Conversations[index] = previous;
+            throw;
+        }
+    }
+
+    public async Task SaveDraftForAsync(Guid conversationId, string? draft, CancellationToken cancellationToken = default)
+    {
+        if (conversationId == _currentConversationId)
+        {
+            await SaveDraftAsync(draft, cancellationToken);
+            return;
+        }
+
+        await _stateGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (!_initialized || _libraryState is null) return;
+            var normalized = string.IsNullOrWhiteSpace(draft) ? null : draft;
+            var index = _libraryState.Conversations.FindIndex(summary => summary.Id == conversationId);
+            if (index < 0
+                || string.Equals(_libraryState.Conversations[index].Draft, normalized, StringComparison.Ordinal)) return;
+            await SaveListedDraftAsync(index, normalized, cancellationToken);
         }
         finally
         {
@@ -515,6 +574,21 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
     public async Task SwitchToAsync(Guid conversationId, CancellationToken cancellationToken = default)
     {
         if (_library is null) throw new NotSupportedException();
+        await OpenConversationCoreAsync(conversationId, createIfMissing: false, throwIfMissing: true, cancellationToken);
+    }
+
+    public async Task<bool> OpenConversationAsync(
+        Guid conversationId,
+        bool createIfMissing,
+        CancellationToken cancellationToken = default)
+    {
+        if (_library is null) return conversationId == _currentConversationId;
+        return await OpenConversationCoreAsync(conversationId, createIfMissing, throwIfMissing: false, cancellationToken);
+    }
+
+    private async Task<bool> OpenConversationCoreAsync(
+        Guid conversationId, bool createIfMissing, bool throwIfMissing, CancellationToken cancellationToken)
+    {
         var generation = await BeginExclusiveOperationAsync(cancellationToken);
         try
         {
@@ -522,16 +596,33 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
             await _stateGate.WaitAsync(cancellationToken);
             try
             {
-                if (conversationId == _currentConversationId) return;
-                if (_libraryState!.Conversations.All(summary => summary.Id != conversationId))
+                if (conversationId == _currentConversationId) return true;
+                if (!createIfMissing && _libraryState!.Conversations.All(summary => summary.Id != conversationId))
                 {
-                    throw new InvalidOperationException("That conversation no longer exists.");
+                    if (throwIfMissing) throw new InvalidOperationException("That conversation no longer exists.");
+                    return false;
                 }
 
-                await OpenConversationLockedAsync(conversationId, cancellationToken);
-                await _library.SaveAsync(_libraryState, cancellationToken);
+                var before = (Id: _currentConversationId, Store: _store, State: CurrentState, Draft: _pendingDraft, Active: _libraryState!.ActiveConversationId);
+                try
+                {
+                    await OpenConversationLockedAsync(conversationId, cancellationToken);
+                    await _library!.SaveAsync(_libraryState, cancellationToken);
+                }
+                catch
+                {
+                    // Nobody was told about the switch: the conversation on screen stays the open one.
+                    _currentConversationId = before.Id;
+                    _store = before.Store;
+                    CurrentState = before.State;
+                    _pendingDraft = before.Draft;
+                    _libraryState.ActiveConversationId = before.Active;
+                    throw;
+                }
+
                 RaiseChanged(QuickChatConversationChangeKind.Reset);
                 RaiseChanged(QuickChatConversationChangeKind.ConversationsChanged);
+                return true;
             }
             finally
             {
@@ -873,6 +964,25 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
         _libraryState.ActiveConversationId = _currentConversationId;
         await _library!.SaveAsync(_libraryState, cancellationToken);
         RaiseChanged(QuickChatConversationChangeKind.ConversationsChanged);
+    }
+
+    /// <summary>
+    /// After a failed send (gate held, the messages already taken back in memory): the messages may have
+    /// reached the conversation's file before its list entry failed. Best effort; the next save writes the
+    /// whole conversation anyway.
+    /// </summary>
+    private async Task TakeBackUnlistedExchangeAsync()
+    {
+        try
+        {
+            if (_library is not null && CurrentState.Messages.Count == 0)
+                await _library.DeleteConversationAsync(_currentConversationId, CancellationToken.None);
+            else
+                await _store.SaveAsync(CurrentState, CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is System.IO.IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     private Task StartGenerationLocked(

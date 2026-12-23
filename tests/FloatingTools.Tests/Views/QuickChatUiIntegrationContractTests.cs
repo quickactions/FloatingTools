@@ -98,7 +98,8 @@ public sealed class QuickChatUiIntegrationContractTests
         Assert.Contains("Command=\"{Binding SendCommand}\"", source);
         Assert.Contains("Command=\"{Binding StopCommand}\"", source);
         Assert.Contains("ItemsSource=\"{Binding PendingAttachments}\"", source);
-        Assert.Contains("Command=\"{Binding DataContext.RemovePendingAttachmentCommand, ElementName=QuickChatRoot}\"", source);
+        // The shared attachment template (composer strip and floating-draft preview) reaches the panel through its UserControl.
+        Assert.Contains("Command=\"{Binding DataContext.RemovePendingAttachmentCommand, RelativeSource={RelativeSource AncestorType={x:Type UserControl}}}\"", source);
         Assert.Contains("Visibility=\"{Binding CanRetry, Converter={StaticResource BooleanToVisibilityConverter}}\"", source);
         Assert.Contains("Ask anything", source);
     }

@@ -1,0 +1,357 @@
+<Window x:Class="FloatingTools.App.Views.QuickChatFloatingComposerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sharedControls="clr-namespace:FloatingTools.App.SharedUi.Controls"
+        xmlns:direction="clr-namespace:FloatingTools.App.SharedUi.Direction"
+        xmlns:textHistory="clr-namespace:FloatingTools.App.SharedUi.Text"
+        xmlns:notesText="clr-namespace:FloatingTools.App.Notes"
+        Title="Quick Chat drafts"
+        Width="420"
+        Height="130"
+        MinWidth="360"
+        MinHeight="100"
+        SizeToContent="Manual"
+        WindowStartupLocation="Manual"
+        WindowStyle="None"
+        ResizeMode="CanResize"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="True"
+        SnapsToDevicePixels="True"
+        FlowDirection="{Binding UiFlowDirection}"
+        Closing="Window_OnClosing"
+        PreviewKeyDown="Window_OnPreviewKeyDown"
+        PreviewMouseWheel="Window_OnPreviewMouseWheel">
+    <!-- No caption of its own: the title bar below moves the window; the 8 px border resizes it. -->
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="0" ResizeBorderThickness="8" GlassFrameThickness="0"
+                      CornerRadius="0" UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
+        <Style TargetType="{x:Type ToolTip}"
+               BasedOn="{StaticResource FloatingToolsSharedToolTipStyle}" />
+        <Style TargetType="{x:Type ScrollBar}"
+               BasedOn="{StaticResource FloatingToolsSharedMinimalScrollBarStyle}" />
+
+        <!-- The same text entry as Quick Chat's composer: the shared text box, transparent inside the surface. -->
+        <Style x:Key="FloatingComposerTextBoxStyle" TargetType="{x:Type TextBox}"
+               BasedOn="{StaticResource FloatingToolsSharedTextBoxStyle}">
+            <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="4,3" />
+        </Style>
+
+        <!-- Flat editor: the shared composer surface with no fill and no outline at rest. The shared focus
+             border still marks where the keyboard is, as the only (subtle) treatment. -->
+        <Style x:Key="FloatingComposerSurfaceStyle" TargetType="{x:Type Border}"
+               BasedOn="{StaticResource FloatingToolsComposerSurfaceStyle}">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+        </Style>
+
+        <!-- The send arrow: a small accent-coloured glyph, no fill. -->
+        <Style x:Key="FloatingComposerSendButtonStyle" TargetType="{x:Type Button}"
+               BasedOn="{StaticResource FloatingToolsSharedIconButtonStyle}">
+            <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushAccent}" />
+        </Style>
+
+        <ContextMenu x:Key="FloatingComposerMenu"
+                     Style="{StaticResource FloatingToolsSharedContextMenuStyle}"
+                     FlowDirection="{Binding PlacementTarget.FlowDirection, RelativeSource={RelativeSource Self}}">
+            <MenuItem x:Name="ResetSizeMenuItem" Header="{notesText:NotesText FloatingResetSize}"
+                      ToolTip="{notesText:NotesText FloatingResetSizeTip}"
+                      Style="{StaticResource FloatingToolsSharedMenuItemStyle}"
+                      Click="ResetSizeMenuItem_OnClick" />
+            <MenuItem x:Name="ResetTextSizeMenuItem" Header="{notesText:NotesText FloatingResetTextSize}"
+                      ToolTip="{notesText:NotesText FloatingResetTextSizeTip}"
+                      Style="{StaticResource FloatingToolsSharedMenuItemStyle}"
+                      Click="ResetTextSizeMenuItem_OnClick" />
+        </ContextMenu>
+
+        <!-- A tab of one draft: the shared icon button, selected while it is the draft on screen. -->
+        <Style x:Key="FloatingComposerDraftTabStyle" TargetType="{x:Type Button}"
+               BasedOn="{StaticResource FloatingToolsSharedIconButtonStyle}">
+            <Setter Property="Margin" Value="0,0,2,0" />
+            <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
+            <Setter Property="sharedControls:InteractionState.IsSelected" Value="{Binding IsActive}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding HasContent}" Value="False">
+                    <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundMuted}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Quiet text action of the footer (Send all drafts): no fill at rest, the shared hover and press. -->
+        <Style x:Key="FloatingComposerQuietActionStyle" TargetType="{x:Type Button}"
+               BasedOn="{StaticResource FloatingToolsSharedActionButtonStyle}">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushForegroundSecondary}" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+
+        <Style x:Key="FloatingComposerNoteStyle" TargetType="{x:Type TextBlock}">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="2,4,2,0" />
+            <Setter Property="Foreground" Value="{DynamicResource FloatingToolsBrushStatusError}" />
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </Trigger>
+                <Trigger Property="Text" Value="{x:Null}">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="10">
+        <Border x:Name="Chrome"
+                Background="{DynamicResource FloatingToolsBrushSurfaceBase}"
+                BorderBrush="{DynamicResource FloatingToolsBrushBorderDefault}"
+                BorderThickness="{StaticResource FloatingToolsStrokeThin}"
+                CornerRadius="{StaticResource FloatingToolsRadiusOuter}">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="12" Color="Black" Direction="270" Opacity="0.25" ShadowDepth="2" />
+            </Border.Effect>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- The title bar: drag to move, double-click to fold, Return to bring the composer back. -->
+                <Border x:Name="TitleBar" Grid.Row="0" Height="32" Background="Transparent"
+                        MouseLeftButtonDown="TitleBar_OnMouseLeftButtonDown">
+                    <DockPanel Margin="4,0">
+                        <Button x:Name="ReturnButton" DockPanel.Dock="Left"
+                                Style="{StaticResource FloatingToolsSharedIconButtonStyle}"
+                                Command="{Binding ReturnCommand}"
+                                ToolTip="{notesText:NotesText FloatingReturnTip}"
+                                AutomationProperties.Name="{notesText:NotesText FloatingReturnName}">
+                            <Path Width="14" Height="14" IsHitTestVisible="False" Stretch="None"
+                                  Data="M 13,7 H 2 M 6,3 L 2,7 L 6,11"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                  StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                  Fill="Transparent" />
+                        </Button>
+                        <Button x:Name="CloseButton" DockPanel.Dock="Right"
+                                Style="{StaticResource FloatingToolsSharedIconButtonStyle}"
+                                Command="{Binding CloseCommand}"
+                                ToolTip="{notesText:NotesText FloatingCloseTip}"
+                                AutomationProperties.Name="{notesText:NotesText FloatingClose}">
+                            <Path Width="12" Height="12" IsHitTestVisible="False" Stretch="None"
+                                  Data="M 2,2 L 10,10 M 10,2 L 2,10"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                  StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                        </Button>
+                        <Button x:Name="CollapseButton" DockPanel.Dock="Right"
+                                Style="{StaticResource FloatingToolsSharedIconButtonStyle}"
+                                Command="{Binding ToggleCollapsedCommand}"
+                                ToolTip="{Binding CollapseToolTip}"
+                                AutomationProperties.Name="{Binding CollapseToolTip}">
+                            <Path Width="12" Height="12" IsHitTestVisible="False" Stretch="None"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                  StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round">
+                                <Path.Style>
+                                    <Style TargetType="{x:Type Path}">
+                                        <Setter Property="Data" Value="M 2,4 L 6,8 L 10,4" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsCollapsed}" Value="True">
+                                                <Setter Property="Data" Value="M 2,8 L 6,4 L 10,8" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Path.Style>
+                            </Path>
+                        </Button>
+                        <TextBlock x:Name="HeaderText" Margin="8,0" VerticalAlignment="Center" FontSize="12"
+                                   Text="{Binding HeaderText}" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
+                                   AutomationProperties.Name="{Binding HeaderText}" />
+                    </DockPanel>
+                </Border>
+
+                <Grid x:Name="Body" Grid.Row="1" Margin="8,0,8,8"
+                      Visibility="{Binding IsExpanded, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- One row: the tabs and +, then (at the end) the open draft's images, Send all drafts, and
+                         the arrow that sends the open draft. The room between them is kept for an overflow menu
+                         and other destinations. -->
+                    <Grid x:Name="ActionRow" Grid.Row="0" Margin="0,2,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Orientation="Horizontal">
+                            <ItemsControl x:Name="DraftTabs" ItemsSource="{Binding Drafts}" IsTabStop="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Style="{StaticResource FloatingComposerDraftTabStyle}"
+                                                Content="{Binding Label}"
+                                                Command="{Binding DataContext.SelectDraftCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                                CommandParameter="{Binding}"
+                                                ToolTip="{Binding AutomationName}"
+                                                AutomationProperties.Name="{Binding AutomationName}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button x:Name="AddDraftButton"
+                                    Style="{StaticResource FloatingToolsSharedIconButtonStyle}"
+                                    Content="+" Command="{Binding AddDraftCommand}"
+                                    ToolTip="{notesText:NotesText FloatingAddDraftTip}"
+                                    AutomationProperties.Name="{notesText:NotesText FloatingAddDraft}" />
+                        </StackPanel>
+                        <Button x:Name="MenuButton" Grid.Column="2" VerticalAlignment="Center" Margin="0,0,2,0"
+                                Style="{StaticResource FloatingToolsSharedIconButtonStyle}"
+                                Click="MenuButton_OnClick"
+                                ToolTip="{notesText:NotesText FloatingMore}"
+                                AutomationProperties.Name="{notesText:NotesText FloatingMore}">
+                            <Path Width="14" Height="14" IsHitTestVisible="False" Stretch="None"
+                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}">
+                                <Path.Data>
+                                    <GeometryGroup>
+                                        <EllipseGeometry Center="7,2.5" RadiusX="1.2" RadiusY="1.2" />
+                                        <EllipseGeometry Center="7,7" RadiusX="1.2" RadiusY="1.2" />
+                                        <EllipseGeometry Center="7,11.5" RadiusX="1.2" RadiusY="1.2" />
+                                    </GeometryGroup>
+                                </Path.Data>
+                            </Path>
+                        </Button>
+                        <Button x:Name="AttachmentIndicator" Grid.Column="3" VerticalAlignment="Center" Margin="0,0,2,0"
+                                Command="{Binding ShowAttachmentsCommand}"
+                                ToolTip="{Binding ActiveAttachmentToolTip}"
+                                AutomationProperties.Name="{Binding ActiveAttachmentText}"
+                                Visibility="{Binding HasActiveAttachments, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                Style="{StaticResource FloatingComposerQuietActionStyle}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Width="14" Height="14" Margin="0,0,5,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                                      Data="M 10.5,3.5 L 4.8,9.2 A 2.3,2.3 0 0 0 8.1,12.5 L 12.6,8 A 3.6,3.6 0 0 0 7.5,2.9 L 3.6,6.8"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Fill="Transparent" Stretch="Uniform" />
+                                <TextBlock x:Name="AttachmentCount" VerticalAlignment="Center"
+                                           Text="{Binding ActiveDraft.AttachmentCount}" />
+                            </StackPanel>
+                        </Button>
+                        <!-- Send all drafts: the stacked-drafts icon and how many drafts have content. -->
+                        <Button x:Name="SendAllButton" Grid.Column="4" VerticalAlignment="Center" Margin="0,0,2,0"
+                                Command="{Binding SendAllCommand}"
+                                ToolTip="{Binding SendAllToolTip}"
+                                AutomationProperties.Name="{Binding SendAllLabel}"
+                                Visibility="{Binding ShowSendAll, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                Style="{StaticResource FloatingComposerQuietActionStyle}">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Width="14" Height="14" Margin="0,0,5,0" VerticalAlignment="Center" IsHitTestVisible="False"
+                                      Data="M 5,2.5 H 11.5 A 1,1 0 0 1 12.5,3.5 V 10 M 3.5,5 H 9 A 1,1 0 0 1 10,6 V 11.5 A 1,1 0 0 1 9,12.5 H 3.5 A 1,1 0 0 1 2.5,11.5 V 6 A 1,1 0 0 1 3.5,5 Z"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                                      StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Fill="Transparent" Stretch="Uniform" />
+                                <TextBlock x:Name="SendAllCount" VerticalAlignment="Center"
+                                           Text="{Binding ContentDraftCount}" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="SendButton" Grid.Column="5"
+                                Command="{Binding SendActiveCommand}"
+                                ToolTip="{Binding SendActiveToolTip}"
+                                AutomationProperties.Name="{notesText:NotesText FloatingSendDraftName}"
+                                Style="{StaticResource FloatingComposerSendButtonStyle}">
+                            <Path Width="14" Height="14" IsHitTestVisible="False" Stretch="None"
+                                  Data="M 2,2 L 13,7 L 2,12 L 4.5,7 Z"
+                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}" />
+                        </Button>
+                    </Grid>
+
+                    <!-- The one editor: flat, it grows with the draft up to a limit and scrolls beyond it. -->
+                    <Border x:Name="EditorSurface" Grid.Row="1" Padding="6,2,18,2"
+                            Style="{StaticResource FloatingComposerSurfaceStyle}">
+                        <TextBox x:Name="DraftTextBox"
+                                 textHistory:GroupedTextHistory.IsEnabled="True"
+                                 textHistory:GroupedTextHistory.EnterMode="Submit"
+                                 direction:ContentDirection.IsEnabled="True"
+                                 direction:ContentDirection.Rule="MixedFirstParagraph"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                 Style="{StaticResource FloatingComposerTextBoxStyle}"
+                                 IsReadOnly="{Binding IsSending}"
+                                 Text="{Binding ActiveDraft.Text, UpdateSourceTrigger=PropertyChanged}"
+                                 AutomationProperties.Name="{notesText:NotesText FloatingDraftText}"
+                                 TextChanged="DraftTextBox_OnTextChanged"
+                                 SizeChanged="DraftTextBox_OnSizeChanged"
+                                 PreviewKeyDown="DraftTextBox_OnPreviewKeyDown" />
+                    </Border>
+
+                    <StackPanel Grid.Row="2">
+                        <TextBlock x:Name="ErrorText" Style="{StaticResource FloatingComposerNoteStyle}"
+                                   Margin="2,4,18,0"
+                                   Text="{Binding ErrorMessage}" AutomationProperties.Name="{Binding ErrorMessage}" />
+                        <TextBlock x:Name="WaitingText" Margin="2,4,18,0" FontSize="11" TextWrapping="Wrap"
+                                   Text="{notesText:NotesText FloatingWaitingForReply}"
+                                   Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}">
+                            <TextBlock.Style>
+                                <Style TargetType="{x:Type TextBlock}">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsWaitingForReply}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </Grid>
+                <!-- Asked to close with drafts that hold something: the choice comes before anything is lost. -->
+                <Border x:Name="DiscardConfirmation" Grid.Row="1" Margin="8,0,8,8" Padding="8,6"
+                        Background="{DynamicResource FloatingToolsBrushSurfaceBase}"
+                        Visibility="{Binding IsConfirmingDiscard, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="DiscardQuestion" TextWrapping="Wrap" FontSize="12"
+                                   Text="{notesText:NotesText FloatingDiscardQuestion}"
+                                   Foreground="{DynamicResource FloatingToolsBrushForegroundPrimary}" />
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <Button x:Name="DiscardDraftsButton" Margin="0,0,8,0"
+                                    Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                                    Command="{Binding ConfirmDiscardCommand}"
+                                    Content="{notesText:NotesText FloatingDiscardDrafts}" />
+                            <Button x:Name="KeepEditingButton"
+                                    Style="{StaticResource FloatingToolsSharedActionButtonStyle}"
+                                    Command="{Binding KeepEditingCommand}"
+                                    Content="{notesText:NotesText FloatingKeepEditing}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <!-- The bottom-corner resize grip: two short diagonal strokes, mirrored with the window. It is
+                     dragged with the mouse captured and absolute positions, so it cannot drift. -->
+                <Border x:Name="ResizeGrip" Grid.Row="1" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                        Width="14" Height="14" Margin="0,0,5,5" Background="Transparent"
+                        ToolTip="{notesText:NotesText FloatingResizeGrip}"
+                        AutomationProperties.Name="{notesText:NotesText FloatingResizeGrip}"
+                        Visibility="{Binding IsExpanded, Converter={StaticResource BooleanToVisibilityConverter}}"
+                        MouseLeftButtonDown="ResizeGrip_OnMouseLeftButtonDown"
+                        MouseMove="ResizeGrip_OnMouseMove"
+                        MouseLeftButtonUp="ResizeGrip_OnMouseLeftButtonUp"
+                        LostMouseCapture="ResizeGrip_OnLostMouseCapture">
+                    <Path Data="M 12,4 L 4,12 M 12,8 L 8,12" Stretch="None" IsHitTestVisible="False"
+                          Stroke="{DynamicResource FloatingToolsBrushForegroundMuted}"
+                          StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

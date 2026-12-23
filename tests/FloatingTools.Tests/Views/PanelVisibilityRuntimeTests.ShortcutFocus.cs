@@ -221,6 +221,14 @@ public sealed partial class PanelVisibilityRuntimeTests
             Assert.Equal(page, harness.ViewModel.PanelState);
             Assert.True(harness.Panel.IsVisible);
             Assert.False(harness.Toolbar.IsEscapeReopenArmed);
+
+            // And once more: close, reopen, close, on successive distinct presses (a held key adds nothing).
+            DrainDispatcher();
+            PressEscape();
+            Assert.Equal(PanelState.Closed, harness.ViewModel.PanelState);
+            Assert.True(harness.Toolbar.IsEscapeReopenArmed);
+            Assert.True(PressEscape(repeat: true).Handled);
+            Assert.Equal(PanelState.Closed, harness.ViewModel.PanelState);
         });
 
     [Fact]

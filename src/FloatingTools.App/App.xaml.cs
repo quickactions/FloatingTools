@@ -283,6 +283,9 @@ public partial class App : Application
             viewModel.SelectToolCommand.Execute(ToolId.QuickChat);
             return true;
         };
+        // The floating Quick Chat composer: its window follows the view model; a send or a return shows
+        // the conversation in the panel (docs/quick-chat-floating-composer.md).
+        _floatingComposer = new QuickChatFloatingComposerPresenter(quickChatViewModel, viewModel);
         translationToolViewModel.Settings.AppearanceChanged +=
             themeService.ApplyAppearance;
         translationToolViewModel.Settings.AppearanceStyleChanged +=
@@ -338,6 +341,7 @@ public partial class App : Application
             screenTextCaptureService);
         translationToolViewModel.Settings.ApplicationLanguageChanged +=
             _ => coordinator.RefreshTopOpeningDirection();
+        if (_floatingComposer is not null) _floatingComposer.LauncherProvider = coordinator.GetFloatingComposerLauncher;
 
         // Navigation, shortcuts and the shared item history (see docs/item-history.md).
         var history = new ApplicationHistory();
@@ -525,8 +529,11 @@ public partial class App : Application
         _ = _controllerHost.ApplyAsync(settings.Controller.Enabled);
     }
 
+    private QuickChatFloatingComposerPresenter? _floatingComposer;
+
     protected override void OnExit(ExitEventArgs e)
     {
+        _floatingComposer?.Dispose();
         // Normally stopped by the exit workflow already; nothing listens after this point.
         _ = _controllerHost?.ApplyAsync(false);
         _instance?.Dispose();

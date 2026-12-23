@@ -112,5 +112,29 @@ public interface IActiveQuickChatConversation
     Task SaveDraftAsync(string? draft, CancellationToken cancellationToken = default) =>
         Task.CompletedTask;
 
+    /// <summary>
+    /// Opens the conversation a detached composer was taken from. A conversation that is not saved
+    /// yet (a blank chat, nothing sent) is opened again as a blank chat with the same identifier
+    /// only when <paramref name="createIfMissing"/> is set; a saved conversation that was deleted
+    /// is never replaced silently (false). A reply still streaming elsewhere is not stopped for
+    /// this: callers check <see cref="IsGenerating"/> first.
+    /// </summary>
+    async Task<bool> OpenConversationAsync(
+        Guid conversationId,
+        bool createIfMissing,
+        CancellationToken cancellationToken = default)
+    {
+        if (conversationId == CurrentConversationId) return true;
+        if (Conversations.All(summary => summary.Id != conversationId)) return false;
+        await SwitchToAsync(conversationId, cancellationToken);
+        return true;
+    }
+
+    /// <summary>Remembers the unsent text of a conversation that is not necessarily the open one.</summary>
+    Task SaveDraftForAsync(Guid conversationId, string? draft, CancellationToken cancellationToken = default) =>
+        conversationId == CurrentConversationId
+            ? SaveDraftAsync(draft, cancellationToken)
+            : Task.CompletedTask;
+
     Task PrepareForExitAsync(CancellationToken cancellationToken = default);
 }
