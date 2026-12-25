@@ -35,6 +35,16 @@ public interface IActiveQuickChatConversation
         IReadOnlyList<QuickChatAttachment>? attachments = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// <see cref="SendAsync"/> for a message written outside this conversation's composer: the unsent
+    /// text saved for the conversation stays.
+    /// </summary>
+    Task SendKeepingDraftAsync(
+        string? text,
+        IReadOnlyList<QuickChatAttachment>? attachments = null,
+        CancellationToken cancellationToken = default) =>
+        SendAsync(text, attachments, cancellationToken);
+
     Task RetryAsync(
         Guid assistantMessageId,
         CancellationToken cancellationToken = default);

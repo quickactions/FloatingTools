@@ -85,8 +85,13 @@
                                     BorderThickness="{StaticResource FloatingToolsStrokeThin}"
                                     CornerRadius="{StaticResource FloatingToolsRadiusMenu}"
                                     Padding="{StaticResource FloatingToolsSpacingMenuSurface}">
-                                <StackPanel IsItemsHost="True"
-                                            KeyboardNavigation.DirectionalNavigation="Cycle" />
+                                <!-- A long list (saved chats) scrolls inside the submenu. -->
+                                <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto"
+                                              HorizontalScrollBarVisibility="Disabled" Focusable="False"
+                                              Style="{DynamicResource FloatingToolsSharedScrollViewerStyle}">
+                                    <StackPanel IsItemsHost="True"
+                                                KeyboardNavigation.DirectionalNavigation="Cycle" />
+                                </ScrollViewer>
                             </Border>
                         </Popup>
                     </Grid>

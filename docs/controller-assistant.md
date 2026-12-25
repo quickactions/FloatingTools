@@ -8,6 +8,7 @@ This page describes the tool, the reverse protocol (FloatingTools → AI Menu) a
 
 - **Where.** The Controller is a normal tool. In the default order it is first: Controller, Translation, Notes, Quick Chat, Calendar. Ctrl+1 opens it, and it takes part in the header arrows, Alt+PageUp/PageDown, Alt+Q, the tool menu, the toolbar strip, and Settings → Tool order (drag and drop, Undo/Redo). An existing saved order keeps its four tools in place, with Controller added first. See [navigation-and-shortcuts.md](navigation-and-shortcuts.md).
 - **Writing.** One instruction at a time, up to 2,000 characters. Enter sends; Shift+Enter starts a new line. While AI Menu works, the status line shows "AI Menu is working…" and then "Applying in FloatingTools…", and ■ stops the instruction. A change that FloatingTools already made stays made, and the receipt says so.
+- **Floating.** The composer can float, and a draft from either floating composer can be sent to the Controller. It is the same instruction submission with the same approvals; see [quick-chat-floating-composer.md](quick-chat-floating-composer.md).
 - **Answers.** Each instruction gets one short entry:
   - a receipt that says what is now true, such as "FloatingTools is docked left · FloatingTools appearance: Dark · Calendar is open in FloatingTools", with **Undo** when something can be put back;
   - a question with choices, where choosing one sends it as the next instruction;

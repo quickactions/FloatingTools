@@ -151,10 +151,23 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
         }
     }
 
-    public async Task SendAsync(
+    public Task SendAsync(
         string? text,
         IReadOnlyList<QuickChatAttachment>? attachments = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        SendCoreAsync(text, attachments, keepDraft: false, cancellationToken);
+
+    public Task SendKeepingDraftAsync(
+        string? text,
+        IReadOnlyList<QuickChatAttachment>? attachments = null,
+        CancellationToken cancellationToken = default) =>
+        SendCoreAsync(text, attachments, keepDraft: true, cancellationToken);
+
+    private async Task SendCoreAsync(
+        string? text,
+        IReadOnlyList<QuickChatAttachment>? attachments,
+        bool keepDraft,
+        CancellationToken cancellationToken)
     {
         attachments ??= [];
         if (string.IsNullOrWhiteSpace(text) && attachments.Count == 0)
@@ -180,6 +193,7 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
                 CreatedAt = _timeProvider.GetUtcNow()
             };
             var assistantMessage = NewAssistantMessage();
+            var kept = keepDraft ? CurrentDraft : null;
             var before = (Draft: _pendingDraft, Listed: _libraryState?.Conversations.ToList(), Active: _libraryState?.ActiveConversationId);
             CurrentState.Messages.Add(userMessage);
             CurrentState.Messages.Add(assistantMessage);
@@ -189,7 +203,7 @@ public sealed class ActiveQuickChatConversation : IActiveQuickChatConversation
             _pendingDraft = null;
             try
             {
-                await SaveCurrentAsync(cancellationToken, updateIndex: true, draft: string.Empty);
+                await SaveCurrentAsync(cancellationToken, updateIndex: true, draft: kept ?? string.Empty);
             }
             catch
             {

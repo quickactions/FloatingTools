@@ -8,6 +8,7 @@
              xmlns:textHistory="clr-namespace:FloatingTools.App.SharedUi.Text"
              xmlns:services="clr-namespace:FloatingTools.App.Services.Controller"
              xmlns:chatMarkdown="clr-namespace:FloatingTools.App.Controls.ChatMarkdown"
+             xmlns:notesText="clr-namespace:FloatingTools.App.Notes"
              Background="{DynamicResource FloatingToolsBrushSurfaceBase}"
              FlowDirection="{Binding UiFlowDirection}">
     <!-- A compact client of AI Menu's assistant: one instruction at a time, its status, a short
@@ -352,11 +353,21 @@
                        TextWrapping="Wrap" Foreground="{DynamicResource FloatingToolsBrushForegroundMuted}"
                        Visibility="{Binding IsWorking, Converter={StaticResource BooleanToVisibilityConverter}}" />
 
-            <Border x:Name="ComposerContainer" Margin="8,6,6,7" Padding="7,6"
-                    Style="{StaticResource FloatingToolsComposerSurfaceStyle}">
+            <Border x:Name="ComposerContainer" Margin="8,6,6,7" Padding="7,6">
+                <Border.Style>
+                    <Style TargetType="{x:Type Border}" BasedOn="{StaticResource FloatingToolsComposerSurfaceStyle}">
+                        <Style.Triggers>
+                            <!-- The composer is floating: this surface gives way to the notice below. -->
+                            <DataTrigger Binding="{Binding IsComposerDetached}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBox x:Name="ComposerTextBox" Grid.Column="0"
@@ -389,7 +400,18 @@
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
-                    <Button x:Name="SendButton" Grid.Column="1" VerticalAlignment="Bottom" Content="↑"
+                    <!-- Takes the composer, with its text, out of the panel into a small floating window. -->
+                    <Button x:Name="DetachComposerButton" Grid.Column="1" VerticalAlignment="Bottom" Margin="2,0"
+                            Style="{StaticResource FloatingToolsSharedIconButtonStyle}"
+                            Command="{Binding DetachComposerCommand}"
+                            ToolTip="{notesText:NotesText FloatingFloatTip}"
+                            AutomationProperties.Name="{notesText:NotesText FloatingFloatName}">
+                        <Path Width="16" Height="16" IsHitTestVisible="False"
+                              Data="M 6,5 V 3 H 13 V 10 H 11 M 3,6 H 10 V 13 H 3 Z"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
+                              StrokeThickness="1.3" StrokeLineJoin="Round" Fill="Transparent" Stretch="None" />
+                    </Button>
+                    <Button x:Name="SendButton" Grid.Column="2" VerticalAlignment="Bottom" Content="↑"
                             ToolTip="{Binding SendText}" AutomationProperties.Name="{Binding SendText}"
                             Command="{Binding SubmitCommand}">
                         <Button.Style>
@@ -402,7 +424,7 @@
                             </Style>
                         </Button.Style>
                     </Button>
-                    <Button x:Name="StopButton" Grid.Column="1" VerticalAlignment="Bottom" Content="■"
+                    <Button x:Name="StopButton" Grid.Column="2" VerticalAlignment="Bottom" Content="■"
                             ToolTip="{Binding StopText}" AutomationProperties.Name="{Binding StopText}"
                             Command="{Binding CancelCommand}">
                         <Button.Style>
@@ -417,6 +439,31 @@
                         </Button.Style>
                     </Button>
                 </Grid>
+            </Border>
+            <!-- While the composer floats, its place in the panel is this notice with the way back. -->
+            <Border x:Name="DetachedComposerNotice" Margin="8,6,6,7" Padding="9,5">
+                <Border.Style>
+                    <Style TargetType="{x:Type Border}" BasedOn="{StaticResource FloatingToolsComposerSurfaceStyle}">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsComposerDetached}" Value="True">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <DockPanel>
+                    <Button x:Name="DetachedReturnButton" DockPanel.Dock="Right" Margin="6,0,0,0" VerticalAlignment="Center"
+                            Style="{StaticResource ControllerSmallActionButtonStyle}"
+                            Command="{Binding ReturnComposerCommand}"
+                            Content="{notesText:NotesText FloatingReturn}" ToolTip="{notesText:NotesText ControllerReturnTip}"
+                            AutomationProperties.Name="{notesText:NotesText ControllerReturnName}" />
+                    <TextBlock Text="{Binding DetachedComposerNotice}" VerticalAlignment="Center"
+                               FlowDirection="{Binding DetachedComposer.UiFlowDirection, FallbackValue=LeftToRight}"
+                               FontSize="12" TextWrapping="Wrap"
+                               Foreground="{DynamicResource FloatingToolsBrushForegroundSecondary}"
+                               AutomationProperties.Name="{Binding DetachedComposerNotice}" />
+                </DockPanel>
             </Border>
         </StackPanel>
     </Grid>

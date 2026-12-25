@@ -77,21 +77,22 @@ public sealed record DetachedSendResult(bool Accepted, string? Error)
 }
 
 /// <summary>
-/// The Quick Chat composer taken out of the panel: up to five unsent drafts in a small floating
-/// window. Every draft belongs to the conversation the composer was detached from; the visible
-/// conversation in the panel can change freely, and a send still goes to that conversation.
-/// A draft counts as having content when it has text or an image.
+/// A composer taken out of the panel (Quick Chat's, or the Controller's): up to five unsent drafts in a
+/// small floating window. Send and Send all go where the composer was detached from (for Quick Chat,
+/// that conversation, whatever the panel shows now); "Send to…" takes one draft elsewhere after the
+/// destination is shown and confirmed. A draft counts as having content when it has text or an image.
 /// </summary>
 public sealed partial class QuickChatDetachedComposerViewModel : ObservableObject, IDisposable
 {
     public const int MaximumDraftCount = 5;
 
-    private readonly QuickChatViewModel _owner;
+    private readonly IFloatingComposerHost _owner;
+    private QuickChatDraftViewModel? _destinationDraft;
     private readonly string _anchorTitle;
     private bool _closed;
 
     internal QuickChatDetachedComposerViewModel(
-        QuickChatViewModel owner,
+        IFloatingComposerHost owner,
         Guid anchorConversationId,
         bool anchorIsBlankChat,
         string anchorTitle,
@@ -138,6 +139,9 @@ public sealed partial class QuickChatDetachedComposerViewModel : ObservableObjec
     [ObservableProperty]
     private bool _isSending;
 
+    [ObservableProperty]
+    private bool _isRemovingImages;
+
     /// <summary>Close was asked for while a draft has text or an image: waiting for "Discard drafts" or "Keep editing".</summary>
     [ObservableProperty]
     private bool _isConfirmingDiscard;
@@ -145,12 +149,182 @@ public sealed partial class QuickChatDetachedComposerViewModel : ObservableObjec
     [ObservableProperty]
     private string? _errorMessage;
 
+    /// <summary>Chosen in "Send to…" and not yet confirmed: the question on screen names it.</summary>
+    [ObservableProperty]
+    private ComposerDestination? _pendingDestination;
+
+    public bool IsConfirmingDestination => PendingDestination is not null;
+
+    public string DestinationQuestion => PendingDestination is { } destination
+        ? string.Format(S.FloatingSendToQuestion, _destinationDraft?.Number ?? 1,
+            destination.IsController ? destination.Title : string.Format(S.FloatingChatDestination, destination.Title))
+        : string.Empty;
+
+    public string? DestinationProblem =>
+        PendingDestination is { } destination && _destinationDraft is { } draft
+            ? draft.HasContent
+                ? _owner.Destinations?.Problem(destination, draft.Text, draft.AttachmentCount)
+                : S.FloatingNothingToSend
+            : null;
+
+    /// <summary>The destination refuses the draft because of its images: the question offers to remove them.</summary>
+    public bool OffersRemovingImages =>
+        PendingDestination is { } destination && _destinationDraft is { HasAttachments: true } draft
+        && _owner.Destinations is { } destinations
+        && destinations.Problem(destination, draft.Text, draft.AttachmentCount) is { } problem
+        && problem != destinations.Problem(destination, draft.Text, 0);
+
+    public bool CanConfirmDestination =>
+        !IsSending && !IsRemovingImages && IsConfirmingDestination && DestinationProblem is null;
+
+    public bool CanRemoveImages => !IsSending && !IsRemovingImages && ActiveDraft is { HasAttachments: true };
+
+    public string RemoveImagesLabel =>
+        ActiveDraft is { AttachmentCount: > 1 } ? S.FloatingRemoveImagesMenu : S.FloatingRemoveImage;
+
+    /// <summary>Removes one image of the draft on screen. Nothing is sent.</summary>
+    [RelayCommand(CanExecute = nameof(CanRemoveImages))]
+    private Task RemoveImageAsync(QuickChatPendingAttachmentViewModel? attachment) =>
+        attachment is not null && ActiveDraft?.Attachments.Contains(attachment) == true
+            ? RemoveImagesAsync([attachment])
+            : Task.CompletedTask;
+
+    /// <summary>
+    /// Removes every image of the draft on screen; its text, a destination being asked about and the other
+    /// drafts stay. Nothing is sent: that still takes its own press on Send.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanRemoveImages))]
+    private Task RemoveAllImagesAsync() =>
+        ActiveDraft is { } draft ? RemoveImagesAsync(draft.Attachments.ToList()) : Task.CompletedTask;
+
+    private async Task RemoveImagesAsync(IReadOnlyList<QuickChatPendingAttachmentViewModel> attachments)
+    {
+        if (!CanRemoveImages) return;
+        using (BeginImageRemoval())
+        {
+            ErrorMessage = null;
+            try
+            {
+                foreach (var attachment in attachments) await _owner.RemoveDraftImageAsync(attachment);
+            }
+            catch (Exception exception) when (exception is System.IO.IOException or UnauthorizedAccessException)
+            {
+                ErrorMessage = S.FloatingImageNotRemoved;
+            }
+        }
+
+        OwnImageRemovalFinished?.Invoke(this, EventArgs.Empty);
+    }
+
+    private int _imageRemovals;
+
+    /// <summary>
+    /// Holds <see cref="IsRemovingImages"/> until disposed: while an image's file is going away nothing is
+    /// sent or returned. Also for a removal that starts outside this composer (the panel's preview).
+    /// </summary>
+    internal IDisposable BeginImageRemoval()
+    {
+        _imageRemovals++;
+        IsRemovingImages = true;
+        return new ImageRemoval(this);
+    }
+
+    private sealed class ImageRemoval(QuickChatDetachedComposerViewModel composer) : IDisposable
+    {
+        private bool _ended;
+
+        public void Dispose()
+        {
+            if (_ended) return;
+            _ended = true;
+            if (--composer._imageRemovals == 0) composer.IsRemovingImages = false;
+        }
+    }
+
+    /// <summary>A removal asked for in the floating composer is over: the keyboard can go back to the text.</summary>
+    internal event EventHandler? OwnImageRemovalFinished;
+
+    public bool OffersSendTo => _owner.Destinations is not null;
+
+    public bool CanSendTo => !IsSending && !IsRemovingImages && OffersSendTo && ActiveDraft is { HasContent: true };
+
+    public bool TakesImages => _owner.TakesImages;
+
+    public int MaximumDraftLength => _owner.MaximumDraftLength;
+
+    public string WindowTitle => _owner.Words.WindowTitle;
+
+    public string ReturnToolTip => _owner.Words.ReturnTip;
+
+    public string ReturnName => _owner.Words.ReturnName;
+
+    public string WaitingNotice => _owner.Words.Waiting;
+
+    internal Task<IReadOnlyList<ComposerDestination>> LoadDestinationsAsync() => _owner.LoadDestinationsAsync(this);
+
+    [RelayCommand]
+    private void ChooseDestination(ComposerDestination? destination)
+    {
+        if (destination is null || !CanSendTo) return;
+        ErrorMessage = null;
+        IsCollapsed = false;
+        IsConfirmingDiscard = false;
+        _destinationDraft = ActiveDraft;
+        PendingDestination = destination;
+        ConfirmDestinationCommand.NotifyCanExecuteChanged();
+    }
+
+    [RelayCommand]
+    private void CancelDestination()
+    {
+        if (PendingDestination is null) return;
+        PendingDestination = null;
+        RequestFocus();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanConfirmDestination))]
+    private async Task ConfirmDestinationAsync()
+    {
+        if (!CanConfirmDestination || PendingDestination is not { } destination
+            || _destinationDraft is not { } draft || _owner.Destinations is not { } destinations) return;
+        PendingDestination = null;
+        IsSending = true;
+        ErrorMessage = null;
+        try
+        {
+            // This draft only; the others stay, and so does whatever the destination had not sent.
+            var result = await destinations.SendAsync(destination, draft.Text, draft.Attachments.ToList());
+            if (!result.Accepted)
+            {
+                ErrorMessage = result.Error;
+                return;
+            }
+
+            RemoveSent(draft);
+        }
+        finally
+        {
+            IsSending = false;
+        }
+    }
+
+    partial void OnPendingDestinationChanged(ComposerDestination? value)
+    {
+        if (value is null) _destinationDraft = null;
+        RefreshState();
+    }
+
+    partial void OnIsConfirmingDiscardChanged(bool value)
+    {
+        if (value) PendingDestination = null;
+    }
+
     public bool IsExpanded => !IsCollapsed;
 
     public bool CanAddDraft => !IsSending && Drafts.Count < MaximumDraftCount;
 
     /// <summary>The panel is writing a reply: nothing more can be sent until it finishes.</summary>
-    public bool IsWaitingForReply => _owner.IsGenerating;
+    public bool IsWaitingForReply => _owner.IsBusy;
 
     /// <summary>How many drafts have something to send: text, or an image on its own.</summary>
     public int ContentDraftCount => Drafts.Count(draft => draft.HasContent);
@@ -165,13 +339,13 @@ public sealed partial class QuickChatDetachedComposerViewModel : ObservableObjec
     /// just returns the composer to Quick Chat.
     /// </summary>
     public bool CanSendActive =>
-        !IsSending && ActiveDraft is { } draft
+        !IsSending && !IsRemovingImages && !IsConfirmingDestination && ActiveDraft is { } draft
         && (draft.HasContent ? !IsWaitingForReply : Drafts.Count == 1);
 
     /// <summary>The same eligibility for the button and for Ctrl+Enter.</summary>
-    public bool CanSendAll => !IsSending && ShowSendAll && !IsWaitingForReply;
+    public bool CanSendAll => !IsSending && !IsRemovingImages && !IsConfirmingDestination && ShowSendAll && !IsWaitingForReply;
 
-    public bool CanReturn => !IsSending;
+    public bool CanReturn => !IsSending && !IsRemovingImages;
 
     public bool HasActiveAttachments => ActiveDraft?.HasAttachments == true;
 
@@ -194,7 +368,7 @@ public sealed partial class QuickChatDetachedComposerViewModel : ObservableObjec
 
     public string SendActiveToolTip => ActiveDraft?.HasContent == true || Drafts.Count > 1
         ? string.Format(S.FloatingSendDraftTip, ActiveDraft?.Number ?? 1, AnchorTitle)
-        : S.FloatingReturnNothingToSend;
+        : _owner.Words.NothingToSend;
 
     public string SendAllToolTip => string.Format(S.FloatingSendAllTip, AnchorTitle);
 
@@ -272,6 +446,12 @@ public sealed partial class QuickChatDetachedComposerViewModel : ObservableObjec
     private async Task AttachClipboardImageAsync()
     {
         if (IsSending || ActiveDraft is not { } draft) return;
+        if (!_owner.TakesImages)
+        {
+            ErrorMessage = S.ControllerNoImagesPaste;
+            return;
+        }
+
         await _owner.AttachClipboardImageToDraftAsync(this, draft);
     }
 
@@ -307,25 +487,30 @@ public sealed partial class QuickChatDetachedComposerViewModel : ObservableObjec
                 return;
             }
 
-            // The conversation owns the message and its images now.
-            var index = Drafts.IndexOf(draft);
-            draft.Attachments.Clear();
-            Drafts.Remove(draft);
-            Renumber();
-            if (Drafts.Count == 0)
-            {
-                // The only draft was sent: the composer goes back to Quick Chat.
-                _owner.CloseDetachedComposer(this);
-                return;
-            }
-
-            // Any other draft keeps the composer open, even an empty one.
-            Select(Drafts[Math.Min(index, Drafts.Count - 1)]);
+            RemoveSent(draft);
         }
         finally
         {
             IsSending = false;
         }
+    }
+
+    /// <summary>The message and its images belong to where it went now.</summary>
+    private void RemoveSent(QuickChatDraftViewModel draft)
+    {
+        var index = Drafts.IndexOf(draft);
+        draft.Attachments.Clear();
+        Drafts.Remove(draft);
+        Renumber();
+        if (Drafts.Count == 0)
+        {
+            // The only draft was sent: the composer goes back to its tool.
+            _owner.CloseDetachedComposer(this);
+            return;
+        }
+
+        // Any other draft keeps the composer open, even an empty one.
+        Select(Drafts[Math.Min(index, Drafts.Count - 1)]);
     }
 
     [RelayCommand(CanExecute = nameof(CanSendAll))]
@@ -354,7 +539,7 @@ public sealed partial class QuickChatDetachedComposerViewModel : ObservableObjec
 
     [RelayCommand(CanExecute = nameof(CanReturn))]
     private Task ReturnAsync() => CanReturn
-        ? _owner.ReturnDetachedComposerAsync(this, CombinedText(), CombinedAttachments())
+        ? _owner.ReturnDetachedComposerAsync(this)
         : Task.CompletedTask;
 
     /// <summary>
@@ -389,6 +574,8 @@ public sealed partial class QuickChatDetachedComposerViewModel : ObservableObjec
 
     private void Select(QuickChatDraftViewModel draft, bool focus = true)
     {
+        // A question about another draft must not outlive the switch.
+        if (!ReferenceEquals(draft, ActiveDraft)) PendingDestination = null;
         foreach (var other in Drafts) other.IsActive = ReferenceEquals(other, draft);
         ActiveDraft = draft;
         if (focus) RequestFocus();
@@ -414,7 +601,7 @@ public sealed partial class QuickChatDetachedComposerViewModel : ObservableObjec
 
     private void OnOwnerPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(QuickChatViewModel.IsGenerating)) RefreshState();
+        if (e.PropertyName is nameof(QuickChatViewModel.IsGenerating) or nameof(ControllerToolViewModel.IsWorking)) RefreshState();
     }
 
     private void OnLanguageChanged(object? sender, PropertyChangedEventArgs e)
@@ -433,8 +620,11 @@ public sealed partial class QuickChatDetachedComposerViewModel : ObservableObjec
 
     partial void OnIsSendingChanged(bool value) => RefreshState();
 
+    partial void OnIsRemovingImagesChanged(bool value) => RefreshState();
+
     partial void OnIsCollapsedChanged(bool value)
     {
+        if (value) PendingDestination = null;
         OnPropertyChanged(nameof(HeaderText));
         OnPropertyChanged(nameof(CollapseToolTip));
     }
@@ -456,6 +646,17 @@ public sealed partial class QuickChatDetachedComposerViewModel : ObservableObjec
         OnPropertyChanged(nameof(SummaryText));
         OnPropertyChanged(nameof(HeaderText));
         OnPropertyChanged(nameof(SendActiveToolTip));
+        OnPropertyChanged(nameof(IsConfirmingDestination));
+        OnPropertyChanged(nameof(DestinationQuestion));
+        OnPropertyChanged(nameof(DestinationProblem));
+        OnPropertyChanged(nameof(CanConfirmDestination));
+        OnPropertyChanged(nameof(CanSendTo));
+        OnPropertyChanged(nameof(OffersRemovingImages));
+        OnPropertyChanged(nameof(CanRemoveImages));
+        OnPropertyChanged(nameof(RemoveImagesLabel));
+        RemoveImageCommand.NotifyCanExecuteChanged();
+        RemoveAllImagesCommand.NotifyCanExecuteChanged();
+        ConfirmDestinationCommand.NotifyCanExecuteChanged();
         AddDraftCommand.NotifyCanExecuteChanged();
         SendActiveCommand.NotifyCanExecuteChanged();
         SendAllCommand.NotifyCanExecuteChanged();

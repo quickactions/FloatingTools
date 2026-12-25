@@ -318,6 +318,17 @@ public partial class App : Application
         };
         translationToolViewModel.Settings.ApplicationLanguageChanged += mode =>
             controllerToolViewModel.UiLanguage = applicationLanguageResolver.Resolve(mode);
+        // "Send to…" between the two floating composers; each destination keeps its own send path.
+        var composerDestinations = new ComposerDestinations(quickChatViewModel, controllerToolViewModel);
+        quickChatViewModel.Destinations = composerDestinations;
+        controllerToolViewModel.Destinations = composerDestinations;
+        quickChatViewModel.AcceptsImages = () =>
+        {
+            var route = aiClient.Resolve(AiPurpose.QuickChat);
+            return aiClient.Models.CapabilitiesOf(route.Provider, route.Model).SupportsImages;
+        };
+        _floatingController = new QuickChatFloatingComposerPresenter(controllerToolViewModel, viewModel) { Sibling = _floatingComposer };
+        _floatingComposer.Sibling = _floatingController;
         var panelWindow = new PanelWindow(
             viewModel,
             translationToolViewModel,
@@ -344,6 +355,7 @@ public partial class App : Application
         translationToolViewModel.Settings.ApplicationLanguageChanged +=
             _ => coordinator.RefreshTopOpeningDirection();
         if (_floatingComposer is not null) _floatingComposer.LauncherProvider = coordinator.GetFloatingComposerLauncher;
+        _floatingController.LauncherProvider = coordinator.GetFloatingComposerLauncher;
 
         // Navigation, shortcuts and the shared item history (see docs/item-history.md).
         var history = new ApplicationHistory();
@@ -534,10 +546,12 @@ public partial class App : Application
     }
 
     private QuickChatFloatingComposerPresenter? _floatingComposer;
+    private QuickChatFloatingComposerPresenter? _floatingController;
 
     protected override void OnExit(ExitEventArgs e)
     {
         _floatingComposer?.Dispose();
+        _floatingController?.Dispose();
         // Normally stopped by the exit workflow already; nothing listens after this point.
         _ = _controllerHost?.ApplyAsync(false);
         _instance?.Dispose();

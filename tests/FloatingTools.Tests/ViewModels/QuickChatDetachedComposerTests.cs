@@ -25,6 +25,7 @@ public sealed partial class QuickChatDetachedComposerTests : IDisposable
     private ScriptedQuickChatLibrary _library = null!;
     private ActiveQuickChatConversation _session = null!;
     private QuickChatViewModel _viewModel = null!;
+    private HeldDeletes _deletes = null!;
 
     public QuickChatDetachedComposerTests()
     {
@@ -41,10 +42,11 @@ public sealed partial class QuickChatDetachedComposerTests : IDisposable
     {
         _provider = new FakeProvider();
         _library = new ScriptedQuickChatLibrary(new JsonQuickChatLibrary(Path.Combine(_directory, JsonQuickChatStore.StorageFileName)));
+        _deletes = new HeldDeletes(new LocalQuickChatImageStore(Path.Combine(_directory, "quickchat-assets")));
         _session = new ActiveQuickChatConversation(
             _library,
             _provider,
-            new LocalQuickChatImageStore(Path.Combine(_directory, "quickchat-assets")),
+            _deletes,
             publishInterval: TimeSpan.Zero);
         _viewModel = new QuickChatViewModel(
             _session,

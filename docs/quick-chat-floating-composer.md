@@ -1,4 +1,4 @@
-# Quick Chat floating composer (FT-09)
+# Floating composers: Quick Chat and Controller (FT-09)
 
 The Quick Chat composer can be taken out of the panel into a small always-on-top window and holds up
 to five unsent drafts. This page records the rules; the code is
@@ -6,6 +6,10 @@ to five unsent drafts. This page records the rules; the code is
 `ViewModels/QuickChatViewModel.DetachedComposer.cs` (the only place that talks to the conversation),
 `Views/QuickChatFloatingComposerWindow.xaml` (the window) and
 `Views/QuickChatFloatingComposerPresenter.cs` (opens and closes it).
+
+The Controller's composer floats in the same window, and **Send to…** takes one draft to another tool;
+both are described at the end. The window, tabs and layout classes keep their `QuickChat…` names.
+`ViewModels/FloatingComposerContracts.cs` is what the window needs from either tool.
 
 ## Detaching and returning
 
@@ -40,7 +44,7 @@ to five unsent drafts. This page records the rules; the code is
 
 Title bar: **Return** and the title at the leading edge, **Close (X)** at the opposite edge with **Fold** beside
 it. One action row under it: the numbered tabs and **+** at the leading edge (+ is disabled at five drafts), and at
-the opposite edge the **three-dot menu** (Reset size, Reset text size), the active draft's paperclip and count, **Send all drafts**
+the opposite edge the **three-dot menu** (Send to…, Reset size, Reset text size), the active draft's paperclip and count, **Send all drafts**
 (stacked-drafts icon and count; shown only when two or more drafts have text or an image) and the accent send arrow,
 which sends only the active draft. A flat editor fills the rest; a thin shared focus border marks the keyboard. No
 divider lines. A subtle grip in the bottom-end corner resizes the window. All text is localized (English and
@@ -66,7 +70,7 @@ Hebrew from `NotesStrings`) and the whole window, including the send arrow and t
   that monitor's work area (`FloatingComposerPlacement.FirstOpen`, cube geometry from
   `WindowCoordinator.GetFloatingComposerLauncher`).
 - **Default size** 420 DIP wide; the height is *measured*: title bar + action row + exactly one line of the editor
-  at its font (about 134 DIP at 100 % scale). No other minimum height; minimum width 360 so five tabs and every
+  at its font (about 134 DIP at 100 % scale). No other minimum height; minimum width 400 so five tabs and every
   icon stay usable. Never larger than the usable area of its screen.
 - **Auto-grow:** the window grows with the active draft's text (whole-pixel steps, so a fraction of a pixel never
   shows a scroll bar), up to 420 DIP or the usable height if smaller, then the editor scrolls. It shrinks back
@@ -110,6 +114,29 @@ Hebrew from `NotesStrings`) and the whole window, including the send arrow and t
 - Text and images of every draft are kept when a send is refused or fails before the message is saved. On
   exit the images of unsent drafts are removed with the draft text saved for the conversation.
 
+- The paperclip, its count and a small **X** are one control. The X shows only while the pointer is over the group
+  or the keyboard is in it (or its menu is open); its room is always kept, so nothing moves, and Tab reaches it from
+  the paperclip. The two are separate buttons (`FloatingToolsSharedRevealGroupStyle` and
+  `FloatingToolsSharedGroupRevealIconButtonStyle`).
+- The **X** removes images of the draft on screen, never another draft's. With one image
+  it removes it at once; with several it opens a menu that names each (with its picture) and **Remove all images**.
+  It uses the panel's own cleanup (`RemovePendingAttachmentAsync`), so the unsent file is deleted. Nothing can be
+  sent or returned while a removal is running, whether it started at the X or at the × of the panel's preview:
+  the panel's **Return** buttons follow the composer's `CanReturn`, and Return asks again after it has waited for
+  the chat to open, then reads the drafts as they are at that moment.
+
+## Sharp text
+
+The shadow is cast by a separate surface behind the window's content. Do not put an `Effect` on an element that
+contains text: WPF then draws the whole subtree through an off-screen bitmap, and at 125 % display scale the 10 px
+margin around the surface is 12.5 device pixels, so the bitmap was half a pixel off and all text came out soft.
+
+## Messages under the editor
+
+A refusal or notice under the editor (an image pasted into a Controller draft, a send refused, a reply still being
+written) gets its own room: the window grows by its height and gives it back when it goes, so the editor keeps its
+height, caret and selection. This also applies after **Reset size** or a resize by hand.
+
 ## Sending
 
 - **Send** (the arrow, or Enter) sends the draft on screen to its anchor: the anchor is opened in the
@@ -149,8 +176,44 @@ panel and the window shows. If it was withdrawn (`cancelled`), or the save faile
 composer and its saved draft stay as they were. It cannot send,
 read, write or close drafts there, and learns only that the window is open.
 
+## The Controller's floating composer
+
+- The **float** button beside the Controller's composer moves its text into the first draft; the panel shows a
+  notice with **Return** instead of the composer. Approvals, errors and recovery actions stay in the panel.
+- Window, tabs, keys, geometry and the discard question are Quick Chat's. Each tool has its own window, so both
+  can float at once; each remembers its own place for the session.
+- **Send** / **Send all** open the Controller tool and submit through the ordinary instruction path
+  (`ControllerToolViewModel.SubmitDraftAsync`), with the same approvals. The draft is removed when AI Menu carried
+  it out or answered it (also when the outcome is unknown, as for the panel's own send: it may have run, so it is
+  not offered again). It **stays** when AI Menu is unavailable, access is off or not granted, the request was
+  refused, rate limited, cancelled or failed without doing anything, when another instruction is running, or when
+  the text is over 2000 characters. **Retry** and **Open AI Menu** only reconnect; nothing is sent by itself.
+- The Controller takes text only: pasting an image there says so and adds nothing.
+- **Return** appends the drafts to the Controller's composer. Like that composer's text, the drafts are kept in
+  memory only and are gone when FloatingTools exits.
+
+## Send to…
+
+- In the three-dot menu, for the draft on screen. A Quick Chat composer offers **Controller** and every saved
+  chat except its own; the Controller's offers every saved chat. The origin is where the composer was detached from,
+  whatever the panel shows now: **Send** already goes there, so it is never listed. A long list scrolls.
+- Choosing sends nothing. The window asks "Send draft N to …?" with **Send** and **Cancel** (Esc cancels). If the
+  destination cannot take the draft, the reason is shown there and **Send** is off: images to the Controller,
+  text over the Controller's limit, more than 3 images, a Quick Chat model without image input, a question being
+  edited in Quick Chat, or unsent text in a new, never saved chat (opening another chat would lose it).
+- When the images are the reason, the question also offers **Remove images**. It removes them from that draft and
+  keeps the destination and the text; sending still takes its own press on **Send** (the keyboard goes to
+  **Cancel**). Switching drafts drops the question.
+- Only that draft is sent; the others, and the composer's anchor, are unchanged, so **Send** and **Send all** still
+  go where they did. The composer closes if it was the last draft. The destination's own composer stays in its
+  panel.
+- The destination's unsent text is kept: a chat keeps its saved draft
+  (`IActiveQuickChatConversation.SendKeepingDraftAsync`, also used by the floating composer's ordinary send), and
+  the Controller's composer is not touched. A refused send keeps the draft at its source.
+- It adds no permission and no Controller operation: AI Menu cannot choose a destination or send a draft, so the
+  Controller protocol is unchanged.
+
 ## Not yet
 
-Other Controller actions on the drafts, destinations other than the anchor conversation (the footer keeps room
-for them), AI writing suggestions, documents (Quick Chat has none), and drafts surviving a crash (only an
+Other Controller actions on the drafts, AI writing suggestions, documents (Quick Chat has none), and drafts surviving a crash (only an
 orderly exit saves them).

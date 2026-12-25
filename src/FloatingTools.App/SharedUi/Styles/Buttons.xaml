@@ -284,6 +284,48 @@
         </Style.Triggers>
     </Style>
 
+    <!-- Buttons that are one control (an item and its remove X): a quiet surface behind both while
+         the pointer or the keyboard is anywhere in it, or its menu is open. The transparent fill
+         makes the gap between the buttons part of the group. -->
+    <Style x:Key="FloatingToolsSharedRevealGroupStyle" TargetType="{x:Type Border}">
+        <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushTransparent}" />
+        <Setter Property="CornerRadius" Value="{StaticResource FloatingToolsRadiusControl}" />
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceControl}" />
+            </Trigger>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceControl}" />
+            </Trigger>
+            <Trigger Property="controls:InteractionState.IsMenuOpen" Value="True">
+                <Setter Property="Background" Value="{DynamicResource FloatingToolsBrushSurfaceControl}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- The secondary action of such a group: its room is always kept and Tab always reaches it, but
+         it shows only while the group is revealed. The nearest Border above it is the group. -->
+    <Style x:Key="FloatingToolsSharedGroupRevealIconButtonStyle"
+           TargetType="{x:Type Button}"
+           BasedOn="{StaticResource FloatingToolsSharedIconButtonStyle}">
+        <Setter Property="Opacity" Value="0" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType={x:Type Border}}}" Value="True">
+                <Setter Property="Opacity" Value="1" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource AncestorType={x:Type Border}}}" Value="True">
+                <Setter Property="Opacity" Value="1" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Path=(controls:InteractionState.IsMenuOpen), RelativeSource={RelativeSource AncestorType={x:Type Border}}}" Value="True">
+                <Setter Property="Opacity" Value="1" />
+            </DataTrigger>
+            <!-- Last: an action that cannot be taken is not offered. -->
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
     <!-- A row's selected state while a list is selecting: a small square that fills with the
          accent and a check. A click on it selects or deselects the row's item through
          ItemSelectionBehavior.Check (the box never toggles itself); it is never a tab stop, the

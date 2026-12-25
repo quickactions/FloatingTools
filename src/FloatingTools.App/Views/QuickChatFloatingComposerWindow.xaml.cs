@@ -14,8 +14,8 @@ using FloatingTools.App.ViewModels;
 namespace FloatingTools.App.Views;
 
 /// <summary>
-/// The Quick Chat composer taken out of the panel: a small always-on-top window with up to five
-/// drafts. Drag its title bar to move it and its edges to resize it (long messages); double-click the
+/// A composer taken out of the panel (Quick Chat's or the Controller's): a small always-on-top window
+/// with up to five drafts. Drag its title bar to move it and its edges to resize it (long messages); double-click the
 /// title bar, press Esc or use the chevron to fold it into a slim bar and back — the expanded size is
 /// kept. Return brings the composer back into the panel. Closing it any other way (Alt+F4) is the same
 /// as Return, so no text is lost. Ctrl+V pastes an image into the draft on screen; a touchpad pinch makes
@@ -26,7 +26,8 @@ public partial class QuickChatFloatingComposerWindow : Window
     /// <summary>Title bar (30) + outline (2) + the transparent margin that holds the shadow (20).</summary>
     internal const double SlimHeight = 52;
 
-    internal const double ExpandedMinWidth = 360;
+    /// <summary>Room for the whole action row: five tabs, +, the menu, the image count and its X, Send all and Send.</summary>
+    internal const double ExpandedMinWidth = 400;
     internal const double DefaultWidth = 420;
 
     /// <summary>What the default height is before the first layout has measured it (the real one is measured).</summary>
@@ -42,6 +43,7 @@ public partial class QuickChatFloatingComposerWindow : Window
     private Size _expandedSize = new(DefaultWidth, ProvisionalHeight);
     private double _defaultHeight = ProvisionalHeight;   // title + action row + exactly one line of the editor
     private double _heightWithoutText;                   // the same without the line, measured
+    private double _noteRoom;             // the height added for the messages under the editor
     private bool _geometryChosen;         // the user moved or resized it (or it opened from what they chose)
     private bool _gripDragging;
     private bool _userSizing;             // inside Windows' own size/move loop (edge or title-bar drag)
@@ -66,7 +68,9 @@ public partial class QuickChatFloatingComposerWindow : Window
         MinWidth = ExpandedMinWidth;
         _defaultTextSize = DraftTextBox.FontSize;
         if (textSize is { } chosen) ApplyTextSize(Math.Clamp(chosen, MinimumTextSize, MaximumTextSize));
+        Notes.Visibility = Visibility.Collapsed;          // the default is measured without any message
         _defaultHeight = MeasureDefaultHeight();
+        Notes.ClearValue(VisibilityProperty);
         MinHeight = _defaultHeight;
         _expandedSize = new Size(DefaultWidth, _defaultHeight);
         if (bounds is { } previous)
@@ -90,6 +94,7 @@ public partial class QuickChatFloatingComposerWindow : Window
 
         _expectedSize = new Size(Width, Height);         // the first layout is not a resize by the user
         _composer.FocusRequested += OnFocusRequested;
+        _composer.OwnImageRemovalFinished += OnOwnImageRemovalFinished;
         _composer.PropertyChanged += OnComposerPropertyChanged;
         SizeChanged += OnSizeChanged;
         Loaded += (_, _) =>
@@ -114,7 +119,7 @@ public partial class QuickChatFloatingComposerWindow : Window
     private void RefitDefaultHeight()
     {
         if (!_composer.IsExpanded || DraftTextBox.ViewportHeight <= 0) return;
-        _heightWithoutText = ActualHeight - DraftTextBox.ViewportHeight;
+        _heightWithoutText = ActualHeight - DraftTextBox.ViewportHeight - Notes.ActualHeight;
         var measured = Math.Ceiling(_heightWithoutText + TextLineHeight);
         if (Math.Abs(measured - _defaultHeight) < 0.5) return;
         var wasDefault = Math.Abs(_expandedSize.Height - _defaultHeight) < 0.5;
@@ -180,6 +185,7 @@ public partial class QuickChatFloatingComposerWindow : Window
     {
         _closeForReal = true;
         _composer.FocusRequested -= OnFocusRequested;
+        _composer.OwnImageRemovalFinished -= OnOwnImageRemovalFinished;
         _composer.PropertyChanged -= OnComposerPropertyChanged;
         Close();
     }
@@ -233,7 +239,8 @@ public partial class QuickChatFloatingComposerWindow : Window
         {
             if (!isRepeat)
             {
-                if (_composer.IsConfirmingDiscard) _composer.KeepEditingCommand.Execute(null);
+                if (_composer.IsConfirmingDestination) _composer.CancelDestinationCommand.Execute(null);
+                else if (_composer.IsConfirmingDiscard) _composer.KeepEditingCommand.Execute(null);
                 else _composer.ToggleCollapsedCommand.Execute(null);
             }
 
@@ -268,25 +275,40 @@ public partial class QuickChatFloatingComposerWindow : Window
 
     private void DraftTextBox_OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.V && Keyboard.Modifiers == ModifierKeys.Control
-            && ClipboardContainsImage() && _composer.AttachClipboardImageCommand.CanExecute(null))
+        // While "Send to…" asks, Enter in the text under the question sends nothing.
+        if (e.Key == Key.Enter && _composer.IsConfirmingDestination)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        var modifiers = ModifierKeysProvider();
+        // Where images are not taken, a clipboard that also holds text pastes its text.
+        if (e.Key == Key.V && modifiers == ModifierKeys.Control
+            && ClipboardHasImage() && (_composer.TakesImages || !ClipboardHasText())
+            && _composer.AttachClipboardImageCommand.CanExecute(null))
         {
             _composer.AttachClipboardImageCommand.Execute(null);
             e.Handled = true;
             return;
         }
 
-        if (e.Key != Key.Enter || (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift) return;
+        if (e.Key != Key.Enter || (modifiers & ModifierKeys.Shift) == ModifierKeys.Shift) return;
 
         GroupedTextHistory.CloseGroup(DraftTextBox);
         e.Handled = true;
         // Enter sends the draft on screen. Ctrl+Enter sends every draft with content as one message, under
         // the same rule as the button: nothing happens unless two or more drafts have content.
-        var command = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control
+        var command = (modifiers & ModifierKeys.Control) == ModifierKeys.Control
             ? (ICommand)_composer.SendAllCommand
             : _composer.SendActiveCommand;
         if (command.CanExecute(null)) command.Execute(null);
     }
+
+    /// <summary>What the clipboard holds; tests answer for it instead of writing to it.</summary>
+    internal Func<bool> ClipboardHasImage { get; set; } = ClipboardContainsImage;
+
+    internal Func<bool> ClipboardHasText { get; set; } = ClipboardContainsText;
 
     private static bool ClipboardContainsImage()
     {
@@ -300,7 +322,29 @@ public partial class QuickChatFloatingComposerWindow : Window
         }
     }
 
+    private static bool ClipboardContainsText()
+    {
+        try
+        {
+            return Clipboard.ContainsText();
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            return false;
+        }
+    }
+
     private void OnFocusRequested(object? sender, EventArgs e) => FocusDraft();
+
+    /// <summary>
+    /// Back to the text as it was left: the caret and selection stay (the X may be gone by now). Only after
+    /// a removal asked for here; one made in the panel's preview must not pull the keyboard from the panel.
+    /// </summary>
+    private void OnOwnImageRemovalFinished(object? sender, EventArgs e)
+    {
+        if (_composer.IsConfirmingDestination) return;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => { if (IsVisible) DraftTextBox.Focus(); });
+    }
 
     private void OnComposerPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -312,6 +356,8 @@ public partial class QuickChatFloatingComposerWindow : Window
         }
         else if (e.PropertyName == nameof(QuickChatDetachedComposerViewModel.IsCollapsed))
             ApplyCollapsed(_composer.IsCollapsed);
+        else if (e.PropertyName == nameof(QuickChatDetachedComposerViewModel.PendingDestination))
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, FitDestinationQuestion);
     }
 
     private void FocusDraft() => Dispatcher.BeginInvoke(
@@ -330,11 +376,152 @@ public partial class QuickChatFloatingComposerWindow : Window
     private void UpdateGripCursor() =>
         ResizeGrip.Cursor = FlowDirection == FlowDirection.RightToLeft ? Cursors.SizeNESW : Cursors.SizeNWSE;
 
-    private void MenuButton_OnClick(object sender, RoutedEventArgs e)
+    private async void MenuButton_OnClick(object sender, RoutedEventArgs e)
     {
-        if (Resources["FloatingComposerMenu"] is ContextMenu menu && sender is FrameworkElement origin)
-            AnchoredMenu.Open(menu, origin);
+        if (Resources["FloatingComposerMenu"] is not ContextMenu menu || sender is not FrameworkElement origin) return;
+        await FillSendToAsync(menu);
+        if (IsVisible) AnchoredMenu.Open(menu, origin);
     }
+
+    /// <summary>The destinations "Send to…" offers for the draft on screen, as they are now.</summary>
+    internal async Task FillSendToAsync(ContextMenu menu)
+    {
+        var sendTo = menu.Items.OfType<MenuItem>().First(item => Equals(item.Tag, "SendTo"));
+        sendTo.Items.Clear();
+        sendTo.Visibility = _composer.OffersSendTo ? Visibility.Visible : Visibility.Collapsed;
+        sendTo.IsEnabled = _composer.CanSendTo;
+        if (!_composer.CanSendTo) return;
+
+        foreach (var destination in await _composer.LoadDestinationsAsync())
+            sendTo.Items.Add(DestinationItem(destination.Title, destination));
+        if (sendTo.Items.Count == 0)
+        {
+            var none = DestinationItem(FloatingTools.App.Notes.NotesTextSource.Instance.Text.FloatingNoOtherChats, null);
+            none.IsEnabled = false;
+            sendTo.Items.Add(none);
+        }
+    }
+
+    private MenuItem DestinationItem(string title, ComposerDestination? destination)
+    {
+        // A TextBlock header: a chat title's underscore is text, not an access key.
+        var item = new MenuItem
+        {
+            Header = new TextBlock { Text = title, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 240 },
+            Command = destination is null ? null : _composer.ChooseDestinationCommand,
+            CommandParameter = destination,
+        };
+        item.SetResourceReference(StyleProperty, "FloatingToolsSharedMenuItemStyle");
+        System.Windows.Automation.AutomationProperties.SetName(item, title);
+        return item;
+    }
+
+    private double? _heightBeforeQuestion;
+
+    /// <summary>The window grows enough for the question and gives the room back once it is answered.</summary>
+    private void FitDestinationQuestion()
+    {
+        if (!_composer.IsExpanded)
+        {
+            _heightBeforeQuestion = null;       // folding sets its own size
+            return;
+        }
+
+        if (!_composer.IsConfirmingDestination)
+        {
+            QueueNotesFit();                    // a message may have come or gone while the question was up
+            if (_heightBeforeQuestion is not { } height) return;
+            _heightBeforeQuestion = null;
+            SetSize(ActualWidth, height);
+            UpdateLayout();
+            KeepWithinArea();
+            QueueAutoGrow();
+            return;
+        }
+
+        UpdateLayout();
+        DestinationContent.Measure(new Size(DestinationContent.ActualWidth, double.PositiveInfinity));
+        var missing = Math.Ceiling(DestinationContent.DesiredSize.Height
+            + DestinationConfirmation.Padding.Top + DestinationConfirmation.Padding.Bottom - DestinationConfirmation.ActualHeight);
+        DestinationContent.InvalidateMeasure();
+        if (missing > 0)
+        {
+            _heightBeforeQuestion ??= ActualHeight;
+            SetSize(ActualWidth, Math.Min(ActualHeight + missing, UsableArea().Height));
+            UpdateLayout();
+            KeepWithinArea();
+        }
+
+        (ConfirmDestinationButton.IsEnabled ? ConfirmDestinationButton : CancelDestinationButton).Focus();
+    }
+
+    private void RemoveImagesButton_OnClick(object sender, RoutedEventArgs e)
+    {
+        if (!_composer.CanRemoveImages || _composer.ActiveDraft is not { } draft || sender is not FrameworkElement origin) return;
+        if (draft.AttachmentCount == 1) _composer.RemoveImageCommand.Execute(draft.Attachments[0]);
+        // Anchored to the whole group, which stays revealed while the menu is open.
+        else AnchoredMenu.Open(RemoveImagesMenu(draft), AttachmentGroup);
+    }
+
+    /// <summary>Each image of the draft, with its picture, and all of them.</summary>
+    internal ContextMenu RemoveImagesMenu(QuickChatDraftViewModel draft)
+    {
+        var words = FloatingTools.App.Notes.NotesTextSource.Instance.Text;
+        var menu = new ContextMenu { FlowDirection = FlowDirection };
+        menu.SetResourceReference(StyleProperty, "FloatingToolsSharedContextMenuStyle");
+        for (var index = 0; index < draft.Attachments.Count; index++)
+        {
+            var title = string.Format(words.FloatingRemoveImageNumber, index + 1);
+            var header = new StackPanel { Orientation = Orientation.Horizontal };
+            if (Thumbnail(draft.Attachments[index].RuntimePath) is { } picture)
+                header.Children.Add(new Image { Source = picture, Width = 32, Height = 24, Margin = new Thickness(0, 0, 8, 0) });
+            header.Children.Add(new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center });
+            menu.Items.Add(MenuEntry(header, title, _composer.RemoveImageCommand, draft.Attachments[index]));
+        }
+
+        menu.Items.Add(MenuEntry(words.FloatingRemoveAllImages, words.FloatingRemoveAllImages, _composer.RemoveAllImagesCommand, null));
+        return menu;
+    }
+
+    private static MenuItem MenuEntry(object header, string name, ICommand command, object? parameter)
+    {
+        var item = new MenuItem { Header = header, Command = command, CommandParameter = parameter };
+        item.SetResourceReference(StyleProperty, "FloatingToolsSharedMenuItemStyle");
+        System.Windows.Automation.AutomationProperties.SetName(item, name);
+        return item;
+    }
+
+    /// <summary>Read at once and let go, so that removing the image can delete its file.</summary>
+    private static System.Windows.Media.ImageSource? Thumbnail(string path)
+    {
+        if (!System.IO.File.Exists(path)) return null;
+        try
+        {
+            var picture = new System.Windows.Media.Imaging.BitmapImage();
+            picture.BeginInit();
+            picture.CacheOption = System.Windows.Media.Imaging.BitmapCacheOption.OnLoad;
+            picture.DecodePixelHeight = 48;
+            picture.UriSource = new Uri(path, UriKind.Absolute);
+            picture.EndInit();
+            picture.Freeze();
+            return picture;
+        }
+        catch (Exception exception) when (exception is System.IO.IOException or UnauthorizedAccessException
+            or NotSupportedException or System.IO.FileFormatException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// After the images are gone the keyboard goes to Cancel, never to Send: the Enter that removed them,
+    /// still held, must not send.
+    /// </summary>
+    private void RemoveDestinationImagesButton_OnClick(object sender, RoutedEventArgs e) =>
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () =>
+        {
+            if (_composer.IsConfirmingDestination) CancelDestinationButton.Focus();
+        });
 
     private void ResetSizeMenuItem_OnClick(object sender, RoutedEventArgs e) => ResetSize();
 
@@ -393,7 +580,7 @@ public partial class QuickChatFloatingComposerWindow : Window
         _geometryChosen = true;
         _expandedSize = new Size(
             e.WidthChanged ? e.NewSize.Width : _expandedSize.Width,
-            e.HeightChanged ? e.NewSize.Height : _expandedSize.Height);
+            e.HeightChanged ? e.NewSize.Height - _noteRoom : _expandedSize.Height);
         // Never inside Windows' own loop: it would put its rectangle back at the next mouse move and the window
         // would jump between the two. WM_SIZING limits the drag instead (WindowProc).
         if (!_userSizing) KeepWithinArea();
@@ -498,8 +685,8 @@ public partial class QuickChatFloatingComposerWindow : Window
         var handle = new WindowInteropHelper(this).Handle;
         if (_placement.GetWindowBounds(handle) == bounds) return;
         var scale = DeviceScale;
-        _expandedSize = new Size(bounds.Width / scale, bounds.Height / scale);
-        _expectedSize = _expandedSize;
+        _expectedSize = new Size(bounds.Width / scale, bounds.Height / scale);
+        _expandedSize = new Size(bounds.Width / scale, bounds.Height / scale - _noteRoom);
         _sizing++;
         try
         {
@@ -516,6 +703,7 @@ public partial class QuickChatFloatingComposerWindow : Window
         if (!_gripDragging) return;
         _gripDragging = false;
         KeepWithinArea();
+        QueueNotesFit();
         if (!_autoGrowSuspended) QueueAutoGrow();       // an edit during the drag is honoured once, after it
     }
 
@@ -531,7 +719,7 @@ public partial class QuickChatFloatingComposerWindow : Window
         _autoGrowSuspended = true;
         if (!_composer.IsExpanded) return;        // folded: the next unfold uses the default size
 
-        SetSize(size.Width, size.Height);
+        SetSize(size.Width, Math.Min(size.Height + _noteRoom, area.Height));
         UpdateLayout();
         KeepWithinArea();
     }
@@ -569,10 +757,11 @@ public partial class QuickChatFloatingComposerWindow : Window
         {
             var area = UsableArea();
             MinWidth = ExpandedMinWidth;
-            MinHeight = _defaultHeight;
+            MinHeight = _defaultHeight + _noteRoom;
             MaxWidth = area.Width;
             MaxHeight = area.Height;
-            SetSize(Math.Min(_expandedSize.Width, area.Width), Math.Min(_expandedSize.Height, area.Height));
+            SetSize(Math.Min(_expandedSize.Width, area.Width), Math.Min(_expandedSize.Height + _noteRoom, area.Height));
+            QueueNotesFit();
             QueueAutoGrow();
         }
     }
@@ -616,6 +805,7 @@ public partial class QuickChatFloatingComposerWindow : Window
         {
             _userSizing = false;
             KeepWithinArea();
+            QueueNotesFit();
             if (!_autoGrowSuspended) QueueAutoGrow();
         }
 
@@ -626,6 +816,46 @@ public partial class QuickChatFloatingComposerWindow : Window
     {
         // A different width wraps the text differently.
         if (e.WidthChanged && !_autoGrowSuspended) QueueAutoGrow();
+    }
+
+    private void Notes_OnSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.HeightChanged) QueueNotesFit();
+    }
+
+    private void QueueNotesFit() =>
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, FitNotes);
+
+    /// <summary>
+    /// A message under the editor ("Controller takes text only…", a refused send) gets its own room: the
+    /// window grows by its height and gives it back when it goes, so the editor is never squeezed. This is
+    /// not the text growing, so it also happens after Reset size or a resize by hand.
+    /// </summary>
+    private void FitNotes()
+    {
+        // While "Send to…" asks, the question covers this place and sizes the window itself.
+        if (!IsLoaded || !_composer.IsExpanded || _composer.IsConfirmingDestination || _gripDragging || _userSizing) return;
+        UpdateLayout();
+        var room = Notes.ActualHeight;
+        var change = room - _noteRoom;
+        if (Math.Abs(change) < 0.5) return;
+
+        _noteRoom = room;
+        var height = Math.Min(Math.Max(ActualHeight + change, _defaultHeight + room), UsableArea().Height);
+        _sizing++;
+        try
+        {
+            MinHeight = _defaultHeight + room;
+            SetSize(ActualWidth, height);
+            UpdateLayout();
+        }
+        finally
+        {
+            _sizing--;
+        }
+
+        KeepWithinArea();
+        QueueAutoGrow();
     }
 
     private void QueueAutoGrow()
@@ -646,7 +876,8 @@ public partial class QuickChatFloatingComposerWindow : Window
     /// </summary>
     internal void AutoGrow()
     {
-        if (!IsLoaded || !_composer.IsExpanded || _autoGrowSuspended || _gripDragging || _userSizing) return;
+        if (!IsLoaded || !_composer.IsExpanded || _composer.IsConfirmingDestination
+            || _autoGrowSuspended || _gripDragging || _userSizing) return;
         DraftTextBox.UpdateLayout();
         var missing = DraftTextBox.ExtentHeight - DraftTextBox.ViewportHeight;   // > 0: the text does not fit
         // A fraction of a pixel over still makes the editor show a scroll bar: grow by whole pixels.
@@ -655,7 +886,7 @@ public partial class QuickChatFloatingComposerWindow : Window
         var cap = Math.Min(AutoGrowLimit, area.Height);
         var wanted = Math.Min(ActualHeight + missing, cap);
         // (The minimum is one line, which a larger text size can raise above the size the user chose.)
-        var height = Math.Max(Math.Min(Math.Max(_expandedSize.Height, MinHeight), area.Height), wanted);
+        var height = Math.Max(Math.Min(Math.Max(_expandedSize.Height + _noteRoom, MinHeight), area.Height), wanted);
         if (Math.Abs(height - ActualHeight) < 0.5) return;
 
         SetSize(ActualWidth, height);

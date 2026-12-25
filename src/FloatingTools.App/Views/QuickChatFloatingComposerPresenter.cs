@@ -5,27 +5,28 @@ using FloatingTools.App.ViewModels;
 namespace FloatingTools.App.Views;
 
 /// <summary>
-/// Shows the floating composer window while Quick Chat's composer is detached and closes it when
-/// the composer returns, and makes the panel and the window take turns: once the composer floats the
-/// panel closes and the window has the keyboard; a send or a return opens the panel on the
-/// conversation. The window's place, size and text size are kept for the next time within the session.
+/// Shows the floating composer window while a tool's composer (Quick Chat's or the Controller's, one
+/// presenter each) is detached and closes it when the composer returns, and makes the panel and the
+/// window take turns: once the composer floats the panel closes and the window has the keyboard; a send
+/// or a return opens the panel on that tool. The window's place, size and text size are kept for the
+/// next time within the session.
 /// </summary>
 public sealed class QuickChatFloatingComposerPresenter : IDisposable
 {
-    private readonly QuickChatViewModel _quickChat;
+    private readonly IFloatingComposerSource _source;
     private readonly FloatingToolbarViewModel? _toolbar;
     private QuickChatFloatingComposerWindow? _window;
     private Rect? _lastBounds;
     private double? _lastTextSize;
 
     /// <param name="toolbar">Opens and closes the panel; without it only the window is managed.</param>
-    public QuickChatFloatingComposerPresenter(QuickChatViewModel quickChat, FloatingToolbarViewModel? toolbar = null)
+    public QuickChatFloatingComposerPresenter(IFloatingComposerSource source, FloatingToolbarViewModel? toolbar = null)
     {
-        _quickChat = quickChat ?? throw new ArgumentNullException(nameof(quickChat));
+        _source = source ?? throw new ArgumentNullException(nameof(source));
         _toolbar = toolbar;
-        _quickChat.PropertyChanged += OnQuickChatPropertyChanged;
-        _quickChat.ComposerDetached += OnComposerDetached;
-        _quickChat.ConversationShowRequested += OnConversationShowRequested;
+        _source.PropertyChanged += OnSourcePropertyChanged;
+        _source.ComposerDetached += OnComposerDetached;
+        _source.ConversationShowRequested += OnConversationShowRequested;
         Synchronize();
     }
 
@@ -47,9 +48,12 @@ public sealed class QuickChatFloatingComposerPresenter : IDisposable
     /// <summary>Tests open their windows without taking the keyboard from whoever is working.</summary>
     internal bool ActivateWindow { get; set; } = true;
 
-    private void OnQuickChatPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    /// <summary>The other tool's presenter: a first window does not open exactly on top of its window.</summary>
+    public QuickChatFloatingComposerPresenter? Sibling { get; set; }
+
+    private void OnSourcePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(QuickChatViewModel.DetachedComposer)) Synchronize();
+        if (e.PropertyName == nameof(IFloatingComposerSource.DetachedComposer)) Synchronize();
     }
 
     private void OnComposerDetached(object? sender, EventArgs e)
@@ -61,13 +65,13 @@ public sealed class QuickChatFloatingComposerPresenter : IDisposable
 
     private void OnConversationShowRequested(object? sender, EventArgs e)
     {
-        _quickChat.BackToChatCommand.Execute(null);
-        _toolbar?.SelectToolCommand.Execute(Models.ToolId.QuickChat);
+        _source.PrepareToShow();
+        _toolbar?.SelectToolCommand.Execute(_source.Tool);
     }
 
     private void Synchronize()
     {
-        var composer = _quickChat.DetachedComposer;
+        var composer = _source.DetachedComposer;
         if (composer is null)
         {
             Close();
@@ -83,6 +87,13 @@ public sealed class QuickChatFloatingComposerPresenter : IDisposable
             ShowActivated = ActivateWindow
         };
         _window.Show();
+        if (_lastBounds is null && Sibling?.Window is { IsVisible: true } other
+            && Math.Abs(other.Left - _window.Left) < 16 && Math.Abs(other.Top - _window.Top) < 16)
+        {
+            _window.Left = other.Left + 28;
+            _window.Top = other.Top + 28;
+            _window.KeepWithinArea();
+        }
     }
 
     private void Close()
@@ -98,9 +109,9 @@ public sealed class QuickChatFloatingComposerPresenter : IDisposable
 
     public void Dispose()
     {
-        _quickChat.PropertyChanged -= OnQuickChatPropertyChanged;
-        _quickChat.ComposerDetached -= OnComposerDetached;
-        _quickChat.ConversationShowRequested -= OnConversationShowRequested;
+        _source.PropertyChanged -= OnSourcePropertyChanged;
+        _source.ComposerDetached -= OnComposerDetached;
+        _source.ConversationShowRequested -= OnConversationShowRequested;
         Close();
     }
 }

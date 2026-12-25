@@ -209,12 +209,12 @@ public sealed partial class QuickChatFloatingComposerWindowTests(ITestOutputHelp
             Drain();
             var indicator = (Button)window.FindName("AttachmentIndicator");
             var count = (TextBlock)window.FindName("AttachmentCount");
-            Assert.Equal(Visibility.Collapsed, indicator.Visibility);
+            Assert.False(indicator.IsVisible);              // its group is collapsed
 
             Paste(composer);
             Paste(composer);
             Drain();
-            Assert.Equal(Visibility.Visible, indicator.Visibility);
+            Assert.True(indicator.IsVisible);
             Assert.Equal("2", count.Text);
             Assert.Single(Descendants<System.Windows.Shapes.Path>(indicator));   // the paperclip
             Assert.True(indicator.ActualHeight >= 24);
@@ -222,10 +222,10 @@ public sealed partial class QuickChatFloatingComposerWindowTests(ITestOutputHelp
 
             composer.AddDraftCommand.Execute(null);                              // another draft: no indicator
             Drain();
-            Assert.Equal(Visibility.Collapsed, indicator.Visibility);
+            Assert.False(indicator.IsVisible);
             composer.SelectDraftCommand.Execute(composer.Drafts[0]);
             Drain();
-            Assert.Equal(Visibility.Visible, indicator.Visibility);
+            Assert.True(indicator.IsVisible);
         }
         finally
         {
@@ -396,7 +396,7 @@ public sealed partial class QuickChatFloatingComposerWindowTests(ITestOutputHelp
             Near(right, window.Left + window.ActualWidth);
 
             var menu = (ContextMenu)window.Resources["FloatingComposerMenu"];
-            Assert.Equal(["איפוס גודל", "איפוס גודל טקסט"], menu.Items.OfType<MenuItem>().Select(item => (string)item.Header));
+            Assert.Equal(["שליחה אל…", "איפוס גודל", "איפוס גודל טקסט"], menu.Items.OfType<MenuItem>().Select(item => (string)item.Header));
             Assert.Equal("אפשרויות נוספות", System.Windows.Automation.AutomationProperties.GetName((Button)window.FindName("MenuButton")));
         }
         finally

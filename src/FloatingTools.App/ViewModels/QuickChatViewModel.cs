@@ -821,10 +821,20 @@ public partial class QuickChatViewModel : ObservableObject, IAsyncDisposable, IN
         if (!PendingAttachments.Contains(pending))
         {
             // An image of the floating composer's draft, previewed in the panel: removed from that draft.
-            var draft = DetachedComposer?.Drafts.FirstOrDefault(item => item.Attachments.Contains(pending));
-            if (draft is null || DetachedComposer!.IsSending) return;
-            await _session.DeleteUnsentAttachmentAsync(pending.AssetFileName, cancellationToken);
-            _dispatcher.Invoke(() => draft.Attachments.Remove(pending));
+            var composer = DetachedComposer;
+            var draft = composer?.Drafts.FirstOrDefault(item => item.Attachments.Contains(pending));
+            if (composer is null || draft is null || composer.IsSending) return;
+            var removal = composer.BeginImageRemoval();     // no send and no return until the file is gone
+            try
+            {
+                await _session.DeleteUnsentAttachmentAsync(pending.AssetFileName, cancellationToken);
+                _dispatcher.Invoke(() => draft.Attachments.Remove(pending));
+            }
+            finally
+            {
+                _dispatcher.Invoke(removal.Dispose);
+            }
+
             return;
         }
 

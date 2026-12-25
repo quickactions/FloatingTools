@@ -149,7 +149,8 @@ public sealed partial class QuickChatFloatingComposerWindowTests
                 SendMessage(handle, WmEnterSizeMove, IntPtr.Zero, IntPtr.Zero);
                 var last = start;
                 // What Windows does for a mouse move: propose a rectangle (WM_SIZING), then apply the answer.
-                foreach (var distance in new[] { 100, 300, 700, 1_100, 200, -40 })
+                // (Inward only as far as Windows itself would propose: never under the minimum width.)
+                foreach (var distance in new[] { 100, 300, 700, 1_100, 200, -15 })
                 {
                     var wanted = edge switch
                     {

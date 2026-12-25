@@ -51,7 +51,7 @@ public partial class QuickChatFloatingComposerWindow
         _sizing++;
         try
         {
-            MinHeight = _defaultHeight;       // this can resize the window by itself: it is ours
+            MinHeight = _defaultHeight + _noteRoom;       // this can resize the window by itself: it is ours
         }
         finally
         {

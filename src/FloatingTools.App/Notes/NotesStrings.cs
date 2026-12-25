@@ -333,6 +333,64 @@ public sealed class NotesStrings
 
     public string FloatingShowAttachments => T("{0}. Click to see them in Quick Chat.", "{0}. לחיצה תציג אותן ב-Quick Chat.");
 
+    public string QuickChatDraftsTitle => T("Quick Chat drafts", "טיוטות Quick Chat");
+
+    public string ControllerDraftsTitle => T("Controller drafts", "טיוטות Controller");
+
+    public string ControllerFloatingNotice => T("Composer is floating · drafts go to Controller", "תיבת הכתיבה צפה · הטיוטות נשלחות ל-Controller");
+
+    public string ControllerReturnTip => T("Return to Controller: the drafts become one editable text, nothing is sent", "חזרה ל-Controller: הטיוטות הופכות לטקסט אחד לעריכה, דבר לא נשלח");
+
+    public string ControllerReturnName => T("Return to Controller", "חזרה ל-Controller");
+
+    public string ControllerReturnNothingToSend => T("Return to Controller (nothing to send)", "חזרה ל-Controller (אין מה לשלוח)");
+
+    public string ControllerFloatingWaiting => T("AI Menu is still working. Drafts can be sent when it has finished.", "AI Menu עדיין עובד. אפשר לשלוח את הטיוטות כשיסיים.");
+
+    public string ControllerStillWorking => T("AI Menu is still working on an instruction. Your drafts are kept.", "AI Menu עדיין עובד על הוראה. הטיוטות נשמרו.");
+
+    public string ControllerDraftKept => T("Nothing was done, so your draft is kept. Controller shows why.", "דבר לא בוצע, ולכן הטיוטה נשמרה. ההסבר מופיע ב-Controller.");
+
+    public string ControllerNotAvailable => T("Controller is not available.", "Controller אינו זמין.");
+
+    public string ControllerDraftTooLong => T("Controller takes up to {0} characters. Shorten the draft.", "Controller מקבל עד {0} תווים. קצרו את הטיוטה.");
+
+    public string ControllerNoImages => T("Controller takes text only. Remove the images or choose a chat.", "Controller מקבל טקסט בלבד. הסירו את התמונות או בחרו שיחה.");
+
+    public string ControllerNoImagesPaste => T("Controller takes text only; the image was not added.", "Controller מקבל טקסט בלבד; התמונה לא נוספה.");
+
+    public string FloatingSendTo => T("Send to…", "שליחה אל…");
+
+    public string FloatingSendToQuestion => T("Send draft {0} to {1}?", "לשלוח את טיוטה {0} אל {1}?");
+
+    public string FloatingChatDestination => T("Quick Chat “{0}”", "Quick Chat „{0}”");
+
+    public string FloatingSendToConfirm => T("Send", "שליחה");
+
+    public string FloatingSendToCancel => T("Cancel", "ביטול");
+
+    public string FloatingNoOtherChats => T("No saved chats", "אין שיחות שמורות");
+
+    public string FloatingDestinationEditing => T("A question is being edited in Quick Chat. Finish it first.", "שאלה נמצאת בעריכה ב-Quick Chat. סיימו אותה קודם.");
+
+    public string FloatingRemoveImage => T("Remove image", "הסרת התמונה");
+
+    public string FloatingRemoveImagesMenu => T("Remove images…", "הסרת תמונות…");
+
+    public string FloatingRemoveImageNumber => T("Remove image {0}", "הסרת תמונה {0}");
+
+    public string FloatingRemoveAllImages => T("Remove all images", "הסרת כל התמונות");
+
+    public string FloatingRemoveImages => T("Remove images", "הסרת התמונות");
+
+    public string FloatingImageNotRemoved => T("The image couldn't be removed. Try again.", "לא ניתן היה להסיר את התמונה. נסו שוב.");
+
+    public string FloatingNewChatHasText => T("Quick Chat's new chat has unsent text. Send or clear it first.", "בשיחה החדשה ב-Quick Chat יש טקסט שלא נשלח. שלחו או מחקו אותו קודם.");
+
+    public string FloatingTooManyImages => T("A chat message takes up to {0} images.", "הודעה בשיחה מקבלת עד {0} תמונות.");
+
+    public string FloatingModelNoImages => T("Quick Chat's model doesn't accept images. Change the model or remove them.", "המודל של Quick Chat לא מקבל תמונות. החליפו מודל או הסירו אותן.");
+
     public string FloatingNotAvailable => T("Quick Chat is not available.", "Quick Chat אינו זמין.");
 
     public string FloatingNothingToSend => T("There is nothing to send.", "אין מה לשלוח.");

@@ -11,12 +11,100 @@ namespace FloatingTools.App.ViewModels;
 
 // The composer taken out of the panel (docs/quick-chat-floating-composer.md): its drafts live in a
 // QuickChatDetachedComposerViewModel; this file is the only place that talks to the conversation for it.
-public partial class QuickChatViewModel
+public partial class QuickChatViewModel : IFloatingComposerHost, IFloatingComposerSource
 {
     private bool _detachedSendActive;
     private Task _detachedGeneration = Task.CompletedTask;
 
     private static NotesStrings Words => NotesTextSource.Instance.Text;
+
+    public ComposerDestinations? Destinations { get; set; }
+
+    /// <summary>Whether the model Quick Chat uses now takes images (asked before "Send to…" takes one there).</summary>
+    public Func<bool> AcceptsImages { get; set; } = () => true;
+
+    Models.ToolId IFloatingComposerSource.Tool => Models.ToolId.QuickChat;
+
+    void IFloatingComposerSource.PrepareToShow() => BackToChatCommand.Execute(null);
+
+    bool IFloatingComposerHost.IsBusy => IsGenerating;
+
+    bool IFloatingComposerHost.TakesImages => true;
+
+    int IFloatingComposerHost.MaximumDraftLength => 0;
+
+    FloatingComposerWords IFloatingComposerHost.Words => new(
+        Words.QuickChatDraftsTitle, Words.FloatingReturnTip, Words.FloatingReturnName, Words.FloatingReturnNothingToSend,
+        Words.FloatingWaitingForReply);
+
+    Task<bool> IFloatingComposerHost.AttachClipboardImageToDraftAsync(QuickChatDetachedComposerViewModel composer, QuickChatDraftViewModel draft) =>
+        AttachClipboardImageToDraftAsync(composer, draft);
+
+    Task IFloatingComposerHost.RemoveDraftImageAsync(QuickChatPendingAttachmentViewModel attachment) =>
+        RemovePendingAttachmentAsync(attachment);
+
+    Task<string?> IFloatingComposerHost.ShowDetachedConversationAsync(QuickChatDetachedComposerViewModel composer) =>
+        ShowDetachedConversationAsync(composer);
+
+    Task<DetachedSendResult> IFloatingComposerHost.SendFromDetachedAsync(
+        QuickChatDetachedComposerViewModel composer, string text, IReadOnlyList<QuickChatPendingAttachmentViewModel> attachments) =>
+        SendFromDetachedAsync(composer, text, attachments);
+
+    Task IFloatingComposerHost.ReturnDetachedComposerAsync(QuickChatDetachedComposerViewModel composer) =>
+        ReturnDetachedComposerAsync(composer);
+
+    Task IFloatingComposerHost.DiscardDetachedComposerAsync(QuickChatDetachedComposerViewModel composer) =>
+        DiscardDetachedComposerAsync(composer);
+
+    void IFloatingComposerHost.CloseDetachedComposer(QuickChatDetachedComposerViewModel composer) => CloseDetachedComposer(composer);
+
+    async Task<IReadOnlyList<ComposerDestination>> IFloatingComposerHost.LoadDestinationsAsync(QuickChatDetachedComposerViewModel composer)
+    {
+        if (Destinations is null) return [];
+        var chats = await ConversationDestinationsAsync(composer.AnchorConversationId);
+        return [new ComposerDestination(null, "Controller"), .. chats];
+    }
+
+    /// <summary>The saved conversations "Send to…" can name, most recent first.</summary>
+    internal async Task<IReadOnlyList<ComposerDestination>> ConversationDestinationsAsync(Guid? except)
+    {
+        if (!SupportsConversations) return [];
+        try
+        {
+            if (!IsInitialized) await InitializeAsync();      // Quick Chat was not opened yet in this session
+        }
+        catch (Exception exception) when (exception is System.IO.IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+
+        return _session.Conversations
+            .Where(summary => summary.Id != except)
+            .Select(summary => new ComposerDestination(summary.Id,
+                string.IsNullOrWhiteSpace(summary.Title) ? Words.FloatingNewChat : summary.Title))
+            .ToList();
+    }
+
+    /// <summary>Why a draft cannot be taken to a conversation, known before anything is sent.</summary>
+    internal string? DraftProblem(Guid conversationId, int imageCount)
+    {
+        if (IsEditingMessage) return Words.FloatingDestinationEditing;
+        // A chat with nothing sent is not saved: opening another one would drop what is typed in it.
+        if (conversationId != _session.CurrentConversationId && !string.IsNullOrWhiteSpace(DraftText)
+            && _session.Conversations.All(summary => summary.Id != _session.CurrentConversationId))
+            return Words.FloatingNewChatHasText;
+        if (imageCount > MaximumPendingAttachmentCount) return string.Format(Words.FloatingTooManyImages, MaximumPendingAttachmentCount);
+        return imageCount > 0 && !AcceptsImages() ? Words.FloatingModelNoImages : null;
+    }
+
+    /// <summary>One draft from a floating composer into a saved conversation the owner picked.</summary>
+    internal async Task<DetachedSendResult> SendDraftToConversationAsync(
+        Guid conversationId, string text, IReadOnlyList<QuickChatPendingAttachmentViewModel> attachments)
+    {
+        if (_disposed) return DetachedSendResult.Rejected(Words.FloatingNotAvailable);
+        if (DraftProblem(conversationId, attachments.Count) is { } problem) return DetachedSendResult.Rejected(problem);
+        return await SendToConversationAsync(conversationId, createIfMissing: false, text, attachments);
+    }
 
     /// <summary>The floating composer, or null while the composer is in the panel.</summary>
     [ObservableProperty]
@@ -51,10 +139,10 @@ public partial class QuickChatViewModel
         () => DetachComposerAsync(authority: null), () => CanDetachComposer);
 
     public IAsyncRelayCommand ReturnComposerCommand => _returnComposerCommand ??= new AsyncRelayCommand(
-        () => DetachedComposer is { } composer
-            ? ReturnDetachedComposerAsync(composer, composer.CombinedText(), composer.CombinedAttachments())
+        () => DetachedComposer is { CanReturn: true } composer
+            ? ReturnDetachedComposerAsync(composer)
             : Task.CompletedTask,
-        () => IsComposerDetached && DetachedComposer?.IsSending != true);
+        () => DetachedComposer is { CanReturn: true });
 
     private IAsyncRelayCommand? _detachComposerCommand;
     private IAsyncRelayCommand? _returnComposerCommand;
@@ -240,6 +328,16 @@ public partial class QuickChatViewModel
     {
         if (_disposed || !ReferenceEquals(DetachedComposer, composer))
             return DetachedSendResult.Rejected(Words.FloatingNotAvailable);
+        return await SendToConversationAsync(composer.AnchorConversationId, composer.AnchorIsBlankChat, text, attachments);
+    }
+
+    /// <summary>The send path of the floating composers: the conversation's own saved draft is left as it was.</summary>
+    private async Task<DetachedSendResult> SendToConversationAsync(
+        Guid conversationId,
+        bool createIfMissing,
+        string text,
+        IReadOnlyList<QuickChatPendingAttachmentViewModel> attachments)
+    {
         if (string.IsNullOrWhiteSpace(text) && attachments.Count == 0)
             return DetachedSendResult.Rejected(Words.FloatingNothingToSend);
         if (_detachedSendActive || IsGenerating || _session.IsGenerating)
@@ -254,7 +352,9 @@ public partial class QuickChatViewModel
         {
             try
             {
-                if (!await OpenDetachedAnchorAsync(composer))
+                if (conversationId == _session.CurrentConversationId)
+                    await _session.SaveDraftAsync(DraftText);     // what is typed there stays there
+                else if (!await OpenConversationForDraftAsync(conversationId, createIfMissing))
                     return DetachedSendResult.Rejected(Words.FloatingAnchorGone);
             }
             catch (Exception exception) when (exception is InvalidOperationException or System.IO.IOException or UnauthorizedAccessException)
@@ -263,7 +363,7 @@ public partial class QuickChatViewModel
             }
 
             _pendingSendTransfer = transfer;
-            var sendTask = _session.SendAsync(text, attachments.Select(item => item.Attachment).ToArray());
+            var sendTask = _session.SendKeepingDraftAsync(text, attachments.Select(item => item.Attachment).ToArray());
             var first = await Task.WhenAny(transfer.Accepted.Task, sendTask);
             if (first != transfer.Accepted.Task && !transfer.Accepted.Task.IsCompleted)
             {
@@ -343,14 +443,17 @@ public partial class QuickChatViewModel
     }
 
     /// <summary>Opens the conversation the drafts came from, saving the visible composer's text first.</summary>
-    private async Task<bool> OpenDetachedAnchorAsync(QuickChatDetachedComposerViewModel composer)
+    private Task<bool> OpenDetachedAnchorAsync(QuickChatDetachedComposerViewModel composer) =>
+        OpenConversationForDraftAsync(composer.AnchorConversationId, composer.AnchorIsBlankChat);
+
+    private async Task<bool> OpenConversationForDraftAsync(Guid conversationId, bool createIfMissing)
     {
-        if (composer.AnchorConversationId == _session.CurrentConversationId) return true;
+        if (conversationId == _session.CurrentConversationId) return true;
         if (!SupportsConversations) return false;
 
         CancelEditCore();
         await _session.SaveDraftAsync(DraftText);
-        if (!await _session.OpenConversationAsync(composer.AnchorConversationId, composer.AnchorIsBlankChat))
+        if (!await _session.OpenConversationAsync(conversationId, createIfMissing))
             return false;
 
         _dispatcher.Invoke(() =>
@@ -370,12 +473,9 @@ public partial class QuickChatViewModel
     /// written elsewhere, and not if it was deleted); otherwise the text lands in the open chat's
     /// composer with a note, never in a send.
     /// </summary>
-    internal async Task ReturnDetachedComposerAsync(
-        QuickChatDetachedComposerViewModel composer,
-        string text,
-        IReadOnlyList<QuickChatPendingAttachmentViewModel> attachments)
+    internal async Task ReturnDetachedComposerAsync(QuickChatDetachedComposerViewModel composer)
     {
-        if (!ReferenceEquals(DetachedComposer, composer)) return;
+        if (!ReferenceEquals(DetachedComposer, composer) || !composer.CanReturn) return;
 
         var opened = composer.AnchorConversationId == _session.CurrentConversationId;
         if (!opened && !IsGenerating && !_detachedSendActive)
@@ -390,9 +490,13 @@ public partial class QuickChatViewModel
             }
         }
 
-        if (!ReferenceEquals(DetachedComposer, composer)) return;
         _dispatcher.Invoke(() =>
         {
+            // Asked again after the wait, right before anything moves: an image may be on its way out. The
+            // drafts are read only now, so they are what is on screen and name only files that still exist.
+            if (!ReferenceEquals(DetachedComposer, composer) || !composer.CanReturn) return;
+            var text = composer.CombinedText();
+            var attachments = composer.CombinedAttachments();
             if (!string.IsNullOrWhiteSpace(text))
             {
                 ComposerHistoryResetRequested?.Invoke(this, EventArgs.Empty);
@@ -473,7 +577,7 @@ public partial class QuickChatViewModel
 
     private void OnDetachedComposerPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(QuickChatDetachedComposerViewModel.IsSending))
+        if (e.PropertyName is nameof(QuickChatDetachedComposerViewModel.CanReturn))
             ReturnComposerCommand.NotifyCanExecuteChanged();
         else if (string.IsNullOrEmpty(e.PropertyName))
             OnPropertyChanged(nameof(DetachedComposerNotice));

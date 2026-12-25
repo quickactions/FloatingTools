@@ -419,7 +419,7 @@ public sealed partial class ControllerToolViewModel : ObservableObject
         if (IsWorking) IsApplying = true;
     }
 
-    private bool CanSubmit() => !IsWorking && !string.IsNullOrWhiteSpace(DraftText)
+    private bool CanSubmit() => !IsWorking && !IsComposerDetached && !string.IsNullOrWhiteSpace(DraftText)
         && Availability is not (ControllerAvailability.ControlOff or ControllerAvailability.VersionMismatch);
 
     [RelayCommand(CanExecute = nameof(CanSubmit))]
@@ -433,22 +433,23 @@ public sealed partial class ControllerToolViewModel : ObservableObject
         return RunInstructionAsync(option, fromDraft: false);
     }
 
-    private async Task RunInstructionAsync(string text, bool fromDraft)
+    /// <summary>False when nothing came of it: not sent, refused or failed, so the text is still the owner's to send.</summary>
+    private async Task<bool> RunInstructionAsync(string text, bool fromDraft)
     {
-        if (text.Length == 0) return;
+        if (text.Length == 0) return false;
         if (text.Length > AssistantProtocol.MaximumTextLength)
         {
             Add(new ControllerEntry(ControllerEntryKind.Problem, Hebrew
                 ? $"ההוראה ארוכה מדי (עד {AssistantProtocol.MaximumTextLength} תווים)."
                 : $"The instruction is too long (up to {AssistantProtocol.MaximumTextLength} characters)."));
-            return;
+            return false;
         }
 
         // FloatingTools knows its own switch: without it AI Menu could not change anything.
         if (!_controlEnabled())
         {
             Availability = ControllerAvailability.ControlOff;
-            return;
+            return false;
         }
 
         foreach (var entry in Entries) entry.OptionsSpent = true;
@@ -496,7 +497,7 @@ public sealed partial class ControllerToolViewModel : ObservableObject
                 ControllerAvailability.NotPaired => Hebrew ? "לא נשלח: הצמידו קודם את AI Menu בהגדרות ← בקרת AI Menu." : "Not sent: pair with AI Menu first in Settings → AI Menu control.",
                 _ => Hebrew ? "לא נשלח: AI Menu לא פועל." : "Not sent: AI Menu isn't running.",
             }));
-            return;
+            return false;
         }
 
         if (result.Kind == AssistantCallKind.UnknownOutcome)
@@ -504,7 +505,7 @@ public sealed partial class ControllerToolViewModel : ObservableObject
             Add(new ControllerEntry(ControllerEntryKind.Problem, Hebrew
                 ? "AI Menu לא ענה. ייתכן שההוראה בוצעה וייתכן שלא; היא לא נשלחה שוב."
                 : "AI Menu didn't answer. The instruction may or may not have been carried out; it was not sent again."));
-            return;
+            return true;
         }
 
         // Refused by AI Menu's access gate before anything ran there: the instruction is offered again.
@@ -513,6 +514,7 @@ public sealed partial class ControllerToolViewModel : ObservableObject
             DraftText = text;
         Show(result.Response!);
         NotePermissionDenials(denials);
+        return result.Response!.Receipt is not null || result.Response.Status is AssistantStatus.Completed or AssistantStatus.Clarification;
     }
 
     private static ControllerAvailability UnavailableAs(AssistantCallResult result) =>
