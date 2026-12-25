@@ -10,7 +10,7 @@ It's written in C# with WPF on .NET 10 and is still in development. There's no d
 
 Some text can't be selected: a slide in a video, a scanned page, an error inside an image. Press **Ctrl+Alt+C**, drag a box around it, and the text appears in Translation's input box.
 
-![The Translation panel with an English paragraph about curiosity in its input box, ready to send](assets/screenshots/screen-text-capture.png)
+![Translation panel with “Please save a copy before editing.” in the input box, ready to translate](assets/screenshots/screen-text-capture.png)
 
 Recognition runs on your PC with [RapidOCR](https://github.com/RapidAI/RapidOCR), so this step needs no API key and the image never leaves the machine. It reads Latin script only (English, French, German and so on, not Hebrew).
 
